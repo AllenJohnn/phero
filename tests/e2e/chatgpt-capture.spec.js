@@ -1,0 +1,279 @@
+import fs from 'node:fs';
+import { test, expect } from '@playwright/test';
+import { launchExtensionContext, installProviderRoutes } from './extension-harness.js';
+import { buildChatGptApiPageHtml, buildChatGptDomPageHtml } from './mock-pages.js';
+
+function createPaginatedChatGptDataset(total = 1500) {
+  const messages = [];
+  for (let i = 0; i < total; i++) {
+    const id = `msg-${String(i).padStart(4, '0')}`;
+    const parent = i === 0 ? null : `msg-${String(i - 1).padStart(4, '0')}`;
+    const role = i % 2 === 0 ? 'user' : 'assistant';
+    let text;
+    if (i === 0) {
+      text = 'SENTINEL_FIRST_MESSAGE_0000';
+    } else if (role === 'user' && i % 4 === 0) {
+      text = 'continue';
+    } else if (i === total - 1) {
+      text = 'FINAL_LAST_MESSAGE_1499';
+    } else {
+      text = `Turn ${i} content payload`;
+    }
+    messages.push({
+      id,
+      parent,
+      author: { role },
+      create_time: 1700000000 + i,
+      content: { content_type: 'text', parts: [text] }
+    });
+  }
+  return messages;
+}
+
+async function sendTabMessageFromSw(serviceWorker, urlSubstring, payload) {
+  return serviceWorker.evaluate(
+    async ({ substr, msg }) => {
+      const tabs = await chrome.tabs.query({});
+      const tab = tabs.find(t => (t.url || '').includes(substr));
+      if (!tab?.id) throw new Error(`Tab matching ${substr} not found`);
+      return await chrome.tabs.sendMessage(tab.id, msg);
+    },
+    { substr: urlSubstring, msg: payload }
+  );
+}
+
+test.describe('ChatGPT capture E2E (extension in Chromium)', () => {
+  test('captures 1,500-message paginated API chat and exports ordered .md file', async () => {
+    const dataset = createPaginatedChatGptDataset(1500);
+    const { context, serviceWorker, close } = await launchExtensionContext();
+    try {
+      await installProviderRoutes(context, url => {
+        if (url === 'https://chatgpt.com/c/paginated-1500') {
+          return { body: buildChatGptApiPageHtml({ title: '1500 Message Thread' }) };
+        }
+        if (url === 'https://chatgpt.com/api/auth/session') {
+          return {
+            contentType: 'application/json',
+            body: { accessToken: 'mock-session-token-e2e' }
+          };
+        }
+        if (url.startsWith('https://chatgpt.com/backend-api/conversations/paginated-1500')) {
+          const parsedUrl = new URL(url);
+          const before = parsedUrl.searchParams.get('before');
+          const limit = Number(parsedUrl.searchParams.get('num_turns') || 100);
+          const endIdx = before ? Number(before) : dataset.length;
+          const startIdx = Math.max(0, endIdx - limit);
+          const slice = dataset.slice(startIdx, endIdx);
+          return {
+            contentType: 'application/json',
+            body: {
+              title: '1500 Message Thread',
+              current_node: dataset[dataset.length - 1].id,
+              page_info: {
+                has_previous_page: startIdx > 0,
+                start_cursor: String(startIdx)
+              },
+              messages: slice
+            }
+          };
+        }
+        return { status: 404, body: 'not found' };
+      });
+
+      const page = await context.newPage();
+      await page.goto('https://chatgpt.com/c/paginated-1500');
+      await page.locator('#phero-floating-host').waitFor({ state: 'attached', timeout: 10000 });
+
+      const captureRes = await sendTabMessageFromSw(serviceWorker, 'paginated-1500', {
+        type: 'PHERO_CAPTURE_CONVERSATION',
+        destinationProvider: 'claude'
+      });
+
+      expect(captureRes.success).toBe(true);
+      expect(captureRes.summary.method).toBe('API');
+      expect(captureRes.summary.completeness).toBe('COMPLETE');
+      expect(captureRes.summary.stats.messages).toBe(1500);
+
+      const [download] = await Promise.all([
+        page.waitForEvent('download', { timeout: 15000 }),
+        sendTabMessageFromSw(serviceWorker, 'paginated-1500', {
+          type: 'PHERO_EXPORT_MD',
+          useCached: true
+        })
+      ]);
+
+      const filePath = await download.path();
+      const markdown = fs.readFileSync(filePath, 'utf8');
+      expect(markdown).toContain('## 1. User');
+      expect(markdown).toContain('SENTINEL_FIRST_MESSAGE_0000');
+      expect(markdown).toContain('## 1500. Assistant');
+      expect(markdown).toContain('FINAL_LAST_MESSAGE_1499');
+      expect(markdown.indexOf('SENTINEL_FIRST_MESSAGE_0000')).toBeLessThan(
+        markdown.indexOf('FINAL_LAST_MESSAGE_1499')
+      );
+      expect(markdown.match(/^continue$/gm)?.length).toBeGreaterThanOrEqual(370);
+    } finally {
+      await close();
+    }
+  });
+
+  test('falls back to virtualized DOM scroll and restores original scrollTop', async () => {
+    const { context, serviceWorker, close } = await launchExtensionContext();
+    try {
+      await installProviderRoutes(context, url => {
+        if (url === 'https://chatgpt.com/c/dom-virtualized') {
+          return {
+            body: buildChatGptDomPageHtml({
+              mode: 'virtualized',
+              totalMessages: 20,
+              windowSize: 6,
+              stepSize: 4
+            })
+          };
+        }
+        if (url === 'https://chatgpt.com/api/auth/session') {
+          return { contentType: 'application/json', body: {} };
+        }
+        return { status: 404, body: '' };
+      });
+
+      const page = await context.newPage();
+      await page.goto('https://chatgpt.com/c/dom-virtualized');
+      await page.locator('#phero-floating-host').waitFor({ state: 'attached', timeout: 10000 });
+      await page.waitForTimeout(150);
+
+      const scrollBefore = await page.evaluate(() => document.getElementById('scroller').scrollTop);
+      const captureRes = await sendTabMessageFromSw(serviceWorker, 'dom-virtualized', {
+        type: 'PHERO_CAPTURE_CONVERSATION',
+        destinationProvider: 'claude'
+      });
+      const scrollAfter = await page.evaluate(() => document.getElementById('scroller').scrollTop);
+
+      expect(captureRes.success).toBe(true);
+      expect(captureRes.summary.method).toBe('DOM');
+      expect(captureRes.summary.completeness).toBe('COMPLETE');
+      expect(captureRes.summary.stats.messages).toBe(20);
+      expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThan(120);
+    } finally {
+      await close();
+    }
+  });
+
+  test('captures 60/60 messages with 800ms lazy loading and no spinner', async () => {
+    const { context, serviceWorker, close } = await launchExtensionContext();
+    try {
+      await installProviderRoutes(context, url => {
+        if (url === 'https://chatgpt.com/c/lazy-no-spinner') {
+          return {
+            body: buildChatGptDomPageHtml({
+              mode: 'lazy_no_spinner',
+              totalMessages: 60,
+              windowSize: 12,
+              stepSize: 12,
+              delayMs: 800
+            })
+          };
+        }
+        if (url === 'https://chatgpt.com/api/auth/session') {
+          return { contentType: 'application/json', body: {} };
+        }
+        return { status: 404, body: '' };
+      });
+
+      const page = await context.newPage();
+      await page.goto('https://chatgpt.com/c/lazy-no-spinner');
+      await page.locator('#phero-floating-host').waitFor({ state: 'attached', timeout: 10000 });
+      await page.waitForTimeout(150);
+
+      const captureRes = await sendTabMessageFromSw(serviceWorker, 'lazy-no-spinner', {
+        type: 'PHERO_CAPTURE_CONVERSATION',
+        destinationProvider: 'claude'
+      });
+
+      expect(captureRes.success).toBe(true);
+      expect(captureRes.summary.method).toBe('DOM');
+      expect(captureRes.summary.completeness).toBe('COMPLETE');
+      expect(captureRes.summary.stats.messages).toBe(60);
+    } finally {
+      await close();
+    }
+  });
+
+  test('captures 40/40 messages in column-reverse scroller', async () => {
+    const { context, serviceWorker, close } = await launchExtensionContext();
+    try {
+      await installProviderRoutes(context, url => {
+        if (url === 'https://chatgpt.com/c/column-reverse') {
+          return {
+            body: buildChatGptDomPageHtml({
+              mode: 'column_reverse',
+              totalMessages: 40,
+              windowSize: 10,
+              stepSize: 10
+            })
+          };
+        }
+        if (url === 'https://chatgpt.com/api/auth/session') {
+          return { contentType: 'application/json', body: {} };
+        }
+        return { status: 404, body: '' };
+      });
+
+      const page = await context.newPage();
+      await page.goto('https://chatgpt.com/c/column-reverse');
+      await page.locator('#phero-floating-host').waitFor({ state: 'attached', timeout: 10000 });
+      await page.waitForTimeout(150);
+
+      const captureRes = await sendTabMessageFromSw(serviceWorker, 'column-reverse', {
+        type: 'PHERO_CAPTURE_CONVERSATION',
+        destinationProvider: 'claude'
+      });
+
+      expect(captureRes.success).toBe(true);
+      expect(captureRes.summary.method).toBe('DOM');
+      expect(captureRes.summary.completeness).toBe('COMPLETE');
+      expect(captureRes.summary.stats.messages).toBe(40);
+    } finally {
+      await close();
+    }
+  });
+
+  test('preserves all 60 messages including identical repeated "continue" turns without IDs', async () => {
+    const { context, serviceWorker, close } = await launchExtensionContext();
+    try {
+      await installProviderRoutes(context, url => {
+        if (url === 'https://chatgpt.com/c/repeated-no-ids') {
+          return {
+            body: buildChatGptDomPageHtml({
+              mode: 'repeated_no_ids',
+              totalMessages: 60,
+              windowSize: 15,
+              stepSize: 10
+            })
+          };
+        }
+        if (url === 'https://chatgpt.com/api/auth/session') {
+          return { contentType: 'application/json', body: {} };
+        }
+        return { status: 404, body: '' };
+      });
+
+      const page = await context.newPage();
+      await page.goto('https://chatgpt.com/c/repeated-no-ids');
+      await page.locator('#phero-floating-host').waitFor({ state: 'attached', timeout: 10000 });
+      await page.waitForTimeout(150);
+
+      const captureRes = await sendTabMessageFromSw(serviceWorker, 'repeated-no-ids', {
+        type: 'PHERO_CAPTURE_CONVERSATION',
+        destinationProvider: 'claude'
+      });
+
+      expect(captureRes.success).toBe(true);
+      expect(captureRes.summary.method).toBe('DOM');
+      expect(captureRes.summary.completeness).toBe('COMPLETE');
+      expect(captureRes.summary.stats.messages).toBe(60);
+    } finally {
+      await close();
+    }
+  });
+});
