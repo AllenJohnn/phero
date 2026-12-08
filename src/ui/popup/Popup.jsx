@@ -1,20 +1,75 @@
 import React, { useEffect, useState } from 'react';
-import { PheroLogo, ClaudeLogo, ChatGPTLogo, GeminiLogo, TransitArrow, SpinnerIcon, CheckIcon, AlertIcon, DownloadIcon } from '../icons/index.jsx';
+import {
+  PheroLogo,
+  ClaudeLogo,
+  ChatGPTLogo,
+  GeminiLogo,
+  TransitArrow,
+  SpinnerIcon,
+  CheckIcon,
+  AlertIcon,
+  DownloadIcon,
+  SettingsIcon,
+  FileTextIcon,
+  CopyIcon
+} from '../icons/index.jsx';
 import { Logger } from '../../shared/logger.js';
 import { AdapterRegistry } from '../../adapters/registry.js';
+import {
+  getSettings,
+  saveSettings,
+  getDeliveryModePreference,
+  saveDeliveryModePreference
+} from '../../core/storage/settings.js';
+import { CaptureProgressPanel } from './CaptureProgressPanel.jsx';
+import { CaptureSummaryCard } from './CaptureSummaryCard.jsx';
+import { OptionsPanel } from './OptionsPanel.jsx';
+import { formatActionableError, buildDiagnosticInfo } from './error-helper.js';
+
 export const Popup = () => {
   const [loading, setLoading] = useState(true);
   const [providerId, setProviderId] = useState(null);
+  const [capturing, setCapturing] = useState(false);
+  const [captureProgress, setCaptureProgress] = useState(null);
+  const [capturedSummary, setCapturedSummary] = useState(null);
+  const [deliveryMode, setDeliveryMode] = useState('file');
   const [transferring, setTransferring] = useState(false);
   const [pendingDest, setPendingDest] = useState(null);
   const [transferSuccess, setTransferSuccess] = useState(false);
-  const [errorText, setErrorText] = useState(null);
+  const [errorInfo, setErrorInfo] = useState(null);
   const [warningMessage, setWarningMessage] = useState(null);
   const [conversationState, setConversationState] = useState(null);
-  const [exporting, setExporting] = useState(false);
+  const [exportingType, setExportingType] = useState(null);
+  const [showOptions, setShowOptions] = useState(false);
+  const [settings, setSettings] = useState(null);
+  const [copiedDiag, setCopiedDiag] = useState(false);
+
   useEffect(() => {
-    async function checkCurrentTab() {
+    const listener = message => {
+      if (message?.type === 'PHERO_CAPTURE_PROGRESS' && message.progress) {
+        setCaptureProgress(message.progress);
+      }
+    };
+    chrome.runtime?.onMessage?.addListener?.(listener);
+    return () => {
+      chrome.runtime?.onMessage?.removeListener?.(listener);
+    };
+  }, []);
+
+  useEffect(() => {
+    async function initPopup() {
       try {
+        const loadedSettings = await getSettings();
+        setSettings(loadedSettings);
+        const savedMode = await getDeliveryModePreference();
+        if (savedMode === 'file' || savedMode === 'text') {
+          setDeliveryMode(savedMode);
+        } else if (loadedSettings.defaultDeliveryMode === 'text') {
+          setDeliveryMode('text');
+        } else {
+          setDeliveryMode('file');
+        }
+
         const [tab] = await chrome.tabs.query({
           active: true,
           currentWindow: true
@@ -45,103 +100,218 @@ export const Popup = () => {
         setLoading(false);
       }
     }
-    checkCurrentTab();
+    initPopup();
   }, []);
-  const handleTriggerHandoff = async dest => {
-    try {
-      setTransferring(true);
-      setPendingDest(dest);
-      setErrorText(null);
-      const [tab] = await chrome.tabs.query({
-        active: true,
-        currentWindow: true
-      });
-      if (!tab?.id) throw new Error('No active tab found.');
-      let response;
-      try {
-        response = await chrome.tabs.sendMessage(tab.id, {
-          type: 'PHERO_TRIGGER_HANDOFF',
-          destinationProvider: dest
-        });
-      } catch {
-        if (chrome.scripting) {
-          await chrome.scripting.executeScript({
-            target: {
-              tabId: tab.id
-            },
-            files: ['content.js']
-          });
-          await new Promise(r => setTimeout(r, 120));
-          response = await chrome.tabs.sendMessage(tab.id, {
-            type: 'PHERO_TRIGGER_HANDOFF',
-            destinationProvider: dest
-          });
+
+  useEffect(() => {
+    const onKeyDown = e => {
+      if (e.key === 'Escape') {
+        if (showOptions) {
+          setShowOptions(false);
+        } else if (capturedSummary && !transferring) {
+          setCapturedSummary(null);
+          setPendingDest(null);
         }
       }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showOptions, capturedSummary, transferring]);
+
+  const sendTabMessageWithInject = async (tabId, message) => {
+    try {
+      return await chrome.tabs.sendMessage(tabId, message);
+    } catch {
+      if (chrome.scripting) {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          files: ['content.js']
+        });
+        await new Promise(r => setTimeout(r, 120));
+        return await chrome.tabs.sendMessage(tabId, message);
+      }
+      throw new Error('Could not establish connection. Receiving end does not exist.');
+    }
+  };
+
+  const handleSelectDestination = async dest => {
+    try {
+      setCapturing(true);
+      setCaptureProgress({ method: providerId === 'chatgpt' ? 'API' : 'DOM', messagesCaptured: 0, elapsed: 0 });
+      setPendingDest(dest);
+      setCapturedSummary(null);
+      setTransferSuccess(false);
+      setWarningMessage(null);
+      setErrorInfo(null);
+
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id) throw new Error('No active tab found.');
+
+      const response = await sendTabMessageWithInject(tab.id, {
+        type: 'PHERO_CAPTURE_CONVERSATION',
+        destinationProvider: dest,
+        deliveryMode: settings?.defaultDeliveryMode || 'auto'
+      });
+
+      if (response?.cancelled) {
+        setErrorInfo(formatActionableError('cancelled'));
+        setPendingDest(null);
+        return;
+      }
+
+      if (!response?.success || !response.summary) {
+        throw new Error(response?.error || 'No active conversation found.');
+      }
+
+      setCapturedSummary(response.summary);
+      if (response.summary.canInlineText === false) {
+        setDeliveryMode('file');
+      } else if (response.summary.deliveryMode === 'text' || response.summary.deliveryMode === 'file') {
+        const savedPref = await getDeliveryModePreference();
+        if (savedPref === 'file' || savedPref === 'text') {
+          setDeliveryMode(savedPref);
+        } else {
+          setDeliveryMode(response.summary.deliveryMode);
+        }
+      }
+    } catch (err) {
+      Logger.error('Error capturing conversation from popup', err);
+      setErrorInfo(formatActionableError(err));
+      setPendingDest(null);
+    } finally {
+      setCapturing(false);
+    }
+  };
+
+  const handleCancelCapture = async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab?.id) {
+        await chrome.tabs.sendMessage(tab.id, { type: 'PHERO_CANCEL_CAPTURE' });
+      }
+    } catch {}
+    setCapturing(false);
+    setPendingDest(null);
+  };
+
+  const handleChangeDeliveryMode = async nextMode => {
+    setDeliveryMode(nextMode);
+    await saveDeliveryModePreference(nextMode).catch(() => {});
+  };
+
+  const handleConfirmSend = async () => {
+    if (!pendingDest) return;
+    try {
+      setTransferring(true);
+      setErrorInfo(null);
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id) throw new Error('No active tab found.');
+
+      const response = await sendTabMessageWithInject(tab.id, {
+        type: 'PHERO_TRIGGER_HANDOFF',
+        destinationProvider: pendingDest,
+        useCached: Boolean(capturedSummary),
+        deliveryMode
+      });
+
       if (response && response.success) {
         setTransferSuccess(true);
         setTransferring(false);
-        if (response.isComplete === false) {
-          setWarningMessage(response.warning || 'Capture may be incomplete; earlier messages might be missing.');
+        const isPartial =
+          response.isComplete === false ||
+          (capturedSummary && capturedSummary.completeness && capturedSummary.completeness !== 'COMPLETE');
+        if (isPartial) {
+          setWarningMessage(
+            response.warning ||
+              capturedSummary?.warning ||
+              'Capture may be incomplete; earlier messages might be missing.'
+          );
         } else {
           setTimeout(() => {
             window.close();
           }, 1100);
         }
       } else {
-        throw new Error(response?.error || 'No active conversation found.');
+        const formatted = formatActionableError(response?.error || 'Transfer failed.', {
+          quotaExceeded: Boolean(response?.quotaExceeded)
+        });
+        setErrorInfo(formatted);
+        setTransferring(false);
       }
     } catch (err) {
       Logger.error('Error triggering handoff from popup', err);
-      const msg = err instanceof Error ? err.message : 'Error starting transfer.';
-      setErrorText(msg.includes('Receiving end') ? 'Please refresh the chat page once.' : msg);
+      setErrorInfo(formatActionableError(err));
       setTransferring(false);
-      setPendingDest(null);
     }
   };
 
-  const handleExport = async () => {
+  const handleExport = async format => {
     try {
-      setExporting(true);
-      setErrorText(null);
+      setExportingType(format);
+      setErrorInfo(null);
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab?.id) return;
-      const response = await chrome.tabs.sendMessage(tab.id, { type: 'PHERO_EXPORT' });
+      const msgType = format === 'md' ? 'PHERO_EXPORT_MD' : 'PHERO_EXPORT';
+      const response = await sendTabMessageWithInject(tab.id, {
+        type: msgType,
+        useCached: Boolean(capturedSummary)
+      });
       if (response && !response.success) {
         throw new Error(response.error || 'Export failed');
       }
     } catch (err) {
       Logger.error('Export failed', err);
-      const msg = err instanceof Error ? err.message : 'Export failed';
-      setErrorText(msg.includes('Receiving end') ? 'Please refresh the chat page once.' : msg);
+      setErrorInfo(formatActionableError(err));
     } finally {
-      setExporting(false);
+      setExportingType(null);
     }
+  };
+
+  const handleUpdateSettings = async partial => {
+    const next = await saveSettings(partial);
+    setSettings(next);
+    if (partial.debugLogging !== undefined) {
+      Logger.setEnabled(Boolean(partial.debugLogging));
+    }
+  };
+
+  const handleCopyDiagnostics = async () => {
+    const diagText = buildDiagnosticInfo({
+      providerId,
+      destination: pendingDest,
+      deliveryMode,
+      summary: capturedSummary,
+      error: errorInfo
+    });
+    try {
+      await navigator.clipboard?.writeText(diagText);
+      setCopiedDiag(true);
+      setTimeout(() => setCopiedDiag(false), 2000);
+    } catch {}
   };
 
   const getProviderBadge = () => {
-    if (providerId === 'chatgpt') {
-      return <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#141416] border border-[#232326] text-[11px] text-[#A1A1AA] font-medium tracking-tight">
-          <span>ChatGPT</span>
-          <span className="w-1.5 h-1.5 rounded-full bg-[#10A37F]" />
-        </div>;
-    }
-    if (providerId === 'claude') {
-      return <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#141416] border border-[#232326] text-[11px] text-[#A1A1AA] font-medium tracking-tight">
-          <span>Claude</span>
-          <span className="w-1.5 h-1.5 rounded-full bg-[#D97706]" />
-        </div>;
-    }
-    if (providerId === 'gemini') {
-      return <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#141416] border border-[#232326] text-[11px] text-[#A1A1AA] font-medium tracking-tight">
-          <span>Gemini</span>
-          <span className="w-1.5 h-1.5 rounded-full bg-[#1A73E8]" />
-        </div>;
-    }
-    return null;
+    const labels = {
+      chatgpt: { name: 'ChatGPT', dot: 'bg-[#10A37F]' },
+      claude: { name: 'Claude', dot: 'bg-[#D97706]' },
+      gemini: { name: 'Gemini', dot: 'bg-[#1A73E8]' }
+    };
+    const info = labels[providerId];
+    if (!info) return null;
+    return (
+      <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#141416] border border-[#232326] text-[11px] text-[#E4E4E7] font-medium tracking-tight">
+        <span>{info.name}</span>
+        <span className={`w-1.5 h-1.5 rounded-full ${info.dot}`} aria-hidden="true" />
+      </div>
+    );
   };
 
-  return <div className="w-[260px] bg-[#09090B] text-[#F4F4F6] p-3.5 font-sans antialiased select-none border border-[#232326] rounded-xl shadow-2xl">
+  const registry = AdapterRegistry.getInstance();
+  const pendingDestAdapter = pendingDest ? registry.getAdapter(pendingDest) : null;
+  const pendingDestName = pendingDestAdapter ? pendingDestAdapter.name : 'destination';
+
+  return (
+    <div className="w-[320px] bg-[#09090B] text-[#F4F4F6] p-3.5 font-sans antialiased select-none border border-[#232326] rounded-xl shadow-2xl">
       <div className="flex items-center justify-between pb-3 mb-3 border-b border-[#1E1E22]">
         <div className="flex items-center gap-1.5">
           <div className="flex items-center justify-center text-[#3B82F6]">
@@ -151,69 +321,170 @@ export const Popup = () => {
             PHERO
           </span>
         </div>
-        <div className="flex items-center gap-2">
-          {providerId && (
-            <button
-              onClick={handleExport}
-              disabled={exporting}
-              title="Export to JSON"
-              className="p-1 text-[#8A8A93] hover:text-[#F4F4F6] hover:bg-[#1E1E22] rounded transition-colors disabled:opacity-50"
-            >
-              {exporting ? <SpinnerIcon size={14} className="text-[#3B82F6]" /> : <DownloadIcon size={14} />}
-            </button>
-          )}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowOptions(prev => !prev)}
+            aria-label="Open settings"
+            aria-expanded={showOptions}
+            title="Settings"
+            className="p-1 text-[#A1A1AA] hover:text-[#F4F4F6] hover:bg-[#1E1E22] rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+          >
+            <SettingsIcon size={14} />
+          </button>
           {getProviderBadge()}
         </div>
       </div>
 
-      {loading ? <div className="py-4 flex items-center justify-center text-[#71717A] gap-2 text-xs">
+      {showOptions && settings ? (
+        <OptionsPanel
+          settings={settings}
+          onUpdateSettings={handleUpdateSettings}
+          onClose={() => setShowOptions(false)}
+        />
+      ) : loading ? (
+        <div className="py-4 flex items-center justify-center text-[#A1A1AA] gap-2 text-xs" role="status">
           <SpinnerIcon size={13} className="text-[#3B82F6]" />
           <span>Detecting workspace...</span>
-        </div> : !providerId ? <div className="py-3 px-1 text-center text-xs text-[#8A8A93] leading-relaxed">
+        </div>
+      ) : !providerId ? (
+        <div className="py-3 px-1 text-center text-xs text-[#A1A1AA] leading-relaxed">
           Open a ChatGPT, Claude, or Gemini tab to carry it forward.
-        </div> : <div className="space-y-1.5">
-          {conversationState && conversationState.isInConversation && <div className="mb-3 p-2.5 rounded-lg bg-[#141416] border border-[#232326]">
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {conversationState && conversationState.isInConversation && !capturing && !capturedSummary && (
+            <div className="p-2.5 rounded-lg bg-[#141416] border border-[#232326]">
               <div className="text-[13px] font-medium text-[#F4F4F6] truncate mb-1">
                 {conversationState.title || 'Current Conversation'}
               </div>
               <div className="text-[11px] text-[#A1A1AA] flex items-center justify-between">
                 <span>{conversationState.messageCount} messages</span>
-                {conversationState.isStreaming && <span className="text-[#F59E0B] flex items-center gap-1">
-                    <SpinnerIcon size={10} className="animate-spin" />
+                {conversationState.isStreaming && (
+                  <span className="text-[#F59E0B] flex items-center gap-1">
+                    <SpinnerIcon size={10} />
                     Generating...
-                  </span>}
+                  </span>
+                )}
               </div>
-            </div>}
-          <div className="text-[11px] font-medium text-[#8A8A93] px-0.5 mb-1">
-            Continue in
+            </div>
+          )}
+
+          {capturing ? (
+            <CaptureProgressPanel
+              progress={captureProgress}
+              destinationName={pendingDestName}
+              onCancel={handleCancelCapture}
+            />
+          ) : capturedSummary ? (
+            <CaptureSummaryCard
+              summary={capturedSummary}
+              destinationName={pendingDestName}
+              deliveryMode={deliveryMode}
+              onChangeDeliveryMode={handleChangeDeliveryMode}
+              onConfirmSend={handleConfirmSend}
+              onCancel={() => {
+                setCapturedSummary(null);
+                setPendingDest(null);
+              }}
+              sending={transferring}
+            />
+          ) : (
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-medium text-[#A1A1AA] px-0.5 mb-1">
+                Continue in
+              </div>
+              {registry.getAdapter(providerId)?.supportedDestinations.map(destId => {
+                const destAdapter = registry.getAdapter(destId);
+                return (
+                  <button
+                    key={destAdapter.id}
+                    type="button"
+                    onClick={() => handleSelectDestination(destAdapter.id)}
+                    disabled={transferring || capturing}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg bg-[#111113] border border-[#232326] hover:bg-[#18181B] hover:border-[#36363A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-all duration-150 cursor-pointer group text-left"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex items-center justify-center w-4 h-4">
+                        {destAdapter.id === 'claude' && <ClaudeLogo size={15} />}
+                        {destAdapter.id === 'chatgpt' && <ChatGPTLogo size={15} />}
+                        {destAdapter.id === 'gemini' && <GeminiLogo size={15} />}
+                      </div>
+                      <span className="text-xs font-medium text-[#F4F4F6]">
+                        {destAdapter.name}
+                      </span>
+                    </div>
+                    {transferSuccess && pendingDest === destAdapter.id ? (
+                      <CheckIcon size={13} className="text-[#10A37F]" />
+                    ) : (
+                      <TransitArrow
+                        size={13}
+                        className="text-[#A1A1AA] group-hover:text-[#F4F4F6] group-hover:translate-x-0.5 transition-all duration-150"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-[#1E1E22]">
+            <button
+              type="button"
+              onClick={() => handleExport('md')}
+              disabled={exportingType !== null || capturing}
+              aria-label="Download conversation as Markdown"
+              className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#111113] hover:bg-[#18181B] border border-[#232326] text-[11px] font-medium text-[#E4E4E7] disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-colors"
+            >
+              {exportingType === 'md' ? <SpinnerIcon size={12} className="text-[#3B82F6]" /> : <FileTextIcon size={12} />}
+              <span>Download .md</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExport('json')}
+              disabled={exportingType !== null || capturing}
+              aria-label="Export conversation as JSON"
+              className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#111113] hover:bg-[#18181B] border border-[#232326] text-[11px] font-medium text-[#E4E4E7] disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-colors"
+            >
+              {exportingType === 'json' ? <SpinnerIcon size={12} className="text-[#3B82F6]" /> : <DownloadIcon size={12} />}
+              <span>Export JSON</span>
+            </button>
           </div>
 
-          {providerId && AdapterRegistry.getInstance().getAdapter(providerId)?.supportedDestinations.map(destId => {
-        const destAdapter = AdapterRegistry.getInstance().getAdapter(destId);
-        return <button key={destAdapter.id} onClick={() => handleTriggerHandoff(destAdapter.id)} disabled={transferring} className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg bg-[#111113] border border-[#232326] hover:bg-[#18181B] hover:border-[#36363A] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-600 transition-all duration-150 cursor-pointer group text-left">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex items-center justify-center w-4 h-4">
-                    {destAdapter.id === 'claude' && <ClaudeLogo size={15} />}
-                    {destAdapter.id === 'chatgpt' && <ChatGPTLogo size={15} />}
-                    {destAdapter.id === 'gemini' && <GeminiLogo size={15} />}
-                  </div>
-                  <span className="text-xs font-medium text-[#F4F4F6]">
-                    {destAdapter.name}
-                  </span>
+          {errorInfo && (
+            <div
+              className="mt-2 text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/30 p-2.5 rounded-lg leading-snug space-y-1.5"
+              role="alert"
+            >
+              <div className="flex items-start gap-1.5">
+                <AlertIcon size={13} className="shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold text-rose-200">{errorInfo.title}</div>
+                  <div>{errorInfo.message}</div>
                 </div>
-                {transferring && pendingDest === destAdapter.id ? <SpinnerIcon size={13} className="text-[#3B82F6]" /> : transferSuccess && pendingDest === destAdapter.id ? <CheckIcon size={13} className="text-[#10A37F]" /> : <TransitArrow size={13} className="text-[#52525B] group-hover:text-[#D4D4D8] group-hover:translate-x-0.5 transition-all duration-150" />}
-              </button>;
-      })}
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyDiagnostics}
+                className="inline-flex items-center gap-1 text-[10px] font-medium text-rose-200 hover:text-white underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+              >
+                <CopyIcon size={11} />
+                <span>{copiedDiag ? 'Diagnostic info copied' : 'Copy diagnostic info'}</span>
+              </button>
+            </div>
+          )}
 
-          {errorText && <div className="mt-2 flex items-center gap-1.5 text-[11px] text-rose-400 bg-rose-500/10 border border-rose-500/20 p-2 rounded-lg leading-snug">
-              <AlertIcon size={13} className="shrink-0" />
-              <span>{errorText}</span>
-            </div>}
-
-          {warningMessage && <div className="mt-2 flex items-center gap-1.5 text-[11px] text-amber-400 bg-amber-500/10 border border-amber-500/20 p-2 rounded-lg leading-snug">
-              <AlertIcon size={13} className="shrink-0" />
+          {warningMessage && (
+            <div
+              className="mt-2 flex items-start gap-1.5 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 p-2 rounded-lg leading-snug"
+              role="status"
+            >
+              <AlertIcon size={13} className="shrink-0 mt-0.5" />
               <span>{warningMessage}</span>
-            </div>}
-        </div>}
-    </div>;
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 };
