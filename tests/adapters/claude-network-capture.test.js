@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import path from 'path';
 import { parseClaudeMessages } from '../../src/adapters/claude/network-capture.js';
 
 describe('Claude Network Capture - parseClaudeMessages', () => {
@@ -103,5 +105,24 @@ describe('Claude Network Capture - parseClaudeMessages', () => {
     const result = parseClaudeMessages(messages, 'msg-1');
     expect(result.length).toBe(1);
     expect(result[0].content[0]).toEqual({ type: 'text', text: 'Legacy flat text format' });
+  });
+
+  it('extracts attachments and files as name-only file blocks from fixture', () => {
+    const fixturePath = path.resolve(__dirname, '../fixtures/claude-api.json');
+    const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf-8'));
+
+    const result = parseClaudeMessages(fixture.chat_messages, fixture.current_leaf_message_uuid);
+    expect(result.map(m => m.id)).toEqual(['c-msg-1', 'c-msg-2', 'c-msg-3', 'c-msg-4']);
+
+    const fileBlocksMsg1 = result[0].content.filter(b => b.type === 'file');
+    expect(fileBlocksMsg1).toEqual([
+      { type: 'file', name: '001_init.sql' },
+      { type: 'file', name: 'er_diagram.png' }
+    ]);
+
+    const fileBlocksMsg3 = result[2].content.filter(b => b.type === 'file');
+    expect(fileBlocksMsg3).toEqual([
+      { type: 'file', name: 'rollback_notes.txt' }
+    ]);
   });
 });
