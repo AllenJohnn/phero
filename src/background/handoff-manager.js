@@ -1,12 +1,17 @@
-import { SessionStorageManager } from '../core/storage/session.js';
+import { SessionStorageManager, HANDOFF_DEFAULT_TTL_MS } from '../core/storage/session.js';
+import { defaultHandoffIdbStore } from '../core/storage/handoff-idb.js';
 import { AdapterRegistry } from '../adapters/registry.js';
 import { Logger } from '../shared/logger.js';
+
 export class BackgroundHandoffManager {
   static getInstance() {
     if (!BackgroundHandoffManager.instance) {
       BackgroundHandoffManager.instance = new BackgroundHandoffManager();
     }
     return BackgroundHandoffManager.instance;
+  }
+  constructor(idbStore = defaultHandoffIdbStore) {
+    this.idbStore = idbStore;
   }
   async startHandoff(payload) {
     try {
@@ -38,16 +43,62 @@ export class BackgroundHandoffManager {
       };
     } catch (err) {
       Logger.error('Failed to initiate handoff', err);
+      await this.idbStore.deleteHandoff(payload?.handoffId).catch(() => {});
       return {
         success: false,
         error: err instanceof Error ? err.message : 'Failed to create destination tab'
       };
     }
   }
+  async appendMarkdownChunk(message) {
+    return this.idbStore.appendPartChunk(message.handoffId, {
+      partIndex: message.partIndex,
+      totalParts: message.totalParts,
+      filename: message.filename,
+      chunk: message.chunk,
+      done: message.done,
+      expiresAt: message.expiresAt
+    });
+  }
   async getPendingHandoff(destinationProvider, tabId = null) {
-    return SessionStorageManager.getPendingHandoff(destinationProvider, tabId);
+    const handoff = await SessionStorageManager.getPendingHandoff(destinationProvider, tabId);
+    if (!handoff) return null;
+    // Start/refresh 5-minute TTL window from destination tab load
+    if (!handoff.destinationLoadedAt) {
+      const updated = {
+        ...handoff,
+        destinationLoadedAt: Date.now(),
+        expiresAt: Date.now() + HANDOFF_DEFAULT_TTL_MS
+      };
+      await SessionStorageManager.saveHandoff(updated);
+      return updated;
+    }
+    return handoff;
+  }
+  async getMarkdownChunk(handoffId, { partIndex = 1, offset = 0 } = {}, tabId = null) {
+    const handoff = await SessionStorageManager.getHandoffById(handoffId);
+    if (!handoff) {
+      await this.idbStore.deleteHandoff(handoffId);
+      return null;
+    }
+    if (tabId != null && handoff.targetTabId != null && handoff.targetTabId !== tabId) {
+      return null;
+    }
+    return this.idbStore.getChunk(handoffId, { partIndex, offset });
   }
   async clearHandoff(handoffId, destination, tabId = null) {
-    return SessionStorageManager.clearHandoff(handoffId, destination, tabId);
+    await SessionStorageManager.clearHandoff(handoffId, destination, tabId);
+    await this.idbStore.deleteHandoff(handoffId);
+  }
+  async purgeAllOnStartup() {
+    await this.idbStore.purge({ all: true });
+    try {
+      const storage = SessionStorageManager.getStorageArea();
+      const allItems = await storage.get(null);
+      const pheroKeys = Object.keys(allItems || {}).filter(k => k.startsWith('phero_handoff_'));
+      if (pheroKeys.length > 0) {
+        await storage.remove(pheroKeys);
+      }
+    } catch {}
   }
 }
