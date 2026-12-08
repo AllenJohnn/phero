@@ -74,6 +74,7 @@ export async function fetchWithRetry(url, initFactory, options = {}) {
     sleepFn = defaultSleep,
     randomFn = Math.random,
     onUnauthorized = null,
+    providerName = 'ChatGPT',
     signal
   } = options;
 
@@ -97,7 +98,7 @@ export async function fetchWithRetry(url, initFactory, options = {}) {
         }
       }
       throw new ChatGPTApiError(
-        'ChatGPT session unauthorized (401). Please make sure you are logged in and refresh the page.',
+        `${providerName} session unauthorized (401). Please make sure you are logged in and refresh the page.`,
         { status: 401, code: 'UNAUTHORIZED', retryable: false }
       );
     }
@@ -117,8 +118,8 @@ export async function fetchWithRetry(url, initFactory, options = {}) {
       }
       const code = response.status === 429 ? 'RATE_LIMITED' : 'SERVER_ERROR';
       const msg = response.status === 429
-        ? 'ChatGPT rate limit exceeded (429). Wait a moment and try again.'
-        : `ChatGPT server error (${response.status}) after retries.`;
+        ? `${providerName} rate limit exceeded (429). Wait a moment and try again.`
+        : `${providerName} server error (${response.status}) after retries.`;
       throw new ChatGPTApiError(msg, { status: response.status, code, retryable: true });
     }
 
