@@ -31,6 +31,10 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
    - Kept passive `__phero_chatgpt_conversation_data__` cache as cheap secondary fallback; removed 5-second proactive page-world polling delay.
 9. **ChatGPT DOM Fallback Engine (Section 4.2)**:
    - Added ordered turn selector config (`CHATGPT_TURN_SELECTORS`), empty-shell scrollIntoView hydration (`hydrateEmptyShells`), `column-reverse` negative `scrollTop` handling, boundary sequence-overlap deduplication preserving repeated `"continue"` turns, condition-based `MutationObserver` + `scrollHeight` + loading-cleared wait helper, proof-of-beginning (`turn-0`, `knownFirstMessageId`, or 60s quiet-top), unlimited scroll attempts with 30-min no-progress cap, `AbortSignal` cancellation, and scroll+focus restoration.
+10. **Markdown Renderer & Chunked IndexedDB Transport (Section 5.1–5.3)**:
+   - Implemented `markdown-renderer.js` with dynamic backtick fence length, image/file listing by name, and message-boundary `splitMarkdown` (`1.5 MB` default part size).
+   - Added `buildFileAttachmentPrompt` and `INLINE_TEXT_FALLBACK_THRESHOLD_CHARS = 60000`.
+   - Added `HandoffIndexedDBStore` + `handoff-transport.js` streaming markdown in `<= 512 KB` chunks (`HANDOFF_CHUNK_CHARS = 256K` chars), keeping `chrome.storage.session` limited to lightweight metadata, purging on clear, 5-minute TTL after destination load, and extension `onStartup`.
 
 ## Permissions Audit
 - Existing `manifest.json` permissions: `storage`, `tabs`, `scripting`, `cookies`.
