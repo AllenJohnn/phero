@@ -120,19 +120,22 @@ GET https://claude.ai/api/organizations/{orgId}/chat_conversations/{conversation
 
 ### After Phase 2
 
-- ✅ `npm run build && npm test` — 77/77 tests passing!
-- ✅ Commit on `scrollfix-claude-network` branch
-- [ ] Manual test: open a real long Claude conversation, verify message count matches
-- [ ] Manual test: log out of Claude, verify fallback to DOM scroll works
+- ✅ Automated suite: `169` Vitest unit/integration tests across `42` files + `10` Playwright Chromium extension E2E tests across `2` files passing (`npm test` & `npm run test:e2e`)
+- ✅ `agy-overhaul` branch:
+  - Fixed all 9 confirmed bugs (handoff key cleanup, ordered Claude/Gemini DOM blocks/tables, tab-keyed handoffs, `FloatingPill` destination budget, ChatGPT length+marker verification, dev-gated diagnostics, popup stays open on partial, ChatGPT hidden/tool message filtering, Claude API attachment/file blocks)
+  - Same-origin ChatGPT paginated API capture + legacy fallback + condition-based DOM fallback engine (`column-reverse`, empty shell hydration, sequence-overlap dedupe)
+  - Removed legacy `page-world.js` monkey-patch and `cookies` permission
+  - Full `.md` rendering, multi-part splitting, chunked IndexedDB transfer (verified with 12 MB E2E chat), multi-strategy destination attachment + download fallback
+  - Upgraded UI/UX: progress + Cancel, summary card + PARTIAL confirmation, delivery mode persistence, Download `.md` / Export JSON, Settings drawer, actionable error diagnostics, accessibility & reduced motion
+  - Claude same-origin API capture + Gemini result-contract & experimental opt-in RPC (`experimentalGeminiRpc: false` by default)
+- ⏳ Live manual QA checklist documented in [MANUAL_QA.md](file:///D:/Personal%20Project/phero/MANUAL_QA.md)
 
-### Reference files to read before starting
-
+## Reference files
 | Purpose | File |
 |---------|------|
-| ChatGPT network capture (model to follow) | [src/adapters/chatgpt/network-capture.js](file:///D:/Personal%20Project/phero/src/adapters/chatgpt/network-capture.js) |
-| ChatGPT extractor (try-network-then-DOM pattern) | [src/adapters/chatgpt/extractor.js](file:///D:/Personal%20Project/phero/src/adapters/chatgpt/extractor.js) |
-| Input validation pattern | [src/adapters/chatgpt/page-world.js L125](file:///D:/Personal%20Project/phero/src/adapters/chatgpt/page-world.js#L125) — `/^[a-zA-Z0-9-]+$/` |
-| Background message handler | [src/background/index.js](file:///D:/Personal%20Project/phero/src/background/index.js) |
-| Claude detector (gets conversationId from URL) | [src/adapters/claude/detector.js](file:///D:/Personal%20Project/phero/src/adapters/claude/detector.js) |
-| Test setup (chrome mock) | [tests/setup.js](file:///D:/Personal%20Project/phero/tests/setup.js) — need to add `chrome.cookies` mock |
-| Existing Claude tests (style reference) | [tests/adapters/claude.test.js](file:///D:/Personal%20Project/phero/tests/adapters/claude.test.js) |
+| ChatGPT API & DOM capture | [src/adapters/chatgpt/api-client.js](file:///D:/Personal%20Project/phero/src/adapters/chatgpt/api-client.js) |
+| Claude same-origin API capture | [src/adapters/claude/network-capture.js](file:///D:/Personal%20Project/phero/src/adapters/claude/network-capture.js) |
+| Gemini capture & experimental RPC | [src/adapters/gemini/extractor.js](file:///D:/Personal%20Project/phero/src/adapters/gemini/extractor.js) |
+| Background handoff manager | [src/background/handoff-manager.js](file:///D:/Personal%20Project/phero/src/background/handoff-manager.js) |
+| Markdown renderer & IDB transport | [src/core/storage/handoff-transport.js](file:///D:/Personal%20Project/phero/src/core/storage/handoff-transport.js) |
+| Manual QA Checklist | [MANUAL_QA.md](file:///D:/Personal%20Project/phero/MANUAL_QA.md) |
