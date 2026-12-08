@@ -12,8 +12,14 @@ export class BackgroundHandoffManager {
   }
   constructor(idbStore = defaultHandoffIdbStore) {
     this.idbStore = idbStore;
+    this._pendingStart = null;
   }
   async startHandoff(payload) {
+    let resolveStart;
+    const startGate = new Promise(resolve => {
+      resolveStart = resolve;
+    });
+    this._pendingStart = startGate;
     try {
       Logger.info('Starting handoff process in background', {
         source: payload.sourceProvider,
@@ -48,6 +54,11 @@ export class BackgroundHandoffManager {
         success: false,
         error: err instanceof Error ? err.message : 'Failed to create destination tab'
       };
+    } finally {
+      resolveStart();
+      if (this._pendingStart === startGate) {
+        this._pendingStart = null;
+      }
     }
   }
   async appendMarkdownChunk(message) {
@@ -61,6 +72,9 @@ export class BackgroundHandoffManager {
     });
   }
   async getPendingHandoff(destinationProvider, tabId = null) {
+    if (this._pendingStart) {
+      await this._pendingStart;
+    }
     const handoff = await SessionStorageManager.getPendingHandoff(destinationProvider, tabId);
     if (!handoff) return null;
     // Start/refresh 5-minute TTL window from destination tab load
