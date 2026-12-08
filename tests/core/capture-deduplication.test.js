@@ -120,4 +120,33 @@ describe('Capture Deduplication & Ordering', () => {
     expect(reindexed[0].id).toBe('node-xyz');
     expect(reindexed[1].id).toBe('msg-2');
   });
+  it('preserves repeated identical messages such as "continue" across non-overlapping windows even without stable IDs', () => {
+    const makeTurn = (idx, role, text) => ({
+      id: `turn-fallback-${idx}`,
+      role,
+      content: [{ type: 'text', text }]
+    });
+
+    const olderWindow = [
+      makeTurn(1, 'user', 'continue'),
+      makeTurn(2, 'assistant', 'Step 1 output'),
+      makeTurn(3, 'user', 'continue'),
+      makeTurn(4, 'assistant', 'Step 2 output')
+    ];
+    const newerWindow = [
+      makeTurn(1, 'assistant', 'Step 2 output'),
+      makeTurn(2, 'user', 'continue'),
+      makeTurn(3, 'assistant', 'Step 3 output')
+    ];
+
+    const merged = deduplicateMessages(olderWindow, newerWindow);
+    expect(merged.map(m => m.content[0].text)).toEqual([
+      'continue',
+      'Step 1 output',
+      'continue',
+      'Step 2 output',
+      'continue',
+      'Step 3 output'
+    ]);
+  });
 });
