@@ -56,4 +56,38 @@ describe('FloatingPill', () => {
       expect.objectContaining({ destinationProvider: 'claude' })
     );
   });
+
+  it('shows live capture progress and supports Cancel via AbortController', async () => {
+    const mockAdapter = {
+      id: 'chatgpt',
+      name: 'ChatGPT',
+      supportedDestinations: ['claude', 'gemini'],
+      detectState: vi.fn(async () => ({ isAvailable: true, isInConversation: true, isStreaming: false })),
+      extractConversation: vi.fn((_doc, opts) => {
+        opts?.onProgress?.({ method: 'DOM', messagesCaptured: 35, elapsed: 4000 });
+        return new Promise((resolve, reject) => {
+          opts?.signal?.addEventListener('abort', () => {
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        });
+      })
+    };
+
+    const registry = AdapterRegistry.getInstance();
+    vi.spyOn(registry, 'getAdapter').mockImplementation(id => {
+      if (id === 'chatgpt') return mockAdapter;
+      if (id === 'claude') return { id: 'claude', name: 'Claude' };
+      return null;
+    });
+
+    render(<FloatingPill sourceProvider="chatgpt" />);
+    fireEvent.click(screen.getByText('Continue in…'));
+    fireEvent.click(screen.getByText('Claude'));
+
+    await screen.findByText(/DOM · 35 msgs/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await screen.findByText('Continue in…');
+  });
 });
