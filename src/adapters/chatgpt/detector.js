@@ -1,4 +1,5 @@
 import { extractChatGPTConversationId } from './api-constants.js';
+import { selectChatGPTTurnElements } from './selectors.js';
 
 export function isChatGPTUrl(url) {
   const host = url.hostname.toLowerCase();
@@ -14,7 +15,7 @@ export function detectChatGPTState(doc) {
     };
   }
   const conversationId = extractChatGPTConversationId(url);
-  const turns = doc.querySelectorAll('article[data-testid^="conversation-turn-"], div[data-message-author-role]');
+  const turns = selectChatGPTTurnElements(doc);
   const messageCount = turns.length;
   const isInConversation = messageCount > 0 || !!conversationId;
   let title = '';
