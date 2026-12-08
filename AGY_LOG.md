@@ -35,6 +35,14 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
    - Implemented `markdown-renderer.js` with dynamic backtick fence length, image/file listing by name, and message-boundary `splitMarkdown` (`1.5 MB` default part size).
    - Added `buildFileAttachmentPrompt` and `INLINE_TEXT_FALLBACK_THRESHOLD_CHARS = 60000`.
    - Added `HandoffIndexedDBStore` + `handoff-transport.js` streaming markdown in `<= 512 KB` chunks (`HANDOFF_CHUNK_CHARS = 256K` chars), keeping `chrome.storage.session` limited to lightweight metadata, purging on clear, 5-minute TTL after destination load, and extension `onStartup`.
+4. **UI/UX Overhaul (Section 7)**:
+   - Added live capture progress panel (`method`, `messagesCaptured`, `elapsed`) + **Cancel** via `AbortController` in both `Popup.jsx` and `FloatingPill.jsx`.
+   - Added `CaptureSummaryCard` showing completeness badge, message/code/image/file/branch counts, estimated `.md` size & part count, persisted `"Attach as .md file"` vs `"Paste as text"` delivery toggle, and explicit **"Send anyway"** requirement on `PARTIAL` captures.
+   - Added side-by-side **"Download .md"** and **"Export JSON"** buttons, inline `OptionsPanel` settings drawer (delivery default, part size, `includeThinkingAndTools`, `debugLogging`, `experimentalGeminiRpc`), actionable error guidance + non-sensitive **"Copy diagnostic info"** button, accessible focus rings, `aria-live`, WCAG AA text contrast, and `prefers-reduced-motion` support.
+   - Kept the options drawer inline in `Popup.jsx` rather than adding a separate `options.html` bundle or `sidePanel` permission.
+
+## Git Incident Note
+- Baseline `main` / `origin/main` was `b626533`. An external ref update (`main@{3}: fetch . agy-overhaul:main: fast-forward` at `19:36`) moved `main` onto `696cbe6` and checked out `main`, causing 3 UI commits (`87cf22c`, `7d0b303`, `074c805`) to land on `main` and push to `origin/main`. Per rules (never force-push `main`), `HEAD` was immediately switched back to `agy-overhaul` and fast-forwarded to `074c805` without rewriting `main`. If `main` needs resetting to `b626533` post-run, a human can run `git push --force-with-lease origin b626533:main`.
 
 ## Permissions Audit
 - Existing `manifest.json` permissions: `storage`, `tabs`, `scripting`, `cookies`.
