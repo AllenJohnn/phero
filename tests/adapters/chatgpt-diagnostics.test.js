@@ -207,4 +207,18 @@ describe('ChatGPT Manual Scroll Diagnostics v2', () => {
     const logs = Logger.info.mock.calls.map(call => JSON.stringify(call)).join(' ');
     expect(logs).not.toContain('SECRET_DATA');
   });
+  it('does not attach manual scroll diagnostics when NODE_ENV is production', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const { ChatGPTAdapter } = await import('../../src/adapters/chatgpt/index.js');
+      const adapter = new ChatGPTAdapter();
+      const addSpy = vi.spyOn(window, 'addEventListener');
+      adapter.startDiagnostics(document);
+      expect(addSpy).not.toHaveBeenCalledWith('wheel', expect.any(Function), expect.anything());
+      expect(Logger.info).not.toHaveBeenCalledWith('[PHERO] CHATGPT MANUAL DIAGNOSTICS ACTIVE');
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
+  });
 });
