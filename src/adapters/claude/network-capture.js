@@ -64,6 +64,19 @@ export function parseClaudeMessages(chatMessages, leafUuid) {
       splitMarkdownText(msg.text, blocks);
     }
 
+    const attachmentLists = [msg.attachments, msg.files];
+    for (const list of attachmentLists) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        const name = typeof item === 'string'
+          ? item
+          : item?.file_name || item?.name || item?.filename;
+        if (name) {
+          blocks.push({ type: 'file', name });
+        }
+      }
+    }
+
     if (blocks.length > 0) {
       normalized.push({
         id: msg.uuid,
