@@ -13,7 +13,7 @@ describe('Claude same-origin API capture', () => {
 
   it('fetches /api/organizations once, caches org id, and captures complete conversation tree', async () => {
     const fetchMock = vi.fn(async url => {
-      if (url === '/api/organizations') {
+      if (url.endsWith('/api/organizations')) {
         return {
           ok: true,
           status: 200,
@@ -45,7 +45,7 @@ describe('Claude same-origin API capture', () => {
       fetchImpl: fetchMock
     });
 
-    const orgCalls = fetchMock.mock.calls.filter(([u]) => u === '/api/organizations');
+    const orgCalls = fetchMock.mock.calls.filter(([u]) => u.endsWith('/api/organizations'));
     expect(orgCalls).toHaveLength(1);
     expect(fetchMock.mock.calls[1][1]).toMatchObject({ credentials: 'include' });
   });
@@ -61,7 +61,7 @@ describe('Claude same-origin API capture', () => {
   it('retries 429 and resolves if subsequent response succeeds', async () => {
     let calls = 0;
     const fetchMock = vi.fn(async url => {
-      if (url === '/api/organizations') {
+      if (url.endsWith('/api/organizations')) {
         return { ok: true, status: 200, json: async () => [{ uuid: 'org-1' }] };
       }
       calls++;
@@ -99,7 +99,7 @@ describe('Claude same-origin API capture', () => {
     };
 
     const fetchMock = vi.fn(async url => {
-      if (url === '/api/organizations') {
+      if (url.endsWith('/api/organizations')) {
         return { ok: true, status: 200, json: async () => [{ uuid: 'org-1' }] };
       }
       return { ok: true, status: 200, json: async () => partialPayload };

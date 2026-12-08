@@ -170,6 +170,15 @@ async function fetchClaudeEndpoint(url, options) {
   }
 }
 
+function resolveOrigin(url) {
+  try {
+    if (url && /^https?:\/\//i.test(url)) {
+      return new URL(url).origin;
+    }
+  } catch {}
+  return 'https://claude.ai';
+}
+
 export async function getClaudeOrganizationId(options = {}) {
   if (cachedOrgId && !options.bypassCache) {
     return cachedOrgId;
@@ -177,6 +186,7 @@ export async function getClaudeOrganizationId(options = {}) {
 
   const {
     fetchImpl = globalThis.fetch,
+    origin = 'https://claude.ai',
     signal,
     maxRetries = 2,
     baseDelayMs = 200,
@@ -184,7 +194,7 @@ export async function getClaudeOrganizationId(options = {}) {
     sleepFn
   } = options;
 
-  const res = await fetchClaudeEndpoint('/api/organizations', {
+  const res = await fetchClaudeEndpoint(`${origin}/api/organizations`, {
     fetchImpl,
     signal,
     maxRetries,
@@ -254,8 +264,10 @@ export async function attemptNetworkCapture(url, options = {}) {
     phase: 'org'
   });
 
+  const origin = resolveOrigin(url);
   const orgId = await getClaudeOrganizationId({
     fetchImpl,
+    origin,
     signal,
     maxRetries,
     baseDelayMs,
@@ -263,7 +275,7 @@ export async function attemptNetworkCapture(url, options = {}) {
     sleepFn
   });
 
-  const endpoint = `/api/organizations/${orgId}/chat_conversations/${conversationId}?tree=True&rendering_mode=messages&render_all_tools=true`;
+  const endpoint = `${origin}/api/organizations/${orgId}/chat_conversations/${conversationId}?tree=True&rendering_mode=messages&render_all_tools=true`;
   const res = await fetchClaudeEndpoint(endpoint, {
     fetchImpl,
     signal,
