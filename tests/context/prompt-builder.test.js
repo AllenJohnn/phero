@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { buildContinuationPrompt } from '@/core/context/prompt-builder.js';
+import {
+  buildContinuationPrompt,
+  buildFileAttachmentPrompt,
+  INLINE_TEXT_FALLBACK_THRESHOLD_CHARS,
+  canUseInlineFallback,
+  CONTINUATION_HEADER_MARKER
+} from '@/core/context/prompt-builder.js';
 import { partitionConversation } from '@/core/context/budget.js';
 describe('Context & Prompt Builder', () => {
   const sampleConversation = {
@@ -68,5 +74,27 @@ describe('Context & Prompt Builder', () => {
     expect(prompt).toContain('Continue directly from where the previous assistant stopped.');
     expect(prompt).toContain('Do not restart the task.');
     expect(prompt).toContain('Do not ask the user to repeat information already provided.');
+  });
+
+  it('builds short prompt for .md file attachments with single and multi-part files', () => {
+    const single = buildFileAttachmentPrompt(sampleConversation, {
+      filenames: ['phero-distributed-storage-design-2026-10-01.md']
+    });
+    expect(single).toContain(CONTINUATION_HEADER_MARKER);
+    expect(single).toContain('phero-distributed-storage-design-2026-10-01.md');
+    expect(single).toContain('Read it completely before answering.');
+    expect(single).toContain('> Please implement the leader election loop.');
+    expect(single).toContain('=== INSTRUCTIONS ===');
+    expect(single).toContain('Continue from where the conversation stopped; do not restart.');
+
+    const multi = buildFileAttachmentPrompt(sampleConversation, {
+      filenames: ['part-01-of-02.md', 'part-02-of-02.md']
+    });
+    expect(multi).toContain('part-01-of-02.md, part-02-of-02.md');
+    expect(multi).toContain('Read all attached parts in order completely before answering.');
+
+    expect(INLINE_TEXT_FALLBACK_THRESHOLD_CHARS).toBe(60000);
+    expect(canUseInlineFallback(59999)).toBe(true);
+    expect(canUseInlineFallback(60000)).toBe(false);
   });
 });
