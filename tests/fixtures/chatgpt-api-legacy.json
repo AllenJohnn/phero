@@ -1,0 +1,90 @@
+{
+  "conversation_id": "conv-legacy-001",
+  "title": "CSV Normalizer Tool Pipeline",
+  "current_node": "node-final",
+  "mapping": {
+    "node-root": {
+      "id": "node-root",
+      "parent": null,
+      "children": ["node-sys"],
+      "message": null
+    },
+    "node-sys": {
+      "id": "node-sys",
+      "parent": "node-root",
+      "children": ["node-u1"],
+      "message": {
+        "id": "msg-sys",
+        "author": { "role": "system" },
+        "content": { "content_type": "text", "parts": ["System instructions: hidden prompt"] }
+      }
+    },
+    "node-u1": {
+      "id": "node-u1",
+      "parent": "node-sys",
+      "children": ["node-hidden", "node-alt"],
+      "message": {
+        "id": "msg-u1",
+        "author": { "role": "user" },
+        "create_time": 1730001000,
+        "content": { "content_type": "text", "parts": ["Clean the uploaded sales CSV and summarize totals."] }
+      }
+    },
+    "node-alt": {
+      "id": "node-alt",
+      "parent": "node-u1",
+      "children": [],
+      "message": {
+        "id": "msg-alt",
+        "author": { "role": "assistant" },
+        "content": { "content_type": "text", "parts": ["Inactive branch response that must not appear."] }
+      }
+    },
+    "node-hidden": {
+      "id": "node-hidden",
+      "parent": "node-u1",
+      "children": ["node-code"],
+      "message": {
+        "id": "msg-hidden",
+        "author": { "role": "assistant" },
+        "metadata": { "is_visually_hidden_from_conversation": true },
+        "content": { "content_type": "text", "parts": ["Internal hidden thought"] }
+      }
+    },
+    "node-code": {
+      "id": "node-code",
+      "parent": "node-hidden",
+      "children": ["node-tool"],
+      "message": {
+        "id": "msg-code",
+        "author": { "role": "assistant" },
+        "content": {
+          "content_type": "code",
+          "language": "python",
+          "text": "import csv\nrows = [{'region': 'north', 'total': 42}]"
+        }
+      }
+    },
+    "node-tool": {
+      "id": "node-tool",
+      "parent": "node-code",
+      "children": ["node-final"],
+      "message": {
+        "id": "msg-tool",
+        "author": { "role": "tool" },
+        "content": { "content_type": "execution_output", "text": "{'rows': 1}" }
+      }
+    },
+    "node-final": {
+      "id": "node-final",
+      "parent": "node-tool",
+      "children": [],
+      "message": {
+        "id": "msg-final",
+        "author": { "role": "assistant" },
+        "create_time": 1730001060,
+        "content": { "content_type": "text", "parts": ["Normalized 1 row for the north region (total: 42)."] }
+      }
+    }
+  }
+}
