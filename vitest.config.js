@@ -5,7 +5,8 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: ['./tests/setup.js'],
-    include: ['tests/**/*.{test,spec}.{js,jsx}']
+    include: ['tests/**/*.{test,spec}.{js,jsx}'],
+    exclude: ['tests/e2e/**']
   },
   resolve: {
     alias: {
