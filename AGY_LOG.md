@@ -13,6 +13,7 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
 2. **Audit fixes**: Applied `npm audit fix` without `--force`. Left `vitest@3.x` in place to avoid breaking test runner changes.
 3. **Logging & Privacy**: Logger and diagnostic exports will never store or log auth tokens, cookies, or message content.
 4. **JavaScript + Vite**: Preserved plain JS, MV3, Vite multi-bundle build, React 18, and Tailwind 3.
+5. **Playwright E2E Dependency**: Added `@playwright/test` (`^1.65.2`, Apache-2.0 license, devDependency only — zero runtime bundle impact) for extension e2e verification. Tested installed Google Chrome (`158.0.8127.108`), which ignores `--load-extension` in modern branded Chrome builds, and verified no pre-installed Playwright Chromium existed; installed Playwright's Chrome for Testing (`chromium-1255`) and confirmed `channel: 'chromium'` loads the MV3 service worker headless.
 
 ## Permissions Audit
 - Existing `manifest.json` permissions: `storage`, `tabs`, `scripting`, `cookies`.
