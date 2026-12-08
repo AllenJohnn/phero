@@ -14,6 +14,17 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
 3. **Logging & Privacy**: Logger and diagnostic exports will never store or log auth tokens, cookies, or message content.
 4. **JavaScript + Vite**: Preserved plain JS, MV3, Vite multi-bundle build, React 18, and Tailwind 3.
 5. **Playwright E2E Dependency**: Added `@playwright/test` (`^1.65.2`, Apache-2.0 license, devDependency only — zero runtime bundle impact) for extension e2e verification. Tested installed Google Chrome (`158.0.8127.108`), which ignores `--load-extension` in modern branded Chrome builds, and verified no pre-installed Playwright Chromium existed; installed Playwright's Chrome for Testing (`chromium-1255`) and confirmed `channel: 'chromium'` loads the MV3 service worker headless.
+6. **Green-commit TDD workflow**: For each of the 9 confirmed bugs in section 3, reproduced the failure first via Vitest, then implemented the fix and committed fix and regression test as separate green commits so every pushed commit passes `npm test`.
+7. **Confirmed Bugs Fixed (Section 3)**:
+   - Bug 1: `PHERO_CLEAR_HANDOFF` now forwards destination and tab ID, and `SessionStorageManager.clearHandoff` looks up stored payload metadata if omitted.
+   - Bug 2: Extracted shared `extractOrderedContentBlocks` in `src/shared/dom-utils.js` walking DOM in order; removed `previousElementSibling` language heuristic.
+   - Bug 3: `BackgroundHandoffManager.startHandoff` creates the destination tab first and keys pending handoff by `targetTabId` (`sender.tab.id` verification).
+   - Bug 4: `FloatingPill.jsx` passes `{ destinationProvider: destination }` to `buildContinuationPrompt`.
+   - Bug 5: `injectChatGPT` now verifies `length > 50`, `CONTINUATION_HEADER_MARKER`, and `'INSTRUCTIONS'`.
+   - Bug 6: `ChatGPTAdapter.startDiagnostics` gates `startManualScrollDiagnostics` behind `process.env.NODE_ENV !== 'production'`; `vite.config.js` passes mode-aware `NODE_ENV` so production `dist/content.js` excludes manual scroll diagnostics.
+   - Bug 7: `Popup.jsx` keeps popup open and displays warning whenever `response.isComplete === false`.
+   - Bug 8: `parseConversationMapping` skips `is_visually_hidden_from_conversation`, `author.role === 'tool'`, and system messages without visible user context while preserving code-interpreter code blocks.
+   - Bug 9: `parseClaudeMessages` includes `attachments` and `files` as name-only `file` blocks.
 
 ## Permissions Audit
 - Existing `manifest.json` permissions: `storage`, `tabs`, `scripting`, `cookies`.
