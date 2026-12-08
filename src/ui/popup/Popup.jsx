@@ -79,13 +79,15 @@ export const Popup = () => {
         }
       }
       if (response && response.success) {
-        if (response.isComplete === false && response.warning) {
-          setWarningMessage(response.warning);
-        }
         setTransferSuccess(true);
-        setTimeout(() => {
-          window.close();
-        }, 1100);
+        setTransferring(false);
+        if (response.isComplete === false) {
+          setWarningMessage(response.warning || 'Capture may be incomplete; earlier messages might be missing.');
+        } else {
+          setTimeout(() => {
+            window.close();
+          }, 1100);
+        }
       } else {
         throw new Error(response?.error || 'No active conversation found.');
       }
