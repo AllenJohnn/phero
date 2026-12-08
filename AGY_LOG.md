@@ -45,9 +45,9 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
 - Baseline `main` / `origin/main` was `b626533`. An external ref update (`main@{3}: fetch . agy-overhaul:main: fast-forward` at `19:36`) moved `main` onto `696cbe6` and checked out `main`, causing 3 UI commits (`87cf22c`, `7d0b303`, `074c805`) to land on `main` and push to `origin/main`. Per rules (never force-push `main`), `HEAD` was immediately switched back to `agy-overhaul` and fast-forwarded to `074c805` without rewriting `main`. If `main` needs resetting to `b626533` post-run, a human can run `git push --force-with-lease origin b626533:main`.
 
 ## Permissions Audit
-- Existing `manifest.json` permissions: `storage`, `tabs`, `scripting`, `cookies`.
-- Plan: Keep `storage`, `tabs`, `scripting`. Evaluate removing `cookies` once Claude capture moves into the content script with `credentials: 'include'`.
-- No new `host_permissions` will be added.
+- Original `manifest.json` permissions: `storage`, `tabs`, `scripting`, `cookies`.
+- Current `manifest.json` permissions: `storage`, `tabs`, `scripting` (`cookies` removed after moving Claude capture into same-origin content script with `credentials: 'include'`).
+- No new `host_permissions` added.
 
 ## Assumptions & Unverified Live Behavior
 - Cannot log into live ChatGPT, Claude, or Gemini accounts in this environment; all capture/attach flows are verified against sanitized fixtures and local mock servers in Playwright, with live verification steps documented in `MANUAL_QA.md`.
