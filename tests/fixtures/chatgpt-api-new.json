@@ -1,0 +1,112 @@
+{
+  "conversation_id": "conv-new-001",
+  "title": "Distributed Task Queue Design",
+  "pages": [
+    {
+      "comment": "Newest page (initial request without cursor)",
+      "current_node": "msg-006",
+      "has_versions": true,
+      "page_info": {
+        "has_previous_page": true,
+        "start_cursor": "cursor-page-2"
+      },
+      "messages": [
+        {
+          "id": "msg-005",
+          "parent": "msg-004",
+          "create_time": 1730000500,
+          "author": { "role": "user" },
+          "content": {
+            "content_type": "text",
+            "parts": ["continue"]
+          }
+        },
+        {
+          "id": "msg-006",
+          "parent": "msg-005",
+          "create_time": 1730000600,
+          "author": { "role": "assistant" },
+          "metadata": { "version_count": 2 },
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Here is the dead-letter queue retry handler:\n\n```javascript\nexport async function requeueDeadLetters(queue, limit = 50) {\n  return queue.moveExpired(limit);\n}\n```"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "comment": "Middle page (before=cursor-page-2)",
+      "current_node": "msg-006",
+      "page_info": {
+        "has_previous_page": true,
+        "start_cursor": "cursor-page-1"
+      },
+      "messages": [
+        {
+          "id": "msg-003",
+          "parent": "msg-002",
+          "create_time": 1730000300,
+          "author": { "role": "user" },
+          "content": {
+            "content_type": "text",
+            "parts": ["continue"]
+          }
+        },
+        {
+          "id": "msg-004",
+          "parent": "msg-003",
+          "create_time": 1730000400,
+          "author": { "role": "assistant" },
+          "content": {
+            "content_type": "multimodal_text",
+            "parts": [
+              "Reviewing the uploaded architecture diagram:",
+              {
+                "content_type": "image_asset_pointer",
+                "asset_pointer": "file-service://img-queue-01",
+                "alt": "Queue topology diagram"
+              },
+              {
+                "content_type": "file",
+                "name": "worker-config.yaml",
+                "id": "file-cfg-01"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "comment": "Oldest page (before=cursor-page-1)",
+      "current_node": "msg-006",
+      "page_info": {
+        "has_previous_page": false,
+        "start_cursor": null
+      },
+      "messages": [
+        {
+          "id": "msg-001",
+          "parent": null,
+          "create_time": 1730000100,
+          "author": { "role": "user" },
+          "content": {
+            "content_type": "text",
+            "parts": ["SENTINEL_FIRST_TURN: Design an idempotent background job queue in Node.js."]
+          }
+        },
+        {
+          "id": "msg-002",
+          "parent": "msg-001",
+          "create_time": 1730000200,
+          "author": { "role": "assistant" },
+          "content": {
+            "content_type": "text",
+            "parts": ["Start with a lease table keyed by job ID and an explicit visibility timeout."]
+          }
+        }
+      ]
+    }
+  ]
+}
