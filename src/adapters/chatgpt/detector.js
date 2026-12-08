@@ -1,3 +1,5 @@
+import { extractChatGPTConversationId } from './api-constants.js';
+
 export function isChatGPTUrl(url) {
   const host = url.hostname.toLowerCase();
   return host === 'chatgpt.com' || host === 'chat.openai.com' || host.endsWith('.chatgpt.com') || host.endsWith('.openai.com');
@@ -11,13 +13,7 @@ export function detectChatGPTState(doc) {
       isInConversation: false
     };
   }
-  const pathParts = url.pathname.split('/').filter(Boolean);
-  let conversationId;
-  if (pathParts[0] === 'c' && pathParts[1]) {
-    conversationId = pathParts[1];
-  } else if (pathParts[0] === 'g' && pathParts[2] === 'c') {
-    conversationId = pathParts[3];
-  }
+  const conversationId = extractChatGPTConversationId(url);
   const turns = doc.querySelectorAll('article[data-testid^="conversation-turn-"], div[data-message-author-role]');
   const messageCount = turns.length;
   const isInConversation = messageCount > 0 || !!conversationId;
