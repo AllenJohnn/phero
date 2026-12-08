@@ -57,7 +57,9 @@ export const FloatingPill = ({
       }
       setStatus('building_context');
       setStatusText('Building context…');
-      const continuationPrompt = buildContinuationPrompt(extraction.conversation);
+      const continuationPrompt = buildContinuationPrompt(extraction.conversation, {
+        destinationProvider: destination
+      });
       const handoffId = `handoff_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
       const payload = {
         handoffId,
