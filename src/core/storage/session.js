@@ -59,9 +59,15 @@ export class SessionStorageManager {
   }
   static async clearHandoff(handoffId, destination) {
     const storage = this.getStorageArea();
-    const keysToRemove = [`${SESSION_STORAGE_KEY_PREFIX}id_${handoffId}`];
-    if (destination) {
-      keysToRemove.push(`${SESSION_STORAGE_KEY_PREFIX}${destination}`);
+    const directKey = `${SESSION_STORAGE_KEY_PREFIX}id_${handoffId}`;
+    const keysToRemove = [directKey];
+    let resolvedDestination = destination;
+    if (!resolvedDestination) {
+      const result = await storage.get(directKey);
+      resolvedDestination = result?.[directKey]?.destinationProvider;
+    }
+    if (resolvedDestination) {
+      keysToRemove.push(`${SESSION_STORAGE_KEY_PREFIX}${resolvedDestination}`);
     }
     await storage.remove(keysToRemove);
     Logger.info('Cleared ephemeral handoff payload', {

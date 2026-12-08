@@ -45,7 +45,8 @@ export class InjectionCoordinator {
         this.showStatusBanner('Conversation ready · Review & Send', 'success');
         await chrome.runtime.sendMessage({
           type: 'PHERO_CLEAR_HANDOFF',
-          handoffId: handoff.handoffId
+          handoffId: handoff.handoffId,
+          destinationProvider: handoff.destinationProvider
         });
         setTimeout(() => {
           this.removeBanner();

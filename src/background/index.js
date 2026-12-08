@@ -28,7 +28,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           }
         case 'PHERO_CLEAR_HANDOFF':
           {
-            await handoffManager.clearHandoff(message.handoffId);
+            await handoffManager.clearHandoff(message.handoffId, message.destinationProvider);
             sendResponse({
               success: true
             });
