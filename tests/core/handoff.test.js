@@ -59,4 +59,19 @@ describe('Handoff Ephemeral Storage & Lifecycle', () => {
     expect(retrieved?.destinationProvider).toBe('gemini');
     expect(retrieved?.continuationPrompt).toBe('You are continuing in Gemini...');
   });
+  it('clears both id and destination keys via PHERO_CLEAR_HANDOFF even when destination is omitted', async () => {
+    await import('@/background/index.js');
+    const listener = chrome.runtime.onMessage.addListener.mock.calls.at(-1)?.[0];
+    expect(typeof listener).toBe('function');
+
+    await SessionStorageManager.saveHandoff(mockPayload);
+    expect(await SessionStorageManager.getPendingHandoff('claude')).not.toBeNull();
+
+    await new Promise(resolve => {
+      listener({ type: 'PHERO_CLEAR_HANDOFF', handoffId: mockPayload.handoffId }, {}, resolve);
+    });
+
+    expect(await SessionStorageManager.getPendingHandoff('claude')).toBeNull();
+    expect(await SessionStorageManager.getHandoffById(mockPayload.handoffId)).toBeNull();
+  });
 });
