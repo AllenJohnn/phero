@@ -7,8 +7,7 @@
   "permissions": [
     "storage",
     "tabs",
-    "scripting",
-    "cookies"
+    "scripting"
   ],
   "host_permissions": [
     "https://chatgpt.com/*",
