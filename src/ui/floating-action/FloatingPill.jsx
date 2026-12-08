@@ -1,19 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AdapterRegistry } from '../../adapters/registry.js';
-import { buildContinuationPrompt } from '../../core/context/prompt-builder.js';
+import { prepareHandoffArtifacts, launchPreparedHandoff } from '../../content/handoff-launcher.js';
+import { getSettings, getDeliveryModePreference } from '../../core/storage/settings.js';
 import { QuickSwitcher } from './QuickSwitcher.jsx';
 import { PheroLogo, SpinnerIcon, CheckIcon, AlertIcon, CopyIcon } from '../icons/index.jsx';
 import { Logger } from '../../shared/logger.js';
-export const FloatingPill = ({
-  sourceProvider
-}) => {
+
+function formatElapsedShort(ms = 0) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${s % 60}s`;
+}
+
+export const FloatingPill = ({ sourceProvider }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [status, setStatus] = useState('idle');
   const [statusText, setStatusText] = useState('');
+  const [captureProgress, setCaptureProgress] = useState(null);
   const [warningMessage, setWarningMessage] = useState(null);
   const [pendingDestination, setPendingDestination] = useState(null);
-  const [preparedPayload, setPreparedPayload] = useState(null);
+  const [preparedArtifacts, setPreparedArtifacts] = useState(null);
   const [copied, setCopied] = useState(false);
+  const abortControllerRef = useRef(null);
+
   useEffect(() => {
     const handleKeyDown = e => {
       if (e.key === 'Escape') {
@@ -26,93 +34,169 @@ export const FloatingPill = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [status]);
+
+  const handleCancelCapture = e => {
+    e?.stopPropagation?.();
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setCaptureProgress(null);
+    setStatus('idle');
+    setStatusText('');
+  };
+
   const handleStartHandoff = async (destination, forceContinue = false) => {
     try {
       setIsOpen(false);
       setPendingDestination(destination);
       setStatus('extracting');
-      setStatusText('Preparing conversation…');
+      setStatusText('Capturing conversation…');
+      setCaptureProgress({ method: sourceProvider === 'chatgpt' ? 'API' : 'DOM', messagesCaptured: 0, elapsed: 0 });
+
       const registry = AdapterRegistry.getInstance();
       const adapter = registry.getAdapter(sourceProvider);
       if (!adapter) {
         throw new Error(`Source provider adapter not found: ${sourceProvider}`);
       }
+
       const state = await adapter.detectState(document);
       if (state.isStreaming && !forceContinue) {
         setStatus('streaming_warning');
         setWarningMessage('The assistant is still typing. Handoff now will only capture partial output.');
         return;
       }
-      const extraction = await adapter.extractConversation(document);
-      if (extraction.conversation.messages.length === 0) {
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const settings = await getSettings().catch(() => ({}));
+      const savedMode = await getDeliveryModePreference().catch(() => null);
+
+      const extraction = await adapter.extractConversation(document, {
+        signal: controller.signal,
+        includeThinkingAndTools: settings.includeThinkingAndTools,
+        experimentalGeminiRpc: settings.experimentalGeminiRpc,
+        onProgress: progress => {
+          setCaptureProgress(progress);
+          const count = progress?.messagesCaptured ?? 0;
+          setStatusText(`Capturing (${count})…`);
+        }
+      });
+
+      abortControllerRef.current = null;
+
+      if (controller.signal.aborted) {
+        setStatus('idle');
+        setCaptureProgress(null);
+        return;
+      }
+
+      if (!extraction || extraction.conversation.messages.length === 0) {
         setStatus('failed');
         setStatusText('No messages found');
         setTimeout(() => setStatus('idle'), 3500);
         return;
       }
-      if (!extraction.isComplete && !forceContinue) {
+
+      const isComplete = extraction.isComplete !== false && extraction.completeness !== 'PARTIAL';
+      if (!isComplete && !forceContinue) {
         setStatus('completeness_warning');
-        setWarningMessage(extraction.warning || 'Some earlier messages may not be loaded in this view.');
+        setWarningMessage(
+          extraction.warning ||
+            extraction.warnings?.[0] ||
+            'Some earlier messages may not be loaded in this view.'
+        );
         return;
       }
+
       setStatus('building_context');
-      setStatusText('Building context…');
-      const continuationPrompt = buildContinuationPrompt(extraction.conversation, {
-        destinationProvider: destination
+      setStatusText('Preparing handoff…');
+
+      const deliveryMode = savedMode || settings.defaultDeliveryMode || 'auto';
+      const artifacts = prepareHandoffArtifacts(extraction, destination, {
+        deliveryMode,
+        partSizeBytes: settings.partSizeBytes
       });
-      const handoffId = `handoff_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-      const payload = {
-        handoffId,
-        sourceProvider,
-        destinationProvider: destination,
-        conversation: extraction.conversation,
-        continuationPrompt,
-        createdAt: Date.now(),
-        expiresAt: Date.now() + 5 * 60 * 1000,
-        status: 'opening_destination',
-        isCompletenessVerified: extraction.isComplete,
-        totalMessagesExtracted: extraction.totalTurnsDetected
-      };
-      setPreparedPayload(payload);
+      setPreparedArtifacts(artifacts);
+
       setStatus('opening_destination');
       const destAdapter = registry.getAdapter(destination);
       const destName = destAdapter ? destAdapter.name : 'destination';
       setStatusText(`Opening ${destName}…`);
-      const response = await chrome.runtime.sendMessage({
-        type: 'PHERO_START_HANDOFF',
+
+      const response = await launchPreparedHandoff({
+        extraction,
         sourceProvider,
         destinationProvider: destination,
-        payload
+        deliveryMode: artifacts.deliveryMode,
+        partSizeBytes: settings.partSizeBytes,
+        artifacts
       });
+
       if (response && response.success) {
         setStatus('ready');
-        setStatusText('Conversation ready');
+        setStatusText(
+          artifacts.deliveryMode === 'file'
+            ? `Ready (${artifacts.parts.length} .md)`
+            : 'Conversation ready'
+        );
         setTimeout(() => {
           setStatus('idle');
           setWarningMessage(null);
           setPendingDestination(null);
+          setCaptureProgress(null);
         }, 3000);
       } else {
         throw new Error(response?.error || 'Failed to open destination tab');
       }
     } catch (err) {
+      abortControllerRef.current = null;
+      if (err?.name === 'AbortError') {
+        setStatus('idle');
+        setCaptureProgress(null);
+        return;
+      }
       Logger.error('Handoff initiation error', err);
       setStatus('failed');
       setStatusText('Could not complete transfer');
       setTimeout(() => setStatus('idle'), 4000);
     }
   };
+
   const handleCopyPrompt = async () => {
-    if (!preparedPayload?.continuationPrompt) return;
+    const fallbackText = preparedArtifacts?.inlinePrompt || preparedArtifacts?.shortPrompt;
+    if (!fallbackText) return;
     try {
-      await navigator.clipboard.writeText(preparedPayload.continuationPrompt);
+      await navigator.clipboard.writeText(fallbackText);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {}
   };
-  return <div className="fixed bottom-5 right-5 z-[999999] font-sans antialiased select-none">
-      {}
-      {(status === 'completeness_warning' || status === 'streaming_warning') && <div className="absolute bottom-11 right-0 w-72 rounded-xl border border-[#D97706]/40 bg-[#09090B] p-3.5 text-[#F4F4F6] shadow-2xl backdrop-blur-md">
+
+  const isBusy = status === 'extracting' || status === 'building_context' || status === 'opening_destination';
+
+  return (
+    <div className="fixed bottom-5 right-5 z-[999999] font-sans antialiased select-none" aria-live="polite">
+      {status === 'extracting' && captureProgress && (
+        <div className="mb-2 w-60 rounded-xl border border-[#232326] bg-[#09090B]/95 p-2.5 text-[#F4F4F6] shadow-2xl backdrop-blur-md flex items-center justify-between gap-2 text-[11px]">
+          <div className="min-w-0">
+            <div className="font-medium text-[#F4F4F6] truncate">
+              {captureProgress.method || 'API'} · {captureProgress.messagesCaptured ?? 0} msgs
+            </div>
+            <div className="text-[#A1A1AA]">
+              Elapsed {formatElapsedShort(captureProgress.elapsed)}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleCancelCapture}
+            className="px-2 py-1 rounded bg-[#18181B] hover:bg-[#27272A] border border-[#36363A] text-xs font-medium text-[#F4F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {(status === 'completeness_warning' || status === 'streaming_warning') && (
+        <div className="absolute bottom-11 right-0 w-72 rounded-xl border border-[#D97706]/40 bg-[#09090B] p-3.5 text-[#F4F4F6] shadow-2xl backdrop-blur-md">
           <div className="flex items-start gap-2 mb-2.5">
             <div className="text-[#D97706] mt-0.5">
               <AlertIcon size={16} />
@@ -121,61 +205,97 @@ export const FloatingPill = ({
               <h4 className="text-xs font-semibold text-[#F4F4F6]">
                 {status === 'streaming_warning' ? 'Assistant is Typing' : 'History Incomplete'}
               </h4>
-              <p className="text-[11px] text-[#8A8A93] mt-0.5 leading-relaxed">
+              <p className="text-[11px] text-[#A1A1AA] mt-0.5 leading-relaxed">
                 {warningMessage || 'Some earlier messages may not be loaded in the page view.'}
               </p>
             </div>
           </div>
           <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-[#1E1E22]">
-            <button onClick={() => {
-          setStatus('idle');
-          setWarningMessage(null);
-        }} className="px-2.5 py-1 rounded-md text-xs font-medium text-[#8A8A93] hover:text-[#EDEDEF] hover:bg-[#18181B] transition-colors">
+            <button
+              type="button"
+              onClick={() => {
+                setStatus('idle');
+                setWarningMessage(null);
+              }}
+              className="px-2.5 py-1 rounded-md text-xs font-medium text-[#A1A1AA] hover:text-[#EDEDEF] hover:bg-[#18181B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-colors cursor-pointer"
+            >
               Cancel
             </button>
-            <button onClick={() => {
-          if (pendingDestination) {
-            handleStartHandoff(pendingDestination, true);
-          }
-        }} className="px-3 py-1 rounded-md text-xs font-semibold bg-[#D97706]/20 text-[#FBBF24] border border-[#D97706]/30 hover:bg-[#D97706]/30 transition-colors">
+            <button
+              type="button"
+              onClick={() => {
+                if (pendingDestination) {
+                  handleStartHandoff(pendingDestination, true);
+                }
+              }}
+              className="px-3 py-1 rounded-md text-xs font-semibold bg-[#D97706]/20 text-[#FBBF24] border border-[#D97706]/30 hover:bg-[#D97706]/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-colors cursor-pointer"
+            >
               Continue anyway
             </button>
           </div>
-        </div>}
-
-      {}
-      {isOpen && status === 'idle' && <QuickSwitcher sourceProvider={sourceProvider} onSelectDestination={dest => handleStartHandoff(dest)} onClose={() => setIsOpen(false)} />}
-
-      {}
-      <button onClick={() => {
-      if (status === 'idle') {
-        setIsOpen(!isOpen);
-      } else if (status === 'failed' && preparedPayload) {
-        handleCopyPrompt();
-      }
-    }} disabled={status === 'extracting' || status === 'building_context' || status === 'opening_destination'} className={`group flex items-center gap-2 px-3 py-1.5 rounded-full border shadow-lg transition-all duration-150 cursor-pointer ${status === 'idle' ? 'bg-[#09090B]/90 hover:bg-[#111113] border-[#232326] hover:border-[#36363A] text-[#EDEDEF] hover:text-white' : status === 'ready' ? 'bg-[#064E3B]/90 border-[#059669]/60 text-[#A7F3D0]' : status === 'failed' ? 'bg-[#881337]/90 border-[#E11D48]/60 text-[#FECDD3]' : 'bg-[#111113] border-[#232326] text-[#A1A1AA]'}`}>
-        <div className="flex items-center justify-center">
-          {status === 'idle' && <PheroLogo size={14} className="text-[#3B82F6] group-hover:scale-105 transition-transform" />}
-          {(status === 'extracting' || status === 'building_context' || status === 'opening_destination') && <SpinnerIcon size={13} className="text-[#3B82F6]" />}
-          {status === 'ready' && <CheckIcon size={13} className="text-[#10A37F]" />}
-          {status === 'failed' && <AlertIcon size={13} className="text-[#E11D48]" />}
         </div>
+      )}
 
-        <span className="text-xs font-medium tracking-tight">
-          {status === 'idle' ? 'Continue in…' : statusText}
-        </span>
+      {isOpen && status === 'idle' && (
+        <QuickSwitcher
+          sourceProvider={sourceProvider}
+          onSelectDestination={dest => handleStartHandoff(dest)}
+          onClose={() => setIsOpen(false)}
+        />
+      )}
 
-        {status === 'idle' && <span className="text-[11px] text-[#52525B] group-hover:text-[#A1A1AA] transition-colors">
-            ↗
-          </span>}
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            if (status === 'idle') {
+              setIsOpen(!isOpen);
+            } else if (status === 'failed' && preparedArtifacts) {
+              handleCopyPrompt();
+            }
+          }}
+          disabled={isBusy}
+          aria-expanded={status === 'idle' ? isOpen : undefined}
+          aria-label="PHERO Continue conversation in another AI provider"
+          className={`group flex items-center gap-2 px-3 py-1.5 rounded-full border shadow-lg transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+            status === 'idle'
+              ? 'bg-[#09090B]/90 hover:bg-[#111113] border-[#232326] hover:border-[#36363A] text-[#EDEDEF] hover:text-white'
+              : status === 'ready'
+              ? 'bg-[#064E3B]/90 border-[#059669]/60 text-[#A7F3D0]'
+              : status === 'failed'
+              ? 'bg-[#881337]/90 border-[#E11D48]/60 text-[#FECDD3]'
+              : 'bg-[#111113] border-[#232326] text-[#E4E4E7]'
+          }`}
+        >
+          <div className="flex items-center justify-center">
+            {status === 'idle' && <PheroLogo size={14} className="text-[#3B82F6] group-hover:scale-105 transition-transform" />}
+            {isBusy && <SpinnerIcon size={13} className="text-[#3B82F6]" />}
+            {status === 'ready' && <CheckIcon size={13} className="text-[#10A37F]" />}
+            {status === 'failed' && <AlertIcon size={13} className="text-[#E11D48]" />}
+          </div>
 
-        {status === 'failed' && preparedPayload && <div onClick={e => {
-        e.stopPropagation();
-        handleCopyPrompt();
-      }} className="flex items-center gap-1 text-[11px] font-medium text-rose-300 hover:text-white underline pl-1">
+          <span className="text-xs font-medium tracking-tight">
+            {status === 'idle' ? 'Continue in…' : statusText}
+          </span>
+
+          {status === 'idle' && (
+            <span className="text-[11px] text-[#A1A1AA] group-hover:text-white transition-colors" aria-hidden="true">
+              ↗
+            </span>
+          )}
+        </button>
+
+        {status === 'failed' && preparedArtifacts && (
+          <button
+            type="button"
+            onClick={handleCopyPrompt}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium bg-[#18181B] border border-[#36363A] text-rose-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer"
+          >
             <CopyIcon size={12} />
-            {copied ? 'Copied' : 'Copy prompt'}
-          </div>}
-      </button>
-    </div>;
+            <span>{copied ? 'Copied' : 'Copy prompt'}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
 };
