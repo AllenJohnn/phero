@@ -2,7 +2,23 @@ import { AdapterRegistry } from '../adapters/registry.js';
 import { mountFloatingPill } from '../ui/floating-action/mount.js';
 import { InjectionCoordinator } from './injection-coordinator.js';
 import { Logger } from '../shared/logger.js';
-import { buildContinuationPrompt } from '../core/context/prompt-builder.js';
+import { getSettings } from '../core/storage/settings.js';
+import {
+  launchPreparedHandoff,
+  prepareHandoffArtifacts,
+  downloadConversationAsMarkdown,
+  downloadConversationAsJson
+} from './handoff-launcher.js';
+
+getSettings().then(s => Logger.setEnabled(Boolean(s.debugLogging))).catch(() => {});
+if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.phero_settings?.newValue) {
+      Logger.setEnabled(Boolean(changes.phero_settings.newValue.debugLogging));
+    }
+  });
+}
+
 Logger.info('PHERO content script loaded on page', {
   href: window.location.href
 });
@@ -12,42 +28,65 @@ const adapter = registry.findAdapterByUrl(currentUrl);
 if (adapter && adapter.startDiagnostics) {
   adapter.startDiagnostics(document);
 }
-async function executeHandoff(currentAdapter, destination) {
+
+let activeCaptureController = null;
+let lastCapturedExtraction = null;
+
+async function runCaptureWithProgress(currentAdapter, options = {}) {
+  if (activeCaptureController) {
+    activeCaptureController.abort();
+  }
+  activeCaptureController = new AbortController();
+  const signal = activeCaptureController.signal;
+  const settings = await getSettings().catch(() => ({}));
+
+  const onProgress = progress => {
+    try {
+      chrome.runtime.sendMessage({
+        type: 'PHERO_CAPTURE_PROGRESS',
+        progress
+      })?.catch?.(() => {});
+    } catch {}
+    options.onProgress?.(progress);
+  };
+
+  try {
+    const extraction = await currentAdapter.extractConversation(document, {
+      ...options,
+      signal,
+      includeThinkingAndTools: settings.includeThinkingAndTools,
+      experimentalGeminiRpc: settings.experimentalGeminiRpc,
+      onProgress
+    });
+    if (extraction?.conversation?.messages?.length > 0) {
+      lastCapturedExtraction = extraction;
+    }
+    return extraction;
+  } finally {
+    activeCaptureController = null;
+  }
+}
+
+async function executeHandoff(currentAdapter, destination, options = {}) {
   Logger.info('Executing handoff from content script', {
     source: currentAdapter.id,
     destination
   });
-  const extraction = await currentAdapter.extractConversation(document);
-  if (extraction.conversation.messages.length === 0) {
+  const extraction = options.useCached && lastCapturedExtraction
+    ? lastCapturedExtraction
+    : await runCaptureWithProgress(currentAdapter, options);
+
+  if (!extraction || extraction.conversation.messages.length === 0) {
     throw new Error('No conversation messages detected on page.');
   }
-  const continuationPrompt = buildContinuationPrompt(extraction.conversation, {
-    destinationProvider: destination
-  });
-  const handoffId = `handoff_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-  const payload = {
-    handoffId,
+
+  return launchPreparedHandoff({
+    extraction,
     sourceProvider: currentAdapter.id,
     destinationProvider: destination,
-    conversation: extraction.conversation,
-    continuationPrompt,
-    createdAt: Date.now(),
-    expiresAt: Date.now() + 5 * 60 * 1000,
-    status: 'opening_destination',
-    isCompletenessVerified: extraction.isComplete,
-    totalMessagesExtracted: extraction.totalTurnsDetected
-  };
-  const response = await chrome.runtime.sendMessage({
-    type: 'PHERO_START_HANDOFF',
-    sourceProvider: currentAdapter.id,
-    destinationProvider: destination,
-    payload
+    deliveryMode: options.deliveryMode,
+    partSizeBytes: options.partSizeBytes
   });
-  return {
-    ...response,
-    isComplete: extraction.isComplete,
-    warning: extraction.warning
-  };
 }
 let currentUnmount = null;
 let currentProviderId = null;
@@ -126,21 +165,97 @@ function attachMessageListener() {
       })();
       return true;
     }
-    if (message.type === 'PHERO_TRIGGER_HANDOFF') {
+    if (message.type === 'PHERO_CANCEL_CAPTURE') {
+      if (activeCaptureController) {
+        activeCaptureController.abort();
+        sendResponse({ success: true, cancelled: true });
+      } else {
+        sendResponse({ success: false });
+      }
+      return false;
+    }
+    if (message.type === 'PHERO_CAPTURE_CONVERSATION') {
       (async () => {
         try {
-          const res = await executeHandoff(adapter, message.destinationProvider);
+          const extraction = await runCaptureWithProgress(adapter);
+          if (!extraction || extraction.conversation.messages.length === 0) {
+            sendResponse({ success: false, error: 'No conversation messages detected on page.' });
+            return;
+          }
+          const settings = await getSettings().catch(() => ({}));
+          const preview = prepareHandoffArtifacts(extraction, message.destinationProvider || 'claude', {
+            deliveryMode: message.deliveryMode || settings.defaultDeliveryMode || 'auto',
+            partSizeBytes: settings.partSizeBytes
+          });
           sendResponse({
             success: true,
-            result: res,
-            isComplete: res?.isComplete ?? true,
-            warning: res?.warning
+            summary: {
+              title: extraction.conversation.title,
+              completeness: extraction.completeness || (extraction.isComplete ? 'COMPLETE' : 'PARTIAL'),
+              isComplete: extraction.isComplete,
+              method: extraction.method || 'DOM',
+              warnings: extraction.warnings || (extraction.warning ? [extraction.warning] : []),
+              warning: extraction.warning,
+              stats: extraction.stats || {
+                messages: extraction.conversation.messages.length,
+                codeBlocks: 0,
+                images: 0,
+                files: 0,
+                branches: 0
+              },
+              totalBytes: preview.totalBytes,
+              partCount: preview.parts.length,
+              deliveryMode: preview.deliveryMode,
+              canInlineText: preview.canInlineText
+            }
           });
         } catch (err) {
           sendResponse({
             success: false,
+            cancelled: err?.name === 'AbortError',
+            error: err instanceof Error ? err.message : 'Failed to capture conversation'
+          });
+        }
+      })();
+      return true;
+    }
+    if (message.type === 'PHERO_TRIGGER_HANDOFF') {
+      (async () => {
+        try {
+          const res = await executeHandoff(adapter, message.destinationProvider, {
+            useCached: Boolean(message.useCached),
+            deliveryMode: message.deliveryMode
+          });
+          sendResponse({
+            success: true,
+            result: res,
+            isComplete: res?.isComplete ?? true,
+            completeness: res?.completeness,
+            warning: res?.warning,
+            warnings: res?.warnings
+          });
+        } catch (err) {
+          sendResponse({
+            success: false,
+            quotaExceeded: Boolean(err?.quotaExceeded),
             error: err instanceof Error ? err.message : 'Failed to extract conversation'
           });
+        }
+      })();
+      return true;
+    }
+    if (message.type === 'PHERO_EXPORT_MD') {
+      (async () => {
+        try {
+          const extraction = (message.useCached && lastCapturedExtraction)
+            ? lastCapturedExtraction
+            : await runCaptureWithProgress(adapter);
+          const settings = await getSettings().catch(() => ({}));
+          const filenames = downloadConversationAsMarkdown(document, extraction, settings.partSizeBytes);
+          sendResponse({ success: true, filenames });
+        } catch (err) {
+          Logger.error('Markdown export failed', err);
+          sendResponse({ success: false, error: err instanceof Error ? err.message : 'Markdown export failed' });
         }
       })();
       return true;
@@ -148,19 +263,11 @@ function attachMessageListener() {
     if (message.type === 'PHERO_EXPORT') {
       (async () => {
         try {
-          const extraction = await adapter.extractConversation(document);
-          const jsonStr = JSON.stringify(extraction.conversation, null, 2);
-          const blob = new Blob([jsonStr], { type: 'application/json' });
-          const url = URL.createObjectURL(blob);
-          const downloadAnchorNode = document.createElement('a');
-          downloadAnchorNode.setAttribute('href', url);
-          const title = (extraction.conversation.title || 'export').replace(/[^a-z0-9]/gi, '_').toLowerCase();
-          downloadAnchorNode.setAttribute('download', `phero_${title}_${Date.now()}.json`);
-          document.body.appendChild(downloadAnchorNode);
-          downloadAnchorNode.click();
-          downloadAnchorNode.remove();
-          URL.revokeObjectURL(url);
-          sendResponse({ success: true });
+          const extraction = (message.useCached && lastCapturedExtraction)
+            ? lastCapturedExtraction
+            : await runCaptureWithProgress(adapter);
+          const filename = downloadConversationAsJson(document, extraction);
+          sendResponse({ success: true, filename });
         } catch (err) {
           Logger.error('Export failed', err);
           sendResponse({ success: false, error: err instanceof Error ? err.message : 'Export failed' });
