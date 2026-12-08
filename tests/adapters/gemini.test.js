@@ -129,4 +129,29 @@ describe('Gemini Adapter', () => {
     } = await import('@/adapters/gemini/injector.js');
     await expect(waitForGeminiInput(dom.window.document, 500)).rejects.toThrow('Timed out');
   });
+  it('preserves block order for interleaved text, code, and tables', async () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><head><title>Order Test - Gemini</title></head><body>
+      <div class="chat-history">
+        <conversation-turn class="model-turn">
+          <div class="response-container">
+            <message-content class="markdown">
+              <p>first</p>
+              <pre><code>x</code></pre>
+              <p>second</p>
+              <table><tr><th>Col</th></tr><tr><td>Val</td></tr></table>
+              <p>third</p>
+            </message-content>
+          </div>
+        </conversation-turn>
+      </div>
+    </body></html>`, { url: 'https://gemini.google.com/app/order-test' });
+    const result = await extractGeminiConversation(dom.window.document);
+    const blocks = result.conversation.messages[0].content;
+    expect(blocks.map(b => b.type)).toEqual(['text', 'code', 'text', 'text', 'text']);
+    expect(blocks[0].text).toBe('first');
+    expect(blocks[1]).toEqual({ type: 'code', language: '', code: 'x' });
+    expect(blocks[2].text).toBe('second');
+    expect(blocks[3].text).toContain('| Col |');
+    expect(blocks[4].text).toBe('third');
+  });
 });

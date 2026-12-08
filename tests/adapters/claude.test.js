@@ -186,6 +186,27 @@ describe('Claude Adapter', () => {
       });
       expect(result.conversation.sourceProvider).toBe('claude');
     });
+    it('preserves block order for interleaved text, code, and tables without misreading previous sibling as language', async () => {
+      const dom = new JSDOM(`<!DOCTYPE html><html><head><title>Order Test - Claude</title></head><body><main>
+        <div data-test-render-count="1" class="group/message">
+          <div class="font-claude-message standard-markdown">
+            <p>first</p>
+            <pre><code>x</code></pre>
+            <p>second</p>
+            <table><tr><th>Col</th></tr><tr><td>Val</td></tr></table>
+            <p>third</p>
+          </div>
+        </div>
+      </main></body></html>`, { url: 'https://claude.ai/chat/order-test' });
+      const result = await extractClaudeConversation(dom.window.document, { scrollDelayMs: 0 });
+      const blocks = result.conversation.messages[0].content;
+      expect(blocks.map(b => b.type)).toEqual(['text', 'code', 'text', 'text', 'text']);
+      expect(blocks[0].text).toBe('first');
+      expect(blocks[1]).toEqual({ type: 'code', language: '', code: 'x' });
+      expect(blocks[2].text).toBe('second');
+      expect(blocks[3].text).toContain('| Col |');
+      expect(blocks[4].text).toBe('third');
+    });
   });
 
   // ─── Completeness ────────────────────────────────────────────────
