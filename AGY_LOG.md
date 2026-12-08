@@ -25,6 +25,10 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
    - Bug 7: `Popup.jsx` keeps popup open and displays warning whenever `response.isComplete === false`.
    - Bug 8: `parseConversationMapping` skips `is_visually_hidden_from_conversation`, `author.role === 'tool'`, and system messages without visible user context while preserving code-interpreter code blocks.
    - Bug 9: `parseClaudeMessages` includes `attachments` and `files` as name-only `file` blocks.
+8. **ChatGPT Primary API Capture (Section 4.1 & 4.3)**:
+   - Standardized extraction result contract in `src/core/capture/result-contract.js` (`completeness`, `method`, `warnings`, `stats` + backward-compat flags).
+   - Implemented same-origin content-script API capture (`src/adapters/chatgpt/api-client.js`) supporting `/api/auth/session` in-memory token, `/backend-api/conversations/{id}` pagination via `before` + `page_info.start_cursor` (up to `CHATGPT_MAX_PAGES=2000`), legacy `/backend-api/conversation/{id}` 404/405 fallback, 429/5xx backoff + 401 token refresh, chain validation (`api-validator.js`), and branch counting.
+   - Kept passive `__phero_chatgpt_conversation_data__` cache as cheap secondary fallback; removed 5-second proactive page-world polling delay.
 
 ## Permissions Audit
 - Existing `manifest.json` permissions: `storage`, `tabs`, `scripting`, `cookies`.
