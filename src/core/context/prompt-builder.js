@@ -2,6 +2,56 @@ import { partitionConversation, getBudgetConfigForProvider } from './budget.js';
 import { AdapterRegistry } from '../../adapters/registry.js';
 
 export const CONTINUATION_HEADER_MARKER = 'You are continuing';
+export const INLINE_TEXT_FALLBACK_THRESHOLD_CHARS = 60000;
+
+export function getLatestUserRequest(conversation) {
+  const messages = conversation?.messages || [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === 'user') {
+      const text = formatContentBlocks(messages[i].content || []).trim();
+      if (text) return text;
+    }
+  }
+  return '';
+}
+
+export function buildFileAttachmentPrompt(conversation, options = {}) {
+  const { filenames = [], latestUserRequest } = options;
+  const registry = AdapterRegistry.getInstance();
+  const providerDisplay = registry.getAdapter(conversation?.sourceProvider)?.name || conversation?.sourceProvider || 'another AI assistant';
+  const title = conversation?.title || 'Untitled Conversation';
+  const totalMessages = conversation?.messages?.length || 0;
+
+  const fileListText = filenames.length > 1
+    ? `Attached files (in chronological order): ${filenames.join(', ')}`
+    : filenames.length === 1
+      ? `Attached file: ${filenames[0]}`
+      : 'Attached file: conversation transcript (.md)';
+
+  const rawRequest = (latestUserRequest !== undefined ? latestUserRequest : getLatestUserRequest(conversation)).trim();
+  const quotedRequest = rawRequest
+    ? rawRequest
+        .slice(0, 2000)
+        .split('\n')
+        .map(line => `> ${line}`)
+        .join('\n')
+    : '> (Continue the conversation from the end of the transcript.)';
+
+  const readLine = filenames.length > 1
+    ? 'Read all attached parts in order completely before answering.'
+    : 'Read it completely before answering.';
+
+  return [
+    `${CONTINUATION_HEADER_MARKER} an ongoing conversation transferred from ${providerDisplay} ("${title}", ${totalMessages} messages).`,
+    `${fileListText}\n${readLine}`,
+    `Latest user request:\n${quotedRequest}`,
+    `=== INSTRUCTIONS ===\nContinue from where the conversation stopped; do not restart.`
+  ].join('\n\n');
+}
+
+export function canUseInlineFallback(textLength, threshold = INLINE_TEXT_FALLBACK_THRESHOLD_CHARS) {
+  return textLength < threshold;
+}
 export function formatContentBlocks(blocks) {
   return blocks.map(block => {
     if (block.type === 'code') {
