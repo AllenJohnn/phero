@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, phase-fixes]
+    branches: [main, agy-overhaul, phase-fixes]
   pull_request:
     branches: [main]
 
@@ -20,8 +20,12 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - name: Install dependencies
-        run: npm install
+        run: npm ci
       - name: Build
         run: npm run build
-      - name: Test
+      - name: Unit Tests
         run: npm test
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+      - name: Extension E2E Tests
+        run: npm run test:e2e
