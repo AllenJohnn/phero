@@ -1,6 +1,35 @@
 import { detectClaudeState } from './detector.js';
 import { Logger } from '../../shared/logger.js';
-import { convertTableToMarkdown } from '../../shared/dom-utils.js';
+import { extractOrderedContentBlocks } from '../../shared/dom-utils.js';
+
+const CLAUDE_NOISE_SELECTOR = [
+  'details',
+  '[data-testid="thought-block"]',
+  '.thinking-block',
+  '.reasoning-summary',
+  'div[class*="thinking"]',
+  'button',
+  'svg',
+  '[role="button"]',
+  '.sr-only',
+  '.copy-button',
+  '[data-testid="copy-turn-action-button"]',
+  '.feedback-container',
+  '[data-testid="good-response-turn-action-button"]',
+  '[data-testid="bad-response-turn-action-button"]',
+  '.retry-button',
+  '[data-testid="regenerate-button"]',
+  '.citation',
+  'sup',
+  '.source-panel',
+  '[data-testid="citation"]',
+  '[data-testid="view-artifact-button"]',
+  '.artifact-toggle'
+].join(', ');
+
+const CLAUDE_ARTIFACT_SELECTOR = '[data-testid="artifact-block"], .artifact-container, .artifact-panel, [data-artifact-id], div[class*="artifact"]';
+const CLAUDE_FILE_SELECTOR = '.file-attachment, [data-testid="file-attachment"]';
+
 function extractArtifactBlock(artifactEl) {
   const titleEl = artifactEl.querySelector('[data-testid="artifact-title"], .artifact-title, .artifact-name, header, [role="heading"]');
   const artifactTitle = titleEl?.textContent?.trim() || '';
@@ -47,91 +76,13 @@ function extractArtifactBlock(artifactEl) {
   };
 }
 export function extractClaudeContentBlocks(turnEl) {
-  const blocks = [];
-  const artifactContainers = turnEl.querySelectorAll('[data-testid="artifact-block"], .artifact-container, .artifact-panel, [data-artifact-id], div[class*="artifact"]');
-  for (const artifactEl of Array.from(artifactContainers)) {
-    const block = extractArtifactBlock(artifactEl);
-    if (block) {
-      blocks.push(block);
-    }
-  }
-  const preBlocks = turnEl.querySelectorAll('pre');
-  for (const pre of Array.from(preBlocks)) {
-    if (pre.closest('[data-testid="artifact-block"], .artifact-container, .artifact-panel, [data-artifact-id]')) {
-      continue;
-    }
-    const codeEl = pre.querySelector('code');
-    const codeText = codeEl ? codeEl.textContent || '' : pre.textContent || '';
-    let language = '';
-    if (codeEl?.className) {
-      const langMatch = codeEl.className.match(/language-([a-zA-Z0-9_-]+)/);
-      if (langMatch) language = langMatch[1];
-    }
-    if (!language) {
-      const headerEl = pre.previousElementSibling;
-      if (headerEl && headerEl.textContent) {
-        const headerText = headerEl.textContent.trim().toLowerCase();
-        if (headerText && !headerText.includes('copy') && headerText.length < 30) {
-          language = headerText;
-        }
-      }
-    }
-    if (codeText.trim()) {
-      blocks.push({
-        type: 'code',
-        language,
-        code: codeText.trim()
-      });
-    }
-  }
-  const tables = turnEl.querySelectorAll('table');
-  for (const table of Array.from(tables)) {
-    const md = convertTableToMarkdown(table);
-    if (md) {
-      blocks.push({
-        type: 'text',
-        text: md
-      });
-    }
-  }
-  const images = turnEl.querySelectorAll('img');
-  for (const img of Array.from(images)) {
-    const src = img.getAttribute('src');
-    if (src && !src.startsWith('data:image/svg+xml')) {
-      blocks.push({
-        type: 'image',
-        url: src,
-        alt: img.getAttribute('alt') || undefined
-      });
-    }
-  }
-  const fileAttachments = turnEl.querySelectorAll('.file-attachment, [data-testid="file-attachment"]');
-  for (const fileEl of Array.from(fileAttachments)) {
-    const name = fileEl.textContent?.trim() || 'attached_file';
-    blocks.push({
-      type: 'file',
-      name
-    });
-  }
-  const clone = turnEl.cloneNode(true);
-  clone.querySelectorAll(['pre', 'table', '[data-testid="artifact-block"]', '.artifact-container', '.artifact-panel', '[data-artifact-id]', 'img', '.file-attachment', '[data-testid="file-attachment"]', 'details', '[data-testid="thought-block"]', '.thinking-block', '.reasoning-summary', 'div[class*="thinking"]', 'button', 'svg', '[role="button"]', '.sr-only', '.copy-button', '[data-testid="copy-turn-action-button"]', '.feedback-container', '[data-testid="good-response-turn-action-button"]', '[data-testid="bad-response-turn-action-button"]', '.retry-button', '[data-testid="regenerate-button"]', '.citation', 'sup', '.source-panel', '[data-testid="citation"]', '[data-testid="view-artifact-button"]', '.artifact-toggle'].join(', ')).forEach(el => el.remove());
-  const rawText = clone.textContent?.trim() || '';
-  if (rawText) {
-    blocks.unshift({
-      type: 'text',
-      text: rawText
-    });
-  }
-  if (blocks.length === 0) {
-    const directText = turnEl.textContent?.trim() || '';
-    if (directText) {
-      blocks.push({
-        type: 'text',
-        text: directText
-      });
-    }
-  }
-  return blocks;
+  return extractOrderedContentBlocks(turnEl, {
+    noiseSelector: CLAUDE_NOISE_SELECTOR,
+    artifactSelector: CLAUDE_ARTIFACT_SELECTOR,
+    extractArtifact: extractArtifactBlock,
+    codeContainerSelector: 'div.code-block, pre',
+    fileSelector: CLAUDE_FILE_SELECTOR
+  });
 }
 import { ClaudeCaptureStrategy } from './capture.js';
 import { CaptureOrchestrator } from '../../core/capture/orchestrator.js';
