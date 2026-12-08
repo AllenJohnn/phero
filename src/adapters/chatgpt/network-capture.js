@@ -38,9 +38,17 @@ export function parseConversationMapping(mapping, currentNode) {
   const messages = [];
   for (const node of path) {
     if (!node.message || !node.message.author) continue;
+    if (node.message.metadata?.is_visually_hidden_from_conversation) continue;
     const authorRole = node.message.author.role;
-    if (authorRole === 'system') continue;
-    const role = authorRole === 'user' ? 'user' : 'assistant';
+    if (authorRole === 'tool') continue;
+    if (authorRole === 'system') {
+      const hasVisibleUserContent = Boolean(
+        node.message.metadata?.is_user_system_message ||
+        node.message.content?.content_type === 'user_editable_context'
+      );
+      if (!hasVisibleUserContent) continue;
+    }
+    const role = authorRole === 'user' ? 'user' : authorRole === 'system' ? 'system' : 'assistant';
     const content = node.message.content;
     if (!content) continue;
     const blocks = [];
