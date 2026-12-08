@@ -89,4 +89,22 @@ describe('ChatGPT Adapter', () => {
     expect(sqlCode).toBeDefined();
     expect(sqlCode.language).toBe('sql');
   });
+  it('requires length > 50 and trailing INSTRUCTIONS marker to verify ChatGPT injection', async () => {
+    const { injectChatGPT } = await import('@/adapters/chatgpt/injector.js');
+    const dom = new JSDOM('<!DOCTYPE html><html><body><div id="prompt-textarea" contenteditable="true"></div></body></html>', {
+      url: 'https://chatgpt.com/'
+    });
+
+    const truncated = await injectChatGPT(dom.window.document, 'You are continuing a short truncated text without marker');
+    expect(truncated.success).toBe(true);
+    expect(truncated.verified).toBe(false);
+
+    const tooShort = await injectChatGPT(dom.window.document, 'You are continuing INSTRUCTIONS');
+    expect(tooShort.verified).toBe(false);
+
+    const fullPrompt = 'You are continuing an ongoing conversation transferred from another AI assistant.\n\n=== INSTRUCTIONS ===\nContinue from here.';
+    const valid = await injectChatGPT(dom.window.document, fullPrompt);
+    expect(valid.success).toBe(true);
+    expect(valid.verified).toBe(true);
+  });
 });
