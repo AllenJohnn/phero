@@ -87,6 +87,8 @@ export function extractClaudeContentBlocks(turnEl) {
 import { ClaudeCaptureStrategy } from './capture.js';
 import { CaptureOrchestrator } from '../../core/capture/orchestrator.js';
 import { attemptNetworkCapture } from './network-capture.js';
+import { buildExtractionResult, CAPTURE_METHOD, COMPLETENESS } from '../../core/capture/result-contract.js';
+
 export async function extractClaudeConversation(doc, options = {}) {
   const state = detectClaudeState(doc);
   Logger.info('Extracting Claude conversation', {
@@ -94,51 +96,84 @@ export async function extractClaudeConversation(doc, options = {}) {
     messageCount: state.messageCount ?? 0
   });
 
-  if (state.conversationId) {
+  const warnings = [];
+  const pageUrl = doc?.location?.href || (typeof location !== 'undefined' ? location.href : '');
+
+  if (state.conversationId || /\/chat\/[a-zA-Z0-9-]+/.test(pageUrl)) {
     try {
-      const networkResult = await attemptNetworkCapture(location.href);
+      const networkResult = await attemptNetworkCapture(pageUrl, {
+        fetchImpl: options.fetchImpl,
+        signal: options.signal,
+        includeThinkingAndTools: options.includeThinkingAndTools,
+        onProgress: options.onProgress
+      });
       if (networkResult && networkResult.messages.length > 0) {
         Logger.info('[PHERO] Claude network capture succeeded', {
           totalMessages: networkResult.messages.length,
-          captureMethod: 'DATA_LEVEL'
+          captureMethod: 'API'
         });
-        return {
+        return buildExtractionResult({
           conversation: {
-            id: state.conversationId,
+            id: state.conversationId || networkResult.conversationId,
             title: networkResult.title || state.title || 'Claude Conversation',
             sourceProvider: 'claude',
             createdAt: Date.now(),
             messages: networkResult.messages,
             metadata: {
-              url: doc.location?.href,
+              url: pageUrl,
               totalDetectedTurns: networkResult.totalMessages,
               extractedTurns: networkResult.messages.length,
-              isTruncated: false
+              isTruncated: networkResult.completeness !== COMPLETENESS.COMPLETE
             }
           },
-          isComplete: true,
+          completeness: networkResult.completeness || COMPLETENESS.COMPLETE,
+          method: CAPTURE_METHOD.API,
+          warnings: networkResult.warnings || [],
+          branches: networkResult.branchCount || 1,
           totalTurnsDetected: networkResult.totalMessages
-        };
+        });
       }
       Logger.info('[PHERO] Claude network capture returned no data, falling back to DOM capture');
     } catch (err) {
+      if (err?.name === 'AbortError') {
+        throw err;
+      }
+      const errMsg = err instanceof Error ? err.message : 'Claude API capture failed';
+      warnings.push(errMsg);
       Logger.warn('[PHERO] Claude network capture failed, falling back to DOM capture', err);
     }
   }
 
   const strategy = new ClaudeCaptureStrategy();
-  const captureResult = await CaptureOrchestrator.executeCapture(doc, strategy, {
-    providerId: 'claude',
-    conversationId: state.conversationId,
-    title: state.title
-  }, {
-    skipIncompleteCheck: options.skipIncompleteCheck,
-    scrollDelayMs: options.scrollDelayMs
-  });
-  return {
+  const captureResult = await CaptureOrchestrator.executeCapture(
+    doc,
+    strategy,
+    {
+      providerId: 'claude',
+      conversationId: state.conversationId,
+      title: state.title
+    },
+    {
+      skipIncompleteCheck: options.skipIncompleteCheck,
+      scrollDelayMs: options.scrollDelayMs,
+      onProgress: options.onProgress,
+      signal: options.signal
+    }
+  );
+
+  const domWarnings = [];
+  if (captureResult.warning) {
+    domWarnings.push(captureResult.warning);
+  }
+  for (const w of warnings) {
+    domWarnings.push(w);
+  }
+
+  return buildExtractionResult({
     conversation: captureResult.conversation,
-    isComplete: captureResult.isComplete,
-    warning: captureResult.warning,
+    completeness: captureResult.completeness || (captureResult.isComplete ? COMPLETENESS.COMPLETE : COMPLETENESS.PARTIAL),
+    method: CAPTURE_METHOD.DOM,
+    warnings: domWarnings,
     totalTurnsDetected: captureResult.totalCaptured
-  };
+  });
 }
