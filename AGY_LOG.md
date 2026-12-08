@@ -29,6 +29,8 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
    - Standardized extraction result contract in `src/core/capture/result-contract.js` (`completeness`, `method`, `warnings`, `stats` + backward-compat flags).
    - Implemented same-origin content-script API capture (`src/adapters/chatgpt/api-client.js`) supporting `/api/auth/session` in-memory token, `/backend-api/conversations/{id}` pagination via `before` + `page_info.start_cursor` (up to `CHATGPT_MAX_PAGES=2000`), legacy `/backend-api/conversation/{id}` 404/405 fallback, 429/5xx backoff + 401 token refresh, chain validation (`api-validator.js`), and branch counting.
    - Kept passive `__phero_chatgpt_conversation_data__` cache as cheap secondary fallback; removed 5-second proactive page-world polling delay.
+9. **ChatGPT DOM Fallback Engine (Section 4.2)**:
+   - Added ordered turn selector config (`CHATGPT_TURN_SELECTORS`), empty-shell scrollIntoView hydration (`hydrateEmptyShells`), `column-reverse` negative `scrollTop` handling, boundary sequence-overlap deduplication preserving repeated `"continue"` turns, condition-based `MutationObserver` + `scrollHeight` + loading-cleared wait helper, proof-of-beginning (`turn-0`, `knownFirstMessageId`, or 60s quiet-top), unlimited scroll attempts with 30-min no-progress cap, `AbortSignal` cancellation, and scroll+focus restoration.
 
 ## Permissions Audit
 - Existing `manifest.json` permissions: `storage`, `tabs`, `scripting`, `cookies`.
