@@ -34,6 +34,8 @@ export class ChatGPTAdapter {
   }
   startDiagnostics(doc) {
     installNetworkCaptureListener(doc);
-    startManualScrollDiagnostics(doc);
+    if (process.env.NODE_ENV !== 'production') {
+      startManualScrollDiagnostics(doc);
+    }
   }
 }
