@@ -1,0 +1,119 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { JSDOM } from 'jsdom';
+import { InjectionCoordinator } from '@/content/injection-coordinator.js';
+
+describe('InjectionCoordinator File Attachment Flow', () => {
+  const shortPrompt = 'You are continuing a conversation.\n\nAttached file: part-01.md\nRead it completely before answering.\n\n=== INSTRUCTIONS ===\nContinue from where the conversation stopped; do not restart.';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('fetches chunked .md from background, attaches via file input, inserts short prompt, and clears handoff', async () => {
+    const dom = new JSDOM(`
+      <html><body>
+        <input type="file" />
+        <div class="ProseMirror" contenteditable="true"><p><br></p></div>
+      </body></html>
+    `, { url: 'https://claude.ai/new' });
+    const doc = dom.window.document;
+    const input = doc.querySelector('input[type="file"]');
+    input.addEventListener('change', () => {
+      const chip = doc.createElement('div');
+      chip.setAttribute('data-testid', 'file-attachment');
+      chip.textContent = input.files[0].name;
+      doc.body.appendChild(chip);
+    });
+
+    chrome.runtime.sendMessage.mockImplementation(async msg => {
+      if (msg.type === 'PHERO_GET_PENDING_HANDOFF') {
+        return {
+          handoff: {
+            handoffId: 'h-file-1',
+            destinationProvider: 'claude',
+            deliveryMode: 'file',
+            hasIdbMarkdown: true,
+            partCount: 1,
+            filenames: ['part-01.md'],
+            shortPrompt
+          }
+        };
+      }
+      if (msg.type === 'PHERO_GET_HANDOFF_CHUNK') {
+        return {
+          success: true,
+          chunkData: {
+            handoffId: 'h-file-1',
+            partIndex: 1,
+            totalParts: 1,
+            filename: 'part-01.md',
+            chunk: '# Transcript\n\n## 1. User\nHello',
+            partDone: true,
+            done: true
+          }
+        };
+      }
+      if (msg.type === 'PHERO_CLEAR_HANDOFF') {
+        return { success: true };
+      }
+      return {};
+    });
+
+    await InjectionCoordinator.checkAndPerformInjection('claude', doc, {
+      attachOptions: { verifyTimeoutMs: 200 }
+    });
+
+    expect(doc.querySelector('[data-testid="file-attachment"]')?.textContent).toBe('part-01.md');
+    expect(doc.querySelector('.ProseMirror')?.textContent).toContain('Read it completely before answering');
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'PHERO_CLEAR_HANDOFF',
+      handoffId: 'h-file-1',
+      destinationProvider: 'claude'
+    }));
+  });
+
+  it('downloads .md, inserts short prompt, and displays instruction banner when all attach methods fail', async () => {
+    const dom = new JSDOM(`
+      <html><body>
+        <rich-textarea><div class="ql-editor" contenteditable="true"><p><br></p></div></rich-textarea>
+      </body></html>
+    `, { url: 'https://gemini.google.com/app' });
+    const doc = dom.window.document;
+    dom.window.URL.createObjectURL = vi.fn(() => 'blob:mock-md');
+    dom.window.URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(dom.window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    chrome.runtime.sendMessage.mockImplementation(async msg => {
+      if (msg.type === 'PHERO_GET_PENDING_HANDOFF') {
+        return {
+          handoff: {
+            handoffId: 'h-dl-1',
+            destinationProvider: 'gemini',
+            deliveryMode: 'file',
+            hasIdbMarkdown: true,
+            partCount: 1,
+            filenames: ['chat.md'],
+            shortPrompt
+          }
+        };
+      }
+      if (msg.type === 'PHERO_GET_HANDOFF_CHUNK') {
+        return {
+          success: true,
+          chunkData: { partIndex: 1, totalParts: 1, filename: 'chat.md', chunk: '# Chat', partDone: true, done: true }
+        };
+      }
+      return { success: true };
+    });
+
+    await InjectionCoordinator.checkAndPerformInjection('gemini', doc, {
+      attachOptions: { verifyTimeoutMs: 50 }
+    });
+
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(doc.querySelector('.ql-editor')?.textContent).toContain('Read it completely before answering');
+    const bannerHost = doc.getElementById('phero-injection-banner-host');
+    expect(bannerHost?.shadowRoot?.querySelector('.text')?.textContent).toBe('Attach the downloaded file, then press send');
+    clickSpy.mockRestore();
+  });
+});
