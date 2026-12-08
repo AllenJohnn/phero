@@ -1,5 +1,11 @@
 import { extractGeminiContentBlocks } from './extractor.js';
-import { findActiveScrollContainer, executeScrollUp, getScrollMetrics, getVisibleTurnRange } from '../../core/capture/scroll-helper.js';
+import {
+  findActiveScrollContainer,
+  executeScrollUp,
+  getScrollMetrics,
+  getVisibleTurnRange,
+  isHtmlElement
+} from '../../core/capture/scroll-helper.js';
 export class GeminiCaptureStrategy {
   providerId = 'gemini';
   captureCurrentVisibleMessages(doc) {
@@ -60,7 +66,7 @@ export class GeminiCaptureStrategy {
     if (!metrics.isAtTop) {
       return false;
     }
-    const searchRoot = container instanceof HTMLElement ? container : doc.querySelector('main') || doc.body;
+    const searchRoot = isHtmlElement(container) ? container : doc.querySelector('main') || doc.body;
     if (searchRoot) {
       const loadingEl = searchRoot.querySelector('svg.animate-spin, [data-testid*="loading"], [data-testid*="spinner"], [aria-busy="true"], [role="progressbar"], mat-spinner, .loading-indicator');
       if (loadingEl) return false;
@@ -75,8 +81,14 @@ export class GeminiCaptureStrategy {
     const turnElements = Array.from(doc.querySelectorAll('conversation-turn, div[data-test-id="conversation-turn"], user-query, model-response'));
     return findActiveScrollContainer(doc, turnElements);
   }
-  async scrollUp(container) {
-    const doc = (container instanceof HTMLElement ? container.ownerDocument : typeof document !== 'undefined' ? document : null) || document;
+  async scrollUp(container, docArg) {
+    const doc = docArg || (isHtmlElement(container) ? container.ownerDocument : typeof document !== 'undefined' ? document : null) || document;
+    const turnElements = Array.from(doc.querySelectorAll('conversation-turn, div[data-test-id="conversation-turn"], user-query, model-response'));
+    if (turnElements.length > 0 && typeof turnElements[0].scrollIntoView === 'function') {
+      try {
+        turnElements[0].scrollIntoView({ block: 'start' });
+      } catch {}
+    }
     await executeScrollUp(doc, container);
   }
   async waitForNewMessages(doc, beforeTurnRange, timeoutMs = 2500) {
