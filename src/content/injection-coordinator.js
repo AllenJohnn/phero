@@ -1,8 +1,11 @@
 import { AdapterRegistry } from '../adapters/registry.js';
 import { Logger } from '../shared/logger.js';
+import { fetchChunkedMarkdownParts } from '../core/storage/handoff-transport.js';
+import { attachMarkdownFiles } from '../shared/file-attach.js';
+
 const INJECTION_BANNER_ID = 'phero-injection-banner-host';
 export class InjectionCoordinator {
-  static async checkAndPerformInjection(destinationProvider) {
+  static async checkAndPerformInjection(destinationProvider, doc = document, options = {}) {
     try {
       Logger.info('Checking for pending handoff', {
         destination: destinationProvider
@@ -24,54 +27,94 @@ export class InjectionCoordinator {
       if (!adapter) {
         throw new Error(`No adapter found for destination: ${destinationProvider}`);
       }
-      this.showStatusBanner(`Preparing ${adapter.name}…`, 'loading');
-      let result = await adapter.injectPrompt(document, handoff.continuationPrompt);
+      this.showStatusBanner(`Preparing ${adapter.name}…`, 'loading', doc);
+
+      const useFileMode = Boolean(handoff.hasIdbMarkdown && handoff.deliveryMode !== 'text');
+      let attachResult = null;
+      let promptToInsert = handoff.continuationPrompt;
+
+      if (useFileMode) {
+        try {
+          await adapter.waitForInputReady(doc, options.inputTimeoutMs ?? 12000);
+        } catch {}
+        const parts = await fetchChunkedMarkdownParts(handoff);
+        if (parts.length > 0) {
+          attachResult = await attachMarkdownFiles(
+            doc,
+            parts,
+            adapter.getAttachmentSelectors?.() || {},
+            options.attachOptions
+          );
+          promptToInsert = handoff.shortPrompt || handoff.continuationPrompt;
+        }
+      }
+
+      let result = await adapter.injectPrompt(doc, promptToInsert);
       let retries = 0;
       while ((!result.success || !result.verified) && retries < 2) {
         retries++;
         Logger.info(`Injection failed, retrying (${retries}/2)...`);
         await new Promise(r => setTimeout(r, 500 * retries));
         try {
-          await adapter.waitForInputReady(document, 2000);
-          result = await adapter.injectPrompt(document, handoff.continuationPrompt);
+          await adapter.waitForInputReady(doc, 2000);
+          result = await adapter.injectPrompt(doc, promptToInsert);
         } catch (e) {
           Logger.warn(`Retry ${retries} failed while waiting for editor`, {
             error: e instanceof Error ? e.message : String(e)
           });
         }
       }
+
+      if (useFileMode && attachResult && !attachResult.attached) {
+        this.showStatusBanner(
+          attachResult.bannerText || 'Attach the downloaded file, then press send',
+          'warning',
+          doc,
+          { persistent: true }
+        );
+        await chrome.runtime.sendMessage({
+          type: 'PHERO_CLEAR_HANDOFF',
+          handoffId: handoff.handoffId,
+          destinationProvider: handoff.destinationProvider
+        });
+        return;
+      }
+
       if (result.success && result.verified) {
         Logger.info('Injection successfully completed and verified');
-        this.showStatusBanner('Conversation ready · Review & Send', 'success');
+        const successText = attachResult?.attached
+          ? 'Conversation file attached · Review & Send'
+          : 'Conversation ready · Review & Send';
+        this.showStatusBanner(successText, 'success', doc);
         await chrome.runtime.sendMessage({
           type: 'PHERO_CLEAR_HANDOFF',
           handoffId: handoff.handoffId,
           destinationProvider: handoff.destinationProvider
         });
         setTimeout(() => {
-          this.removeBanner();
+          this.removeBanner(doc);
         }, 3500);
       } else {
         Logger.warn('Injection failed verification, presenting fallback copy', {
           error: result.error ?? 'Unknown error'
         });
-        this.showFallbackBanner(handoff);
+        this.showFallbackBanner({ ...handoff, continuationPrompt: promptToInsert }, doc);
       }
     } catch (err) {
       Logger.error('Error during injection coordination', err);
     }
   }
-  static showStatusBanner(text, type) {
-    this.removeBanner();
-    const host = document.createElement('div');
+  static showStatusBanner(text, type, doc = document, { persistent = false } = {}) {
+    this.removeBanner(doc);
+    const host = doc.createElement('div');
     host.id = INJECTION_BANNER_ID;
-    document.body.appendChild(host);
+    doc.body.appendChild(host);
     const shadow = host.attachShadow({
       mode: 'open'
     });
-    const bg = type === 'success' ? '#064E3B' : '#18181B';
-    const border = type === 'success' ? '#059669' : '#3F3F46';
-    const color = type === 'success' ? '#A7F3D0' : '#E4E4E7';
+    const bg = type === 'success' ? '#064E3B' : type === 'warning' ? '#451A03' : '#18181B';
+    const border = type === 'success' ? '#059669' : type === 'warning' ? '#D97706' : '#3F3F46';
+    const color = type === 'success' ? '#A7F3D0' : type === 'warning' ? '#FDE68A' : '#E4E4F7';
     shadow.innerHTML = `
       <style>
         :host {
@@ -96,20 +139,32 @@ export class InjectionCoordinator {
           box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3);
           transition: all 0.2s ease;
         }
+        .dismiss {
+          background: transparent;
+          border: none;
+          color: inherit;
+          cursor: pointer;
+          font-size: 12px;
+          padding: 0 0.25rem;
+        }
       </style>
-      <div class="banner">
+      <div class="banner" role="status" aria-live="polite">
         <span class="icon"></span>
         <span class="text"></span>
+        ${persistent ? '<button class="dismiss" aria-label="Dismiss notification">✕</button>' : ''}
       </div>
     `;
-    shadow.querySelector('.icon').textContent = type === 'success' ? '✓' : '✦';
+    shadow.querySelector('.icon').textContent = type === 'success' ? '✓' : type === 'warning' ? '!' : '✦';
     shadow.querySelector('.text').textContent = text;
+    if (persistent) {
+      shadow.querySelector('.dismiss')?.addEventListener('click', () => this.removeBanner(doc));
+    }
   }
-  static showFallbackBanner(handoff) {
-    this.removeBanner();
-    const host = document.createElement('div');
+  static showFallbackBanner(handoff, doc = document) {
+    this.removeBanner(doc);
+    const host = doc.createElement('div');
     host.id = INJECTION_BANNER_ID;
-    document.body.appendChild(host);
+    doc.body.appendChild(host);
     const shadow = host.attachShadow({
       mode: 'open'
     });
@@ -185,24 +240,24 @@ export class InjectionCoordinator {
     `;
     shadow.querySelector('.desc').textContent = `PHERO prepared the context but couldn't place it into ${destName}'s editor. You can copy the continuation prompt below.`;
     shadow.getElementById('btn-dismiss')?.addEventListener('click', () => {
-      this.removeBanner();
+      this.removeBanner(doc);
     });
     shadow.getElementById('btn-retry')?.addEventListener('click', () => {
-      this.checkAndPerformInjection(handoff.destinationProvider);
+      this.checkAndPerformInjection(handoff.destinationProvider, doc);
     });
     shadow.getElementById('btn-copy')?.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(handoff.continuationPrompt);
         const btn = shadow.getElementById('btn-copy');
         if (btn) btn.textContent = 'Copied!';
-        setTimeout(() => this.removeBanner(), 1500);
+        setTimeout(() => this.removeBanner(doc), 1500);
       } catch (err) {
         Logger.error('Failed to copy prompt', err);
       }
     });
   }
-  static removeBanner() {
-    const existing = document.getElementById(INJECTION_BANNER_ID);
+  static removeBanner(doc = document) {
+    const existing = doc.getElementById(INJECTION_BANNER_ID);
     if (existing) {
       existing.remove();
     }
