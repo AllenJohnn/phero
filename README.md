@@ -2,31 +2,32 @@
 
 Seamlessly continue AI conversations between ChatGPT, Claude, and Gemini with 1-click handoff.
 
-PHERO is a Chrome extension that captures your full conversation from one AI provider, builds a continuation prompt preserving context, decisions, code, and constraints, then injects it into your destination provider's composer — so you can pick up exactly where you left off.
+PHERO is a Chrome MV3 extension that captures full conversations from one AI provider, exports them cleanly as Markdown (`.md`) attachments or inline context for short chats, and attaches/inserts them into the destination provider's composer without ever auto-sending.
 
 ## Features
 
 - **1-click handoff** between ChatGPT ↔ Claude ↔ Gemini (all six directions)
-- **Full conversation capture** via DOM scroll recovery and network-level data interception (ChatGPT)
-- **Smart context budgeting** — extracts key decisions, constraints, code blocks, and unresolved issues from earlier turns so the destination gets the most important context first
-- **Export** conversations to JSON
-- **Floating pill UI** on supported sites for quick access
-- **Keyboard shortcut** (Ctrl+Shift+H / Cmd+Shift+H) to open the popup
+- **Complete history capture**:
+  - **ChatGPT**: Primary same-origin paginated API capture + legacy mapping fallback + condition-based DOM fallback supporting virtualized lists, empty shells, and `column-reverse` scrollers
+  - **Claude**: Same-origin `/api/organizations` + conversation tree capture with automatic DOM fallback (no `cookies` permission required)
+  - **Gemini**: Ordered DOM extraction with optional experimental `batchexecute` RPC behind settings flag
+- **Large chat `.md` attachment delivery**: Full verbatim Markdown (multi-part split when needed) transported via chunked IndexedDB (`<= 512 KB` chunks) and attached automatically via file input, clipboard paste, drag-and-drop, or download fallback with instructions
+- **Progress, Summary & Control**: Live capture progress with **Cancel**, completeness validation (`COMPLETE` / `PARTIAL`), delivery mode preference, side-by-side **Download .md** and **Export JSON**, and safe non-sensitive diagnostic copy
 
 ## Supported Providers
 
 | Provider | Capture | Inject | Notes |
 |----------|---------|--------|-------|
-| ChatGPT  | ✅ DOM + Network | ✅ | Network capture via `__remixContext` hydration + fetch interception |
-| Claude   | ✅ DOM scroll    | ✅ | ProseMirror contenteditable injection |
-| Gemini   | ✅ DOM scroll    | ✅ | Quill editor contenteditable injection |
+| ChatGPT  | ✅ Same-origin API + DOM fallback | ✅ Prompt + `.md` attach | Paginated `/backend-api/conversations/{id}` + virtualized DOM engine |
+| Claude   | ✅ Same-origin API + DOM fallback | ✅ ProseMirror + `.md` attach | `/api/organizations` + tree parser with attachment names |
+| Gemini   | ✅ DOM fallback (+ experimental RPC flag) | ✅ Quill editor + `.md` attach | Ordered blocks; `batchexecute` RPC opt-in in Settings |
 
 ## Install
 
 ```bash
-git clone https://github.com/your-username/phero.git
+git clone https://github.com/AllenJohnn/phero.git
 cd phero
-npm install
+npm ci
 npm run build
 ```
 
@@ -35,39 +36,34 @@ Then load `dist/` as an unpacked extension in `chrome://extensions` (enable Deve
 ## Development
 
 ```bash
-npm run dev      # Watch mode — rebuilds on file change
-npm test         # Run test suite
-npm run test:watch  # Watch mode tests
-npm run build    # Production build
+npm run dev         # Watch mode — rebuilds on file change
+npm test            # Run Vitest unit suite
+npm run test:watch  # Watch mode unit tests
+npm run test:e2e    # Run Playwright extension E2E suite against mock providers
+npm run build       # Production Vite build (dist/)
 ```
 
 ## Architecture
 
-```
+```text
 src/
-├── adapters/          # Per-provider capture, detection, extraction, injection
+├── adapters/          # Per-provider capture, API clients, selectors, extraction, injection
 │   ├── chatgpt/
 │   ├── claude/
 │   └── gemini/
-├── background/        # Service worker (tab management, handoff coordination)
-├── content/           # Content script entry point + lifecycle manager
+├── background/        # MV3 service worker (tab-keyed handoffs, startup purge)
+├── content/           # Content script entry, lifecycle manager, injection & handoff launchers
 ├── core/
-│   ├── capture/       # Scroll orchestrator, deduplication, scroll helpers
-│   └── context/       # Prompt builder, budget partitioning
-├── shared/            # Logger, message types
+│   ├── capture/       # Result contract, DOM orchestrator, scroll/wait helpers, deduplication
+│   ├── context/       # Markdown renderer/splitter, prompt builder, budget partitioning
+│   └── storage/       # Session metadata manager, chunked IndexedDB store, settings
+├── shared/            # Logger (token-redacted, off by default), DOM/composer/attach utilities
 └── ui/
     ├── floating-action/  # In-page floating pill + quick switcher
-    ├── icons/            # Hand-rolled inline SVG icons
-    ├── popup/            # Extension popup UI (React)
-    └── styles/           # Tailwind CSS entry
+    ├── icons/            # Inline SVG icons
+    ├── popup/            # Extension popup UI (progress, summary, options, error helper)
+    └── styles/           # Tailwind CSS + accessibility rules
 ```
-
-## How It Works
-
-1. **Capture**: When you trigger a handoff, PHERO scrolls through the conversation DOM (or reads network-intercepted data on ChatGPT) to collect all messages with their roles, code blocks, images, and file references.
-2. **Deduplicate & Order**: Overlapping scroll windows are merged using stable message IDs and content fingerprinting.
-3. **Budget & Build**: The prompt builder partitions messages into recent (verbatim) and earlier (summarized), extracts key decisions/constraints/code, and assembles a continuation prompt within the destination's context budget.
-4. **Inject**: The prompt is injected into the destination's composer element, dispatching the appropriate input events for each provider's editor framework.
 
 ## License
 
