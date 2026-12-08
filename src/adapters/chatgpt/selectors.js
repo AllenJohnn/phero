@@ -64,3 +64,31 @@ export function extractChatGPTTurnId(turnEl) {
     ''
   );
 }
+
+export const CHATGPT_ATTACHMENT_CONFIG = {
+  composerSelectors: [
+    '#prompt-textarea',
+    'div[contenteditable="true"][id="prompt-textarea"]',
+    'textarea[data-id="root"]'
+  ],
+  fileInputSelectors: [
+    'input[type="file"][data-testid*="file" i]',
+    'form input[type="file"]',
+    'input[type="file"]'
+  ],
+  attachButtonSelectors: [
+    'button[aria-label*="attach" i]',
+    'button[data-testid*="attach" i]',
+    'button[aria-label*="upload" i]'
+  ],
+  chipSelectors: [
+    '[data-testid^="attachment-"]',
+    '[data-testid="file-thumbnail"]',
+    '[aria-label*="Remove file" i]'
+  ],
+  dropzoneSelectors: [
+    '#prompt-textarea',
+    'form',
+    'main'
+  ]
+};
