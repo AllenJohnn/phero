@@ -48,9 +48,10 @@ export async function injectChatGPT(doc, prompt) {
       }
     }
     const currentText = composer.textContent || composer.value || '';
-    const verified = currentText.length > 0 && currentText.includes(CONTINUATION_HEADER_MARKER);
+    const verified = currentText.length > 50 && currentText.includes(CONTINUATION_HEADER_MARKER) && currentText.includes('INSTRUCTIONS');
     Logger.info('ChatGPT injection result', {
-      verified
+      verified,
+      contentLength: currentText.length
     });
     return {
       success: true,
