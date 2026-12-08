@@ -1,6 +1,7 @@
 import { isClaudeUrl, detectClaudeState } from './detector.js';
 import { extractClaudeConversation } from './extractor.js';
 import { waitForClaudeInput, injectClaude } from './injector.js';
+import { CLAUDE_ATTACHMENT_CONFIG } from './selectors.js';
 export class ClaudeAdapter {
   id = 'claude';
   name = 'Claude';
@@ -24,5 +25,8 @@ export class ClaudeAdapter {
   }
   async injectPrompt(doc, prompt) {
     return injectClaude(doc, prompt);
+  }
+  getAttachmentSelectors() {
+    return CLAUDE_ATTACHMENT_CONFIG;
   }
 }

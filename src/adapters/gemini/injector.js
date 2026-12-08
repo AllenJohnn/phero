@@ -1,19 +1,7 @@
 import { Logger } from '../../shared/logger.js';
 import { CONTINUATION_HEADER_MARKER } from '../../core/context/prompt-builder.js';
 import { waitForComposer, fallbackDOMInjection } from '../../shared/composer-utils.js';
-
-const GEMINI_COMPOSER_SELECTORS = [
-  'rich-textarea div.ql-editor[contenteditable="true"]',
-  'div.ql-editor[contenteditable="true"]',
-  'rich-textarea div[contenteditable="true"]',
-  'div[contenteditable="true"][role="textbox"]',
-  'div[contenteditable="true"][aria-label*="prompt" i]',
-  'div[contenteditable="true"][aria-label*="Ask" i]',
-  'div[contenteditable="true"][aria-label*="Gemini" i]',
-  'div[contenteditable="true"]',
-  'textarea[placeholder*="Ask" i]',
-  'textarea'
-];
+import { GEMINI_COMPOSER_SELECTORS } from './selectors.js';
 
 export function waitForGeminiInput(doc, timeoutMs = 14000) {
   return waitForComposer(doc, { selectors: GEMINI_COMPOSER_SELECTORS, providerName: 'Gemini', timeoutMs });

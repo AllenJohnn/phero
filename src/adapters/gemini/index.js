@@ -1,6 +1,7 @@
 import { isGeminiUrl, detectGeminiState } from './detector.js';
 import { extractGeminiConversation } from './extractor.js';
 import { waitForGeminiInput, injectGemini } from './injector.js';
+import { GEMINI_ATTACHMENT_CONFIG } from './selectors.js';
 export class GeminiAdapter {
   id = 'gemini';
   name = 'Gemini';
@@ -24,5 +25,8 @@ export class GeminiAdapter {
   }
   async injectPrompt(doc, prompt) {
     return injectGemini(doc, prompt);
+  }
+  getAttachmentSelectors() {
+    return GEMINI_ATTACHMENT_CONFIG;
   }
 }

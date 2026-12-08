@@ -3,6 +3,7 @@ import { extractChatGPTConversation } from './extractor.js';
 import { waitForChatGPTInput, injectChatGPT } from './injector.js';
 import { startManualScrollDiagnostics } from './diagnostics.js';
 import { installNetworkCaptureListener } from './network-capture.js';
+import { CHATGPT_ATTACHMENT_CONFIG } from './selectors.js';
 if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'production') {
   window.__PHERO_START_DIAGNOSTICS__ = () => {
     startManualScrollDiagnostics(document);
@@ -31,6 +32,9 @@ export class ChatGPTAdapter {
   }
   async injectPrompt(doc, prompt) {
     return injectChatGPT(doc, prompt);
+  }
+  getAttachmentSelectors() {
+    return CHATGPT_ATTACHMENT_CONFIG;
   }
   startDiagnostics(doc) {
     installNetworkCaptureListener(doc);

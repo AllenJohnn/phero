@@ -1,15 +1,7 @@
 import { Logger } from '../../shared/logger.js';
 import { CONTINUATION_HEADER_MARKER } from '../../core/context/prompt-builder.js';
 import { waitForComposer, fallbackDOMInjection } from '../../shared/composer-utils.js';
-
-const CLAUDE_COMPOSER_SELECTORS = [
-  'div.ProseMirror[contenteditable="true"]',
-  'div[contenteditable="true"][data-placeholder]',
-  'fieldset div[contenteditable="true"]',
-  'div[contenteditable="true"]',
-  'textarea[placeholder*="Reply"]',
-  'textarea'
-];
+import { CLAUDE_COMPOSER_SELECTORS } from './selectors.js';
 
 export function waitForClaudeInput(doc, timeoutMs = 12000) {
   return waitForComposer(doc, { selectors: CLAUDE_COMPOSER_SELECTORS, providerName: 'Claude', timeoutMs });
