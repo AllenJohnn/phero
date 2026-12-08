@@ -14,7 +14,6 @@ export class BackgroundHandoffManager {
         source: payload.sourceProvider,
         destination: payload.destinationProvider
       });
-      await SessionStorageManager.saveHandoff(payload);
       const registry = AdapterRegistry.getInstance();
       const destAdapter = registry.getAdapter(payload.destinationProvider);
       if (!destAdapter) {
@@ -24,6 +23,10 @@ export class BackgroundHandoffManager {
       const tab = await chrome.tabs.create({
         url: destinationUrl,
         active: true
+      });
+      await SessionStorageManager.saveHandoff({
+        ...payload,
+        targetTabId: tab?.id ?? null
       });
       Logger.info('Destination tab created', {
         tabId: tab.id ?? 0,
@@ -41,10 +44,10 @@ export class BackgroundHandoffManager {
       };
     }
   }
-  async getPendingHandoff(destinationProvider) {
-    return SessionStorageManager.getPendingHandoff(destinationProvider);
+  async getPendingHandoff(destinationProvider, tabId = null) {
+    return SessionStorageManager.getPendingHandoff(destinationProvider, tabId);
   }
-  async clearHandoff(handoffId, destination) {
-    return SessionStorageManager.clearHandoff(handoffId, destination);
+  async clearHandoff(handoffId, destination, tabId = null) {
+    return SessionStorageManager.clearHandoff(handoffId, destination, tabId);
   }
 }

@@ -2,7 +2,7 @@ import { BackgroundHandoffManager } from './handoff-manager.js';
 import { Logger } from '../shared/logger.js';
 Logger.info('PHERO background service worker initialized');
 const handoffManager = BackgroundHandoffManager.getInstance();
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || !message.type) return false;
   (async () => {
     try {
@@ -19,7 +19,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           }
         case 'PHERO_GET_PENDING_HANDOFF':
           {
-            const handoff = await handoffManager.getPendingHandoff(message.destinationProvider);
+            const handoff = await handoffManager.getPendingHandoff(message.destinationProvider, sender?.tab?.id ?? null);
             sendResponse({
               type: 'PHERO_PENDING_HANDOFF_RESPONSE',
               handoff
@@ -28,7 +28,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           }
         case 'PHERO_CLEAR_HANDOFF':
           {
-            await handoffManager.clearHandoff(message.handoffId, message.destinationProvider);
+            await handoffManager.clearHandoff(message.handoffId, message.destinationProvider, sender?.tab?.id ?? null);
             sendResponse({
               success: true
             });
