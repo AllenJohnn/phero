@@ -102,20 +102,33 @@ export function extractContentBlocksFromElement(element) {
 import { ChatGPTCaptureStrategy } from './capture.js';
 import { CaptureOrchestrator } from '../../core/capture/orchestrator.js';
 import { attemptNetworkCapture } from './network-capture.js';
+import { buildExtractionResult, COMPLETENESS, CAPTURE_METHOD } from '../../core/capture/result-contract.js';
+
 export async function extractChatGPTConversation(doc, options = {}) {
   const state = detectChatGPTState(doc);
   Logger.info('Extracting ChatGPT conversation', {
     isAvailable: state.isAvailable
   });
-  if (state.conversationId) {
+  let apiFallbackWarning = null;
+  let knownFirstMessageId = options.knownFirstMessageId || null;
+  const pageUrl = doc.location?.href || (typeof location !== 'undefined' ? location.href : '');
+
+  if (state.conversationId && !options.forceDom) {
     try {
-      const networkResult = await attemptNetworkCapture(location.href);
-      if (networkResult && networkResult.messages.length > 0) {
+      const networkResult = await attemptNetworkCapture(pageUrl, {
+        fetchImpl: options.fetchImpl,
+        onProgress: options.onProgress,
+        signal: options.signal,
+        maxPages: options.maxPages
+      });
+      if (networkResult && networkResult.ok && networkResult.messages.length > 0) {
         Logger.info('[PHERO] Network capture succeeded', {
           totalMessages: networkResult.messages.length,
-          captureMethod: 'DATA_LEVEL'
+          completeness: networkResult.completeness,
+          captureMethod: 'API'
         });
-        return {
+        knownFirstMessageId = networkResult.firstMessageId || knownFirstMessageId;
+        return buildExtractionResult({
           conversation: {
             id: state.conversationId,
             title: networkResult.title || state.title || 'ChatGPT Conversation',
@@ -123,21 +136,32 @@ export async function extractChatGPTConversation(doc, options = {}) {
             createdAt: Date.now(),
             messages: networkResult.messages,
             metadata: {
-              url: doc.location?.href,
+              url: pageUrl,
               totalDetectedTurns: networkResult.totalMessages,
               extractedTurns: networkResult.messages.length,
-              isTruncated: false
+              isTruncated: networkResult.completeness !== COMPLETENESS.COMPLETE,
+              branches: networkResult.branchCount || 0
             }
           },
-          isComplete: true,
+          completeness: networkResult.completeness || COMPLETENESS.COMPLETE,
+          method: CAPTURE_METHOD.API,
+          warnings: networkResult.warnings || [],
+          branches: networkResult.branchCount || 0,
           totalTurnsDetected: networkResult.totalMessages
-        };
+        });
+      }
+      if (networkResult && networkResult.loggedOut) {
+        apiFallbackWarning = 'ChatGPT session unavailable (you may be logged out); fell back to DOM capture.';
+      } else if (networkResult && networkResult.reason && networkResult.code !== 'NO_CONVERSATION_ID') {
+        apiFallbackWarning = `ChatGPT API capture unavailable (${networkResult.reason}); fell back to DOM capture.`;
       }
       Logger.info('[PHERO] Network capture returned no data, falling back to DOM capture');
     } catch (err) {
+      if (err?.name === 'AbortError') throw err;
       Logger.warn('[PHERO] Network capture failed, falling back to DOM capture');
     }
   }
+
   const strategy = new ChatGPTCaptureStrategy();
   const captureResult = await CaptureOrchestrator.executeCapture(doc, strategy, {
     providerId: 'chatgpt',
@@ -145,12 +169,18 @@ export async function extractChatGPTConversation(doc, options = {}) {
     title: state.title
   }, {
     skipIncompleteCheck: options.skipIncompleteCheck,
-    scrollDelayMs: options.scrollDelayMs
+    scrollDelayMs: options.scrollDelayMs,
+    onProgress: options.onProgress,
+    signal: options.signal,
+    knownFirstMessageId
   });
-  return {
+  const warnings = [captureResult.warning, apiFallbackWarning].filter(Boolean);
+  const completeness = captureResult.completeness || (captureResult.isComplete ? COMPLETENESS.COMPLETE : COMPLETENESS.PARTIAL);
+  return buildExtractionResult({
     conversation: captureResult.conversation,
-    isComplete: captureResult.isComplete,
-    warning: captureResult.warning,
+    completeness,
+    method: CAPTURE_METHOD.DOM,
+    warnings,
     totalTurnsDetected: captureResult.totalCaptured
-  };
+  });
 }
