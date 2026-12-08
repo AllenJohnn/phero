@@ -74,4 +74,41 @@ describe('Handoff Ephemeral Storage & Lifecycle', () => {
     expect(await SessionStorageManager.getPendingHandoff('claude')).toBeNull();
     expect(await SessionStorageManager.getHandoffById(mockPayload.handoffId)).toBeNull();
   });
+  it('keys pending handoff by destination tab id so unrelated tabs cannot consume it', async () => {
+    await import('@/background/index.js');
+    const listener = chrome.runtime.onMessage.addListener.mock.calls.at(-1)?.[0];
+    expect(typeof listener).toBe('function');
+
+    chrome.tabs.create.mockResolvedValueOnce({ id: 202, url: 'https://claude.ai/new' });
+
+    const startRes = await new Promise(resolve => {
+      listener({
+        type: 'PHERO_START_HANDOFF',
+        sourceProvider: 'chatgpt',
+        destinationProvider: 'claude',
+        payload: { ...mockPayload, handoffId: 'tab-isolated-handoff' }
+      }, { tab: { id: 101 } }, resolve);
+    });
+    expect(startRes.success).toBe(true);
+    expect(startRes.tabId).toBe(202);
+
+    const wrongTabRes = await new Promise(resolve => {
+      listener({ type: 'PHERO_GET_PENDING_HANDOFF', destinationProvider: 'claude' }, { tab: { id: 303 } }, resolve);
+    });
+    expect(wrongTabRes.handoff).toBeNull();
+
+    const rightTabRes = await new Promise(resolve => {
+      listener({ type: 'PHERO_GET_PENDING_HANDOFF', destinationProvider: 'claude' }, { tab: { id: 202 } }, resolve);
+    });
+    expect(rightTabRes.handoff).not.toBeNull();
+    expect(rightTabRes.handoff.handoffId).toBe('tab-isolated-handoff');
+
+    await new Promise(resolve => {
+      listener({ type: 'PHERO_CLEAR_HANDOFF', handoffId: 'tab-isolated-handoff' }, { tab: { id: 202 } }, resolve);
+    });
+    const afterClear = await new Promise(resolve => {
+      listener({ type: 'PHERO_GET_PENDING_HANDOFF', destinationProvider: 'claude' }, { tab: { id: 202 } }, resolve);
+    });
+    expect(afterClear.handoff).toBeNull();
+  });
 });
