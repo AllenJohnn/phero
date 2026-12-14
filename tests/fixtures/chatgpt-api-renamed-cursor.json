@@ -1,0 +1,53 @@
+{
+  "conversation_id": "conv-renamed-001",
+  "title": "Renamed Cursor Pagination Thread",
+  "pages": [
+    {
+      "current_node": "msg-r4",
+      "has_more": true,
+      "page_info": {
+        "has_prev_page": true,
+        "previous_page_token": "tok-page-1"
+      },
+      "messages": [
+        {
+          "id": "msg-r3",
+          "parent": "msg-r2",
+          "create_time": 1730002300,
+          "author": { "role": "user" },
+          "content": { "content_type": "text", "parts": ["Third turn"] }
+        },
+        {
+          "id": "msg-r4",
+          "parent": "msg-r3",
+          "create_time": 1730002400,
+          "author": { "role": "assistant" },
+          "content": { "content_type": "text", "parts": ["Fourth turn"] }
+        }
+      ]
+    },
+    {
+      "current_node": "msg-r4",
+      "page_info": {
+        "has_prev_page": false,
+        "previous_page_token": null
+      },
+      "messages": [
+        {
+          "id": "msg-r1",
+          "parent": null,
+          "create_time": 1730002100,
+          "author": { "role": "user" },
+          "content": { "content_type": "text", "parts": ["FIRST_RENAMED_TURN"] }
+        },
+        {
+          "id": "msg-r2",
+          "parent": "msg-r1",
+          "create_time": 1730002200,
+          "author": { "role": "assistant" },
+          "content": { "content_type": "text", "parts": ["Second turn"] }
+        }
+      ]
+    }
+  ]
+}

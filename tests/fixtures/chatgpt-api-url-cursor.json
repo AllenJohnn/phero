@@ -1,0 +1,53 @@
+{
+  "conversation_id": "conv-url-001",
+  "title": "URL Cursor Pagination Thread",
+  "pages": [
+    {
+      "current_node": "msg-u4",
+      "links": {
+        "previous": "/backend-api/conversations/conv-url-001?cursor=older-slice-1&num_turns=100"
+      },
+      "messages": [
+        {
+          "id": "msg-u3",
+          "parent": "msg-u2",
+          "create_time": 1730003300,
+          "author": { "role": "user" },
+          "content": { "content_type": "text", "parts": ["Turn 3"] }
+        },
+        {
+          "id": "msg-u4",
+          "parent": "msg-u3",
+          "create_time": 1730003400,
+          "author": { "role": "assistant" },
+          "content": { "content_type": "text", "parts": ["Turn 4"] }
+        }
+      ]
+    },
+    {
+      "current_node": "msg-u4",
+      "page_info": {
+        "has_previous_page": false
+      },
+      "links": {
+        "previous": null
+      },
+      "messages": [
+        {
+          "id": "msg-u1",
+          "parent": null,
+          "create_time": 1730003100,
+          "author": { "role": "user" },
+          "content": { "content_type": "text", "parts": ["FIRST_URL_CURSOR_TURN"] }
+        },
+        {
+          "id": "msg-u2",
+          "parent": "msg-u1",
+          "create_time": 1730003200,
+          "author": { "role": "assistant" },
+          "content": { "content_type": "text", "parts": ["Turn 2"] }
+        }
+      ]
+    }
+  ]
+}

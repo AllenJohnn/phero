@@ -75,4 +75,50 @@ describe('ChatGPT Network Capture - Legacy Mapping Parser', () => {
     expect(result.conversation.messages.length).toBe(5);
     expect(result.warnings.some(w => w.includes('logged out'))).toBe(true);
   });
+
+  it('falls back to DOM engine and merges by message id when API hits cursor_unresolved', async () => {
+    const html = `<!DOCTYPE html><html><head><title>Merged Chat</title></head><body>
+      <main>
+        <article data-testid="conversation-turn-0" data-turn-id="msg-1">
+          <div data-message-author-role="user"><div>Earlier DOM message 1</div></div>
+        </article>
+        <article data-testid="conversation-turn-1" data-turn-id="msg-2">
+          <div data-message-author-role="assistant"><div>Earlier DOM message 2</div></div>
+        </article>
+        <article data-testid="conversation-turn-2" data-turn-id="msg-3">
+          <div data-message-author-role="user"><div>DOM copy of 3</div></div>
+        </article>
+      </main>
+    </body></html>`;
+    const dom = new JSDOM(html, { url: 'https://chatgpt.com/c/conv-merge-001' });
+
+    const fetchImpl = vi.fn(async url => {
+      if (url.endsWith('/api/auth/session')) {
+        return { ok: true, status: 200, json: async () => ({ accessToken: 'tok-merge' }) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => ({
+          title: 'Merged Chat',
+          current_node: 'msg-4',
+          page_info: { has_previous_page: true, start_cursor: null },
+          messages: [
+            { id: 'msg-3', parent: 'msg-2', author: { role: 'user' }, content: { content_type: 'text', parts: ['API richer message 3'] } },
+            { id: 'msg-4', parent: 'msg-3', author: { role: 'assistant' }, content: { content_type: 'text', parts: ['API message 4'] } }
+          ]
+        })
+      };
+    });
+
+    const result = await extractChatGPTConversation(dom.window.document, {
+      fetchImpl,
+      scrollDelayMs: 0
+    });
+
+    expect(result.completeness).toBe('COMPLETE');
+    expect(result.conversation.messages.map(m => m.id)).toEqual(['msg-1', 'msg-2', 'msg-3', 'msg-4']);
+    expect(result.conversation.messages[2].content[0].text).toBe('API richer message 3');
+  });
 });

@@ -1,5 +1,6 @@
 import { detectChatGPTState } from './detector.js';
 import { Logger } from '../../shared/logger.js';
+
 export function extractContentBlocksFromElement(element) {
   const blocks = [];
   const children = Array.from(element.children);
@@ -99,10 +100,64 @@ export function extractContentBlocksFromElement(element) {
   }
   return blocks;
 }
+
 import { ChatGPTCaptureStrategy } from './capture.js';
 import { CaptureOrchestrator } from '../../core/capture/orchestrator.js';
 import { attemptNetworkCapture } from './network-capture.js';
+import { computeContentFingerprint, reindexMessages } from '../../core/capture/deduplication.js';
 import { buildExtractionResult, COMPLETENESS, CAPTURE_METHOD } from '../../core/capture/result-contract.js';
+
+export function mergeApiAndDomMessages(apiMessages = [], domMessages = []) {
+  if (!Array.isArray(domMessages) || domMessages.length === 0) {
+    return reindexMessages(apiMessages || []);
+  }
+  if (!Array.isArray(apiMessages) || apiMessages.length === 0) {
+    return reindexMessages(domMessages);
+  }
+
+  const apiById = new Map();
+  for (const m of apiMessages) {
+    if (m?.id) apiById.set(m.id, m);
+  }
+
+  const hasSharedId = domMessages.some(m => m?.id && apiById.has(m.id));
+  if (hasSharedId) {
+    const seenIds = new Set();
+    const merged = [];
+    for (const domMsg of domMessages) {
+      const chosen = domMsg?.id && apiById.has(domMsg.id) ? apiById.get(domMsg.id) : domMsg;
+      if (chosen?.id && seenIds.has(chosen.id)) continue;
+      if (chosen?.id) seenIds.add(chosen.id);
+      merged.push(chosen);
+    }
+    for (const apiMsg of apiMessages) {
+      if (apiMsg?.id && seenIds.has(apiMsg.id)) continue;
+      if (apiMsg?.id) seenIds.add(apiMsg.id);
+      merged.push(apiMsg);
+    }
+    return reindexMessages(merged);
+  }
+
+  // Fallback: no shared message IDs (e.g., DOM used turn-index IDs). Match contiguous tail/head overlap.
+  const domFps = domMessages.map(computeContentFingerprint);
+  const apiFps = apiMessages.map(computeContentFingerprint);
+  let overlap = 0;
+  const maxK = Math.min(domFps.length, apiFps.length);
+  for (let k = maxK; k >= 1; k--) {
+    let matches = true;
+    for (let j = 0; j < k; j++) {
+      if (domFps[domFps.length - k + j] !== apiFps[j]) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
+      overlap = k;
+      break;
+    }
+  }
+  return reindexMessages([...domMessages.slice(0, domMessages.length - overlap), ...apiMessages]);
+}
 
 export async function extractChatGPTConversation(doc, options = {}) {
   const state = detectChatGPTState(doc);
@@ -110,6 +165,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
     isAvailable: state.isAvailable
   });
   let apiFallbackWarning = null;
+  let partialApiResult = null;
   let knownFirstMessageId = options.knownFirstMessageId || null;
   const pageUrl = doc.location?.href || (typeof location !== 'undefined' ? location.href : '');
 
@@ -119,43 +175,51 @@ export async function extractChatGPTConversation(doc, options = {}) {
         fetchImpl: options.fetchImpl,
         onProgress: options.onProgress,
         signal: options.signal,
-        maxPages: options.maxPages
+        maxPages: options.maxPages,
+        sleepFn: options.sleepFn
       });
       if (networkResult && networkResult.ok && networkResult.messages.length > 0) {
-        Logger.info('[PHERO] Network capture succeeded', {
-          totalMessages: networkResult.messages.length,
-          completeness: networkResult.completeness,
-          captureMethod: 'API'
-        });
-        knownFirstMessageId = networkResult.firstMessageId || knownFirstMessageId;
-        return buildExtractionResult({
-          conversation: {
-            id: state.conversationId,
-            title: networkResult.title || state.title || 'ChatGPT Conversation',
-            sourceProvider: 'chatgpt',
-            createdAt: Date.now(),
-            messages: networkResult.messages,
-            metadata: {
-              url: pageUrl,
-              totalDetectedTurns: networkResult.totalMessages,
-              extractedTurns: networkResult.messages.length,
-              isTruncated: networkResult.completeness !== COMPLETENESS.COMPLETE,
-              branches: networkResult.branchCount || 0
-            }
-          },
-          completeness: networkResult.completeness || COMPLETENESS.COMPLETE,
-          method: CAPTURE_METHOD.API,
-          warnings: networkResult.warnings || [],
-          branches: networkResult.branchCount || 0,
-          totalTurnsDetected: networkResult.totalMessages
-        });
-      }
-      if (networkResult && networkResult.loggedOut) {
+        if (networkResult.reason === 'cursor_unresolved' && !options.skipDomFallback) {
+          Logger.info('[PHERO] ChatGPT API cursor unresolved; falling back to DOM engine to capture older turns');
+          partialApiResult = networkResult;
+          apiFallbackWarning = networkResult.warnings?.[0] || 'ChatGPT API cursor unresolved; fell back to DOM capture.';
+        } else {
+          Logger.info('[PHERO] Network capture succeeded', {
+            totalMessages: networkResult.messages.length,
+            completeness: networkResult.completeness,
+            captureMethod: 'API'
+          });
+          knownFirstMessageId = networkResult.firstMessageId || knownFirstMessageId;
+          return buildExtractionResult({
+            conversation: {
+              id: state.conversationId,
+              title: networkResult.title || state.title || 'ChatGPT Conversation',
+              sourceProvider: 'chatgpt',
+              createdAt: Date.now(),
+              messages: networkResult.messages,
+              metadata: {
+                url: pageUrl,
+                totalDetectedTurns: networkResult.totalMessages,
+                extractedTurns: networkResult.messages.length,
+                isTruncated: networkResult.completeness !== COMPLETENESS.COMPLETE,
+                branches: networkResult.branchCount || 0
+              }
+            },
+            completeness: networkResult.completeness || COMPLETENESS.COMPLETE,
+            method: CAPTURE_METHOD.API,
+            warnings: networkResult.warnings || [],
+            branches: networkResult.branchCount || 0,
+            totalTurnsDetected: networkResult.totalMessages
+          });
+        }
+      } else if (networkResult && networkResult.loggedOut) {
         apiFallbackWarning = 'ChatGPT session unavailable (you may be logged out); fell back to DOM capture.';
       } else if (networkResult && networkResult.reason && networkResult.code !== 'NO_CONVERSATION_ID') {
         apiFallbackWarning = `ChatGPT API capture unavailable (${networkResult.reason}); fell back to DOM capture.`;
       }
-      Logger.info('[PHERO] Network capture returned no data, falling back to DOM capture');
+      if (!partialApiResult) {
+        Logger.info('[PHERO] Network capture returned no data, falling back to DOM capture');
+      }
     } catch (err) {
       if (err?.name === 'AbortError') throw err;
       Logger.warn('[PHERO] Network capture failed, falling back to DOM capture');
@@ -166,7 +230,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
   const captureResult = await CaptureOrchestrator.executeCapture(doc, strategy, {
     providerId: 'chatgpt',
     conversationId: state.conversationId,
-    title: state.title
+    title: partialApiResult?.title || state.title
   }, {
     skipIncompleteCheck: options.skipIncompleteCheck,
     scrollDelayMs: options.scrollDelayMs,
@@ -174,6 +238,39 @@ export async function extractChatGPTConversation(doc, options = {}) {
     signal: options.signal,
     knownFirstMessageId
   });
+
+  if (partialApiResult) {
+    const domMessages = captureResult.conversation?.messages || [];
+    const mergedMessages = mergeApiAndDomMessages(partialApiResult.messages, domMessages);
+    const domComplete = domMessages.length > 0 && (captureResult.completeness === COMPLETENESS.COMPLETE || captureResult.isComplete);
+    const completeness = domComplete ? COMPLETENESS.COMPLETE : COMPLETENESS.PARTIAL;
+    const warnings = domComplete
+      ? []
+      : [captureResult.warning, ...(partialApiResult.warnings || [])].filter(Boolean);
+
+    return buildExtractionResult({
+      conversation: {
+        id: state.conversationId || partialApiResult.conversationId,
+        title: partialApiResult.title || state.title || 'ChatGPT Conversation',
+        sourceProvider: 'chatgpt',
+        createdAt: Date.now(),
+        messages: mergedMessages,
+        metadata: {
+          url: pageUrl,
+          totalDetectedTurns: mergedMessages.length,
+          extractedTurns: mergedMessages.length,
+          isTruncated: completeness !== COMPLETENESS.COMPLETE,
+          branches: partialApiResult.branchCount || 0
+        }
+      },
+      completeness,
+      method: domMessages.length > 0 ? CAPTURE_METHOD.DOM : CAPTURE_METHOD.API,
+      warnings,
+      branches: partialApiResult.branchCount || 0,
+      totalTurnsDetected: mergedMessages.length
+    });
+  }
+
   const warnings = [captureResult.warning, apiFallbackWarning].filter(Boolean);
   const completeness = captureResult.completeness || (captureResult.isComplete ? COMPLETENESS.COMPLETE : COMPLETENESS.PARTIAL);
   return buildExtractionResult({

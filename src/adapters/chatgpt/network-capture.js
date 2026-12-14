@@ -19,6 +19,7 @@ export async function attemptNetworkCapture(url, options = {}) {
       title: apiResult.title,
       totalMessages: apiResult.messages.length,
       completeness: apiResult.completeness,
+      ...(apiResult.reason ? { reason: apiResult.reason } : {}),
       warnings: apiResult.warnings || [],
       branchCount: apiResult.branchCount || 0,
       firstMessageId: apiResult.firstMessageId,

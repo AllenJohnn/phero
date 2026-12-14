@@ -1,13 +1,19 @@
 import {
   CHATGPT_API_ENDPOINTS,
   CHATGPT_API_QUERY_PARAMS,
-  CHATGPT_PAGE_INFO_FIELDS,
   CHATGPT_MAX_PAGES,
   extractChatGPTConversationId
 } from './api-constants.js';
 import { fetchWithRetry, ChatGPTApiError } from './api-backoff.js';
 import { parseLegacyMappingPayload, parseFlatMessagesPayload } from './api-parsers.js';
 import { validateChatGPTChain } from './api-validator.js';
+import {
+  discoverPaginationInfo,
+  buildOrderedParamCandidates,
+  getCachedCursorParam,
+  setCachedCursorParam,
+  clearCachedCursorParam
+} from './api-pagination.js';
 import { Logger } from '../../shared/logger.js';
 
 export async function fetchChatGPTSessionToken({
@@ -33,7 +39,7 @@ export async function fetchChatGPTSessionToken({
   }
 }
 
-function buildV2Url(origin, conversationId, beforeCursor = null) {
+function buildV2Url(origin, conversationId, cursorParamName = CHATGPT_API_QUERY_PARAMS.BEFORE_CURSOR_KEY, cursorValue = null) {
   const url = new URL(`${origin}${CHATGPT_API_ENDPOINTS.CONVERSATIONS_V2(conversationId)}`);
   url.searchParams.set(
     CHATGPT_API_QUERY_PARAMS.INCLUDE_HAS_VERSIONS_KEY,
@@ -43,8 +49,8 @@ function buildV2Url(origin, conversationId, beforeCursor = null) {
     CHATGPT_API_QUERY_PARAMS.NUM_TURNS_KEY,
     CHATGPT_API_QUERY_PARAMS.NUM_TURNS_VALUE
   );
-  if (beforeCursor) {
-    url.searchParams.set(CHATGPT_API_QUERY_PARAMS.BEFORE_CURSOR_KEY, beforeCursor);
+  if (cursorValue !== null && cursorValue !== undefined && cursorValue !== '') {
+    url.searchParams.set(cursorParamName, String(cursorValue));
   }
   return url.toString();
 }
@@ -168,24 +174,29 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       };
     }
 
-    // Shape B: Flat messages[] + page_info + current_node
+    // Shape B: Flat messages[] + pagination metadata + current_node
     if (firstData && Array.isArray(firstData.messages)) {
       const pagesNewestToOldest = [firstData.messages];
-      const pageInfoField = CHATGPT_PAGE_INFO_FIELDS.CONTAINER;
-      const hasPrevField = CHATGPT_PAGE_INFO_FIELDS.HAS_PREVIOUS_PAGE;
-      const cursorField = CHATGPT_PAGE_INFO_FIELDS.START_CURSOR;
+      const seenMessageIds = new Set();
+      for (const m of firstData.messages) {
+        if (m?.id) seenMessageIds.add(m.id);
+      }
 
-      let pageInfo = firstData[pageInfoField] || {};
-      let hasPreviousPage = Boolean(pageInfo[hasPrevField]);
-      let cursor = pageInfo[cursorField] || null;
+      let { hasPreviousPage, cursor, cursorUrl } = discoverPaginationInfo(firstData, origin);
       const currentNode = firstData.current_node || firstData.messages.at(-1)?.id || null;
       const hasVersions = Boolean(firstData.has_versions);
       const title = firstData.title || 'ChatGPT Conversation';
 
       const seenCursors = new Set();
+      const cachedParam = await getCachedCursorParam();
+      let lockedParam = null;
       let pageCount = 1;
       let hitPageCap = false;
+      let unresolvedReason = null;
       const extraWarnings = [];
+
+      const hasUnseenMessages = data =>
+        Array.isArray(data?.messages) && data.messages.some(m => m?.id && !seenMessageIds.has(m.id));
 
       onProgress?.({
         messagesCaptured: firstData.messages.length,
@@ -193,40 +204,109 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         elapsed: Date.now() - startTime
       });
 
-      while (hasPreviousPage && cursor) {
+      while (hasPreviousPage) {
+        if (!cursor && !cursorUrl) {
+          unresolvedReason = 'cursor_unresolved';
+          extraWarnings.push('API indicated previous page without a pagination cursor (cursor_unresolved).');
+          break;
+        }
         if (pageCount >= maxPages) {
           hitPageCap = true;
           break;
         }
-        if (seenCursors.has(cursor)) {
-          extraWarnings.push('Pagination cursor repeated; stopped early.');
+        const cursorKey = cursorUrl ? `url:${cursorUrl}` : `cur:${cursor}`;
+        if (seenCursors.has(cursorKey)) {
+          unresolvedReason = 'cursor_unresolved';
+          extraWarnings.push('Pagination cursor repeated without yielding older messages (cursor_unresolved).');
           break;
         }
-        seenCursors.add(cursor);
+        seenCursors.add(cursorKey);
 
-        const nextRes = await fetchWithRetry(
-          buildV2Url(origin, conversationId, cursor),
-          makeAuthInit,
-          retryOpts
-        );
-        if (!nextRes.ok) {
-          extraWarnings.push(`Pagination stopped at HTTP ${nextRes.status}.`);
+        let acceptedData = null;
+        let stopWithHttpError = false;
+
+        try {
+          if (cursorUrl) {
+            const nextRes = await fetchWithRetry(cursorUrl, makeAuthInit, retryOpts);
+            if (nextRes.ok) {
+              const nextData = await nextRes.json();
+              if (hasUnseenMessages(nextData)) {
+                acceptedData = nextData;
+              }
+            } else if (!cursor && nextRes.status !== 400 && nextRes.status !== 404 && nextRes.status !== 422) {
+              extraWarnings.push(`Pagination stopped at HTTP ${nextRes.status}.`);
+              stopWithHttpError = true;
+            }
+          }
+
+          if (!acceptedData && !stopWithHttpError && cursor) {
+            const candidates = lockedParam
+              ? [lockedParam]
+              : buildOrderedParamCandidates(cachedParam);
+
+            for (const paramName of candidates) {
+              const candidateUrl = buildV2Url(origin, conversationId, paramName, cursor);
+              const nextRes = await fetchWithRetry(candidateUrl, makeAuthInit, retryOpts);
+
+              if (nextRes.status === 400 || nextRes.status === 404 || nextRes.status === 422) {
+                if (paramName === cachedParam) {
+                  await clearCachedCursorParam();
+                }
+                continue;
+              }
+
+              if (!nextRes.ok) {
+                extraWarnings.push(`Pagination stopped at HTTP ${nextRes.status}.`);
+                stopWithHttpError = true;
+                break;
+              }
+
+              const nextData = await nextRes.json();
+              if (hasUnseenMessages(nextData)) {
+                acceptedData = nextData;
+                lockedParam = paramName;
+                if (paramName !== cachedParam) {
+                  await setCachedCursorParam(paramName);
+                }
+                break;
+              }
+
+              if (paramName === cachedParam) {
+                await clearCachedCursorParam();
+              }
+            }
+          }
+        } catch (pageErr) {
+          if (pageErr?.name === 'AbortError') throw pageErr;
+          if (pageErr instanceof ChatGPTApiError) {
+            extraWarnings.push(pageErr.message);
+            stopWithHttpError = true;
+          } else {
+            throw pageErr;
+          }
+        }
+
+        if (!acceptedData) {
+          if (cachedParam && !lockedParam) {
+            await clearCachedCursorParam();
+          }
+          if (!stopWithHttpError) {
+            unresolvedReason = 'cursor_unresolved';
+            extraWarnings.push('ChatGPT pagination returned no older messages across cursor parameters (cursor_unresolved).');
+          }
           break;
         }
 
-        const nextData = await nextRes.json();
         pageCount++;
-
-        if (nextData && Array.isArray(nextData.messages)) {
-          pagesNewestToOldest.push(nextData.messages);
-        } else {
-          extraWarnings.push('Unexpected page payload during pagination.');
-          break;
+        for (const m of acceptedData.messages) {
+          if (m?.id) seenMessageIds.add(m.id);
         }
+        pagesNewestToOldest.push(acceptedData.messages);
 
-        const nextPageInfo = nextData[pageInfoField] || {};
-        hasPreviousPage = Boolean(nextPageInfo[hasPrevField]);
-        cursor = nextPageInfo[cursorField] || null;
+        const nextMeta = discoverPaginationInfo(acceptedData, origin);
+        hasPreviousPage = nextMeta.hasPreviousPage;
+        cursor = nextMeta.cursor;
+        cursorUrl = nextMeta.cursorUrl;
 
         const runningTotal = pagesNewestToOldest.reduce((sum, p) => sum + (p?.length || 0), 0);
         onProgress?.({
@@ -234,10 +314,6 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
           method: 'API',
           elapsed: Date.now() - startTime
         });
-      }
-
-      if (hasPreviousPage && !cursor && !hitPageCap) {
-        extraWarnings.push('API indicated previous page without a start_cursor.');
       }
 
       const pagesOldestToNewest = pagesNewestToOldest.slice().reverse();
@@ -263,6 +339,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         title: parsed.title,
         messages: parsed.messages,
         completeness,
+        ...(unresolvedReason ? { reason: unresolvedReason } : {}),
         warnings: allWarnings,
         branchCount: parsed.branchCount,
         method: 'API',

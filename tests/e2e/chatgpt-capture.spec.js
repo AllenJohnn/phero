@@ -276,4 +276,64 @@ test.describe('ChatGPT capture E2E (extension in Chromium)', () => {
       await close();
     }
   });
+
+  test('adapts ChatGPT pagination to renamed cursor key and page_token param', async () => {
+    const dataset = createPaginatedChatGptDataset(250);
+    const { context, serviceWorker, close } = await launchExtensionContext();
+    try {
+      await installProviderRoutes(context, url => {
+        if (url === 'https://chatgpt.com/c/adaptive-paging') {
+          return { body: buildChatGptApiPageHtml({ title: 'Adaptive Paging Thread' }) };
+        }
+        if (url === 'https://chatgpt.com/api/auth/session') {
+          return {
+            contentType: 'application/json',
+            body: { accessToken: 'mock-adaptive-token' }
+          };
+        }
+        if (url.startsWith('https://chatgpt.com/backend-api/conversations/adaptive-paging')) {
+          const parsedUrl = new URL(url);
+          const pageToken = parsedUrl.searchParams.get('page_token');
+          const hasAnyPagingParam = ['before', 'cursor', 'page_token', 'offset'].some(p => parsedUrl.searchParams.has(p));
+          const limit = Number(parsedUrl.searchParams.get('num_turns') || 100);
+          const endIdx = !hasAnyPagingParam
+            ? dataset.length
+            : pageToken !== null
+              ? Number(pageToken)
+              : dataset.length;
+          const startIdx = Math.max(0, endIdx - limit);
+          const slice = dataset.slice(startIdx, endIdx);
+          return {
+            contentType: 'application/json',
+            body: {
+              title: 'Adaptive Paging Thread',
+              current_node: dataset[dataset.length - 1].id,
+              page_info: {
+                has_prev_page: startIdx > 0,
+                previous_page_token: startIdx > 0 ? String(startIdx) : null
+              },
+              messages: slice
+            }
+          };
+        }
+        return { status: 404, body: 'not found' };
+      });
+
+      const page = await context.newPage();
+      await page.goto('https://chatgpt.com/c/adaptive-paging');
+      await page.locator('#phero-floating-host').waitFor({ state: 'attached', timeout: 10000 });
+
+      const captureRes = await sendTabMessageFromSw(serviceWorker, 'adaptive-paging', {
+        type: 'PHERO_CAPTURE_CONVERSATION',
+        destinationProvider: 'claude'
+      });
+
+      expect(captureRes.success).toBe(true);
+      expect(captureRes.summary.method).toBe('API');
+      expect(captureRes.summary.completeness).toBe('COMPLETE');
+      expect(captureRes.summary.stats.messages).toBe(250);
+    } finally {
+      await close();
+    }
+  });
 });
