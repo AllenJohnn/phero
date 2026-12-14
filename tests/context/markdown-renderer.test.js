@@ -87,6 +87,7 @@ describe('Markdown Renderer & Splitter', () => {
       expect(part.byteLength).toBeLessThanOrEqual(1000);
       expect(part.content).toContain('# My Cool Chat! / v2');
       expect(part.content).toContain(`Part ${String(part.partIndex).padStart(2, '0')} of ${String(part.totalParts).padStart(2, '0')}`);
+      expect(part.content).toContain('## Table of Contents');
     }
 
     // Reassembled sections preserve every single message in order

@@ -23,7 +23,7 @@ export function buildFileAttachmentPrompt(conversation, options = {}) {
   const totalMessages = conversation?.messages?.length || 0;
 
   const fileListText = filenames.length > 1
-    ? `Attached files (in chronological order): ${filenames.join(', ')}`
+    ? `Attached files (in chronological order): ${filenames.join(', ')}\nPart order (${filenames.length} parts):\n${filenames.map((name, idx) => `${idx + 1}. ${name}`).join('\n')}`
     : filenames.length === 1
       ? `Attached file: ${filenames[0]}`
       : 'Attached file: conversation transcript (.md)';

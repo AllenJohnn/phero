@@ -76,7 +76,7 @@ function getRoleDisplay(role) {
   return 'System';
 }
 
-export function renderConversationToMarkdown(conversation, options = {}) {
+export function buildConversationHeader(conversation, options = {}) {
   const title = conversation?.title || 'Conversation';
   const source = getProviderDisplayName(conversation?.sourceProvider);
   const capturedIso = options.capturedAt
@@ -90,16 +90,23 @@ export function renderConversationToMarkdown(conversation, options = {}) {
     ? ` · Branch ${branchInfo.exportedBranchIndex} of ${branchInfo.totalBranches} (${branchInfo.alternateCount} ${branchInfo.alternateCount === 1 ? 'alternate' : 'alternates'})`
     : '';
 
-  const header = [
+  return [
     `# ${title}`,
     `Source: ${source} · Captured: ${capturedIso} · Messages: ${messages.length} · Completeness: ${completeness}${branchText}`
   ].join('\n');
+}
 
-  const bodyParts = messages.map((msg, index) => {
-    const heading = `## ${index + 1}. ${getRoleDisplay(msg.role)}`;
-    const body = renderMessageBlocksToMarkdown(msg.content);
-    return `${heading}\n${body}`;
-  });
+export function renderSingleMessageMarkdown(msg, index) {
+  const heading = `## ${index + 1}. ${getRoleDisplay(msg?.role)}`;
+  const body = renderMessageBlocksToMarkdown(msg?.content);
+  return `${heading}\n${body}`;
+}
+
+export function renderConversationToMarkdown(conversation, options = {}) {
+  const header = buildConversationHeader(conversation, options);
+  const messages = conversation?.messages || [];
+
+  const bodyParts = messages.map((msg, index) => renderSingleMessageMarkdown(msg, index));
 
   if (bodyParts.length === 0) {
     return `${header}\n`;
@@ -107,16 +114,200 @@ export function renderConversationToMarkdown(conversation, options = {}) {
   return `${header}\n\n${bodyParts.join('\n\n')}\n`;
 }
 
-function utf8ByteLength(str) {
+export function utf8ByteLength(str) {
   if (typeof TextEncoder !== 'undefined') {
     return new TextEncoder().encode(str).byteLength;
   }
   return Buffer.byteLength(str, 'utf8');
 }
 
+function buildMultiPartToc(ranges, filenames, maxBytes) {
+  if (ranges.length <= 1) return '';
+  const pad = Math.max(2, String(ranges.length).length);
+  const compact = maxBytes < 4096;
+  const lines = ['## Table of Contents'];
+  for (let i = 0; i < ranges.length; i++) {
+    const r = ranges[i];
+    const pStr = String(i + 1).padStart(pad, '0');
+    const tStr = String(ranges.length).padStart(pad, '0');
+    if (compact) {
+      lines.push(`- Part ${pStr}/${tStr}: Messages ${r.startTurn}-${r.endTurn}`);
+    } else {
+      lines.push(`- Part ${pStr} of ${tStr} (\`${filenames[i]}\`): Messages ${r.startTurn}-${r.endTurn}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function makePartHeader(baseHeader, partIndex, totalParts, tocBlock = '') {
+  const pad = Math.max(2, String(totalParts).length);
+  const partLabel = `Part ${String(partIndex).padStart(pad, '0')} of ${String(totalParts).padStart(pad, '0')}`;
+  const titleLine = baseHeader ? `${baseHeader} · ${partLabel}` : `# ${partLabel}`;
+  return tocBlock ? `${titleLine}\n\n${tocBlock}\n\n` : `${titleLine}\n\n`;
+}
+
+function packRangesByByteLength(lengths, maxBytes, reserveBytes) {
+  const ranges = [];
+  let startIdx = 0;
+  let currentBytes = reserveBytes;
+
+  for (let i = 0; i < lengths.length; i++) {
+    const secBytes = lengths[i] + 2;
+    if (i > startIdx && currentBytes + secBytes > maxBytes) {
+      ranges.push({
+        startIdx,
+        endIdx: i - 1,
+        startTurn: startIdx + 1,
+        endTurn: i,
+        bodyBytes: currentBytes - reserveBytes
+      });
+      startIdx = i;
+      currentBytes = reserveBytes + secBytes;
+    } else {
+      currentBytes += secBytes;
+    }
+  }
+  if (startIdx < lengths.length) {
+    ranges.push({
+      startIdx,
+      endIdx: lengths.length - 1,
+      startTurn: startIdx + 1,
+      endTurn: lengths.length,
+      bodyBytes: currentBytes - reserveBytes
+    });
+  }
+  return ranges;
+}
+
+/**
+ * Plans multi-part markdown splitting in a single O(1)-string-memory pass over
+ * `conversation.messages`, without holding the full 40 MB markdown string.
+ */
+export function planConversationMarkdownParts(conversation, maxBytes = DEFAULT_MARKDOWN_PART_BYTES, options = {}) {
+  const title = options.title || conversation?.title || 'conversation';
+  const date = options.date || new Date();
+  const header = buildConversationHeader(conversation, options);
+  const messages = conversation?.messages || [];
+
+  if (messages.length === 0) {
+    const content = `${header}\n`;
+    const bytes = utf8ByteLength(content);
+    return {
+      header,
+      tocBlock: '',
+      totalParts: 1,
+      filenames: [buildMarkdownFilename(title, date, 1, 1)],
+      ranges: [],
+      totalBytes: bytes,
+      estimatedChars: content.length
+    };
+  }
+
+  const sectionBytes = new Array(messages.length);
+  let totalSectionBytes = 0;
+  let totalSectionChars = 0;
+  for (let i = 0; i < messages.length; i++) {
+    const sec = renderSingleMessageMarkdown(messages[i], i);
+    const len = utf8ByteLength(sec);
+    sectionBytes[i] = len;
+    totalSectionBytes += len;
+    totalSectionChars += sec.length;
+  }
+
+  const singleTotalBytes = utf8ByteLength(`${header}\n\n`) + totalSectionBytes + Math.max(0, messages.length - 1) * 2 + 1;
+  if (singleTotalBytes <= maxBytes || messages.length <= 1) {
+    return {
+      header,
+      tocBlock: '',
+      totalParts: 1,
+      filenames: [buildMarkdownFilename(title, date, 1, 1)],
+      ranges: [{ startIdx: 0, endIdx: messages.length - 1, startTurn: 1, endTurn: messages.length }],
+      totalBytes: singleTotalBytes,
+      estimatedChars: header.length + 2 + totalSectionChars + Math.max(0, messages.length - 1) * 2 + 1
+    };
+  }
+
+  // Two-pass range packing so TOC overhead is included in each part's byte budget
+  let reserveBytes = utf8ByteLength(makePartHeader(header, 1, 99, ''));
+  let ranges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
+  let filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
+  let tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
+
+  for (let pass = 0; pass < 2 && ranges.length > 1; pass++) {
+    const actualReserve = utf8ByteLength(makePartHeader(header, 1, ranges.length, tocBlock));
+    if (actualReserve <= reserveBytes) break;
+    reserveBytes = actualReserve;
+    const nextRanges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
+    if (nextRanges.length === ranges.length) break;
+    ranges = nextRanges;
+    filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
+    tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
+  }
+
+  const totalParts = ranges.length;
+  const finalToc = totalParts > 1 ? buildMultiPartToc(ranges, filenames, maxBytes) : '';
+  let totalBytes = 0;
+  for (let i = 0; i < ranges.length; i++) {
+    const partHeaderStr = totalParts > 1 ? makePartHeader(header, i + 1, totalParts, finalToc) : `${header}\n\n`;
+    totalBytes += utf8ByteLength(partHeaderStr) + ranges[i].bodyBytes + 1;
+  }
+
+  return {
+    header,
+    tocBlock: finalToc,
+    totalParts,
+    filenames,
+    ranges,
+    totalBytes,
+    estimatedChars: totalBytes
+  };
+}
+
+/**
+ * Streams rendered markdown parts one part at a time so multi-part 40 MB chats
+ * never hold duplicate full copies in memory.
+ */
+export function* streamConversationMarkdownParts(conversation, maxBytes = DEFAULT_MARKDOWN_PART_BYTES, options = {}) {
+  const messages = conversation?.messages || [];
+  const plan = planConversationMarkdownParts(conversation, maxBytes, options);
+
+  if (messages.length === 0) {
+    const content = `${plan.header}\n`;
+    yield {
+      partIndex: 1,
+      totalParts: 1,
+      filename: plan.filenames[0],
+      content,
+      byteLength: utf8ByteLength(content)
+    };
+    return;
+  }
+
+  for (let i = 0; i < plan.ranges.length; i++) {
+    const range = plan.ranges[i];
+    const partIndex = i + 1;
+    const partHeader = plan.totalParts > 1
+      ? makePartHeader(plan.header, partIndex, plan.totalParts, plan.tocBlock)
+      : `${plan.header}\n\n`;
+
+    const sections = [];
+    for (let mIdx = range.startIdx; mIdx <= range.endIdx; mIdx++) {
+      sections.push(renderSingleMessageMarkdown(messages[mIdx], mIdx));
+    }
+    const content = `${partHeader}${sections.join('\n\n')}\n`;
+    yield {
+      partIndex,
+      totalParts: plan.totalParts,
+      filename: plan.filenames[i],
+      content,
+      byteLength: utf8ByteLength(content)
+    };
+  }
+}
+
 /**
  * Splits a rendered markdown conversation at message boundaries (`\n\n## `)
- * into <= maxBytes parts, preserving the title/metadata header on every part.
+ * into <= maxBytes parts, preserving the title/metadata header and TOC on multi-part files.
  */
 export function splitMarkdown(md, maxBytes = DEFAULT_MARKDOWN_PART_BYTES, options = {}) {
   const title = options.title || 'conversation';
@@ -133,7 +324,6 @@ export function splitMarkdown(md, maxBytes = DEFAULT_MARKDOWN_PART_BYTES, option
     }];
   }
 
-  // Extract header before first "## " section
   const firstSectionIdx = md.indexOf('\n\n## ');
   const header = firstSectionIdx !== -1 ? md.slice(0, firstSectionIdx) : '';
   const body = firstSectionIdx !== -1 ? md.slice(firstSectionIdx + 2) : md;
@@ -149,43 +339,37 @@ export function splitMarkdown(md, maxBytes = DEFAULT_MARKDOWN_PART_BYTES, option
     }];
   }
 
-  // Reserve room for part header line
-  const makePartHeader = (idx, total) => {
-    const pad = Math.max(2, String(total).length);
-    const partLabel = `Part ${String(idx).padStart(pad, '0')} of ${String(total).padStart(pad, '0')}`;
-    return header ? `${header} · ${partLabel}\n\n` : `# ${partLabel}\n\n`;
-  };
+  const sectionBytes = sections.map(s => utf8ByteLength(s));
+  let reserveBytes = utf8ByteLength(makePartHeader(header, 1, 99, ''));
+  let ranges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
+  let filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
+  let tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
 
-  // Greedy bin-packing across message boundaries (estimate overhead from 99 parts max)
-  const reserveBytes = utf8ByteLength(makePartHeader(1, 99));
-  const rawChunks = [];
-  let current = [];
-  let currentBytes = reserveBytes;
-
-  for (const section of sections) {
-    const secBytes = utf8ByteLength(section) + 2;
-    if (current.length > 0 && currentBytes + secBytes > maxBytes) {
-      rawChunks.push(current);
-      current = [section];
-      currentBytes = reserveBytes + secBytes;
-    } else {
-      current.push(section);
-      currentBytes += secBytes;
-    }
-  }
-  if (current.length > 0) {
-    rawChunks.push(current);
+  for (let pass = 0; pass < 2 && ranges.length > 1; pass++) {
+    const actualReserve = utf8ByteLength(makePartHeader(header, 1, ranges.length, tocBlock));
+    if (actualReserve <= reserveBytes) break;
+    reserveBytes = actualReserve;
+    const nextRanges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
+    if (nextRanges.length === ranges.length) break;
+    ranges = nextRanges;
+    filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
+    tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
   }
 
-  const totalParts = rawChunks.length;
-  return rawChunks.map((chunkSections, idx) => {
+  const totalParts = ranges.length;
+  const finalToc = totalParts > 1 ? buildMultiPartToc(ranges, filenames, maxBytes) : '';
+
+  return ranges.map((range, idx) => {
     const partIndex = idx + 1;
-    const partHeader = totalParts > 1 ? makePartHeader(partIndex, totalParts) : (header ? `${header}\n\n` : '');
+    const partHeader = totalParts > 1
+      ? makePartHeader(header, partIndex, totalParts, finalToc)
+      : (header ? `${header}\n\n` : '');
+    const chunkSections = sections.slice(range.startIdx, range.endIdx + 1);
     const content = `${partHeader}${chunkSections.join('\n\n')}\n`;
     return {
       partIndex,
       totalParts,
-      filename: buildMarkdownFilename(title, date, partIndex, totalParts),
+      filename: filenames[idx],
       content,
       byteLength: utf8ByteLength(content)
     };

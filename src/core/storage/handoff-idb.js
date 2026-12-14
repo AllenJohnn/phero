@@ -28,6 +28,17 @@ function transactionDone(tx) {
   });
 }
 
+function makePartKey(handoffId, partIndex) {
+  return `${handoffId}::part::${partIndex}`;
+}
+
+function utf8ByteLength(str) {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(str).byteLength;
+  }
+  return str.length;
+}
+
 export class HandoffIndexedDBStore {
   constructor(indexedDBImpl = typeof indexedDB !== 'undefined' ? indexedDB : null) {
     this.indexedDB = indexedDBImpl;
@@ -46,26 +57,12 @@ export class HandoffIndexedDBStore {
     return requestToPromise(req);
   }
 
-  async saveParts(handoffId, parts, expiresAt) {
-    const record = {
-      handoffId,
-      parts: (parts || []).map((p, idx) => ({
-        partIndex: p.partIndex ?? idx + 1,
-        totalParts: p.totalParts ?? parts.length,
-        filename: p.filename,
-        content: String(p.content || ''),
-        byteLength: p.byteLength ?? String(p.content || '').length
-      })),
-      createdAt: Date.now(),
-      expiresAt
-    };
-
+  async _putRecord(record) {
     const db = await this._openDb();
     if (!db) {
-      this._memoryFallback.set(handoffId, record);
+      this._memoryFallback.set(record.handoffId, record);
       return;
     }
-
     try {
       const tx = db.transaction(HANDOFF_IDB_STORE, 'readwrite');
       tx.objectStore(HANDOFF_IDB_STORE).put(record);
@@ -80,77 +77,124 @@ export class HandoffIndexedDBStore {
     }
   }
 
-  async appendPartChunk(handoffId, { partIndex, totalParts, filename, chunk, done, expiresAt }) {
-    const existing = (await this.getRecord(handoffId)) || {
-      handoffId,
-      parts: [],
-      createdAt: Date.now(),
-      expiresAt: expiresAt ?? Date.now() + 5 * 60 * 1000
-    };
-
-    const parts = existing.parts.slice();
-    const idx = parts.findIndex(p => p.partIndex === partIndex);
-    if (idx === -1) {
-      parts.push({
-        partIndex,
-        totalParts,
-        filename,
-        content: String(chunk || ''),
-        byteLength: 0
-      });
-    } else {
-      parts[idx] = {
-        ...parts[idx],
-        content: parts[idx].content + String(chunk || '')
-      };
-    }
-
-    if (done) {
-      const target = parts.find(p => p.partIndex === partIndex);
-      if (target) {
-        target.byteLength = typeof TextEncoder !== 'undefined'
-          ? new TextEncoder().encode(target.content).byteLength
-          : target.content.length;
-      }
-    }
-
-    parts.sort((a, b) => a.partIndex - b.partIndex);
-    await this.saveParts(handoffId, parts, expiresAt ?? existing.expiresAt);
-  }
-
-  async getRecord(handoffId) {
+  async _getRawRecord(key) {
     const db = await this._openDb();
     if (!db) {
-      return this._memoryFallback.get(handoffId) || null;
+      return this._memoryFallback.get(key) || null;
     }
     try {
       const tx = db.transaction(HANDOFF_IDB_STORE, 'readonly');
-      const result = await requestToPromise(tx.objectStore(HANDOFF_IDB_STORE).get(handoffId));
+      const result = await requestToPromise(tx.objectStore(HANDOFF_IDB_STORE).get(key));
       return result || null;
     } finally {
       db.close?.();
     }
   }
 
+  async saveParts(handoffId, parts, expiresAt) {
+    const list = parts || [];
+    const filenames = [];
+    const createdAt = Date.now();
+
+    for (let idx = 0; idx < list.length; idx++) {
+      const p = list[idx];
+      const partIndex = p.partIndex ?? idx + 1;
+      const content = String(p.content || '');
+      filenames.push(p.filename);
+      await this._putRecord({
+        handoffId: makePartKey(handoffId, partIndex),
+        parentHandoffId: handoffId,
+        partIndex,
+        totalParts: p.totalParts ?? list.length,
+        filename: p.filename,
+        content,
+        byteLength: p.byteLength ?? utf8ByteLength(content),
+        createdAt,
+        expiresAt
+      });
+    }
+
+    await this._putRecord({
+      handoffId,
+      isManifest: true,
+      partCount: list.length,
+      filenames,
+      createdAt,
+      expiresAt
+    });
+  }
+
+  async appendPartChunk(handoffId, { partIndex, totalParts, filename, chunk, done, expiresAt }) {
+    const partKey = makePartKey(handoffId, partIndex);
+    const existingPart = await this._getRawRecord(partKey);
+    const nextContent = (existingPart?.content || '') + String(chunk || '');
+    const resolvedExpiresAt = expiresAt ?? existingPart?.expiresAt ?? Date.now() + 5 * 60 * 1000;
+
+    await this._putRecord({
+      handoffId: partKey,
+      parentHandoffId: handoffId,
+      partIndex,
+      totalParts,
+      filename: filename || existingPart?.filename,
+      content: nextContent,
+      byteLength: done ? utf8ByteLength(nextContent) : 0,
+      createdAt: existingPart?.createdAt || Date.now(),
+      expiresAt: resolvedExpiresAt
+    });
+
+    const manifest = await this._getRawRecord(handoffId);
+    const nextPartCount = Math.max(manifest?.partCount || 0, totalParts || partIndex);
+    const filenames = Array.isArray(manifest?.filenames) ? manifest.filenames.slice() : [];
+    if (filename && filenames[partIndex - 1] !== filename) {
+      filenames[partIndex - 1] = filename;
+    }
+
+    if (!manifest || manifest.partCount !== nextPartCount || filenames[partIndex - 1] !== manifest.filenames?.[partIndex - 1]) {
+      await this._putRecord({
+        handoffId,
+        isManifest: true,
+        partCount: nextPartCount,
+        filenames,
+        createdAt: manifest?.createdAt || Date.now(),
+        expiresAt: resolvedExpiresAt
+      });
+    }
+  }
+
+  async getRecord(handoffId) {
+    return this._getRawRecord(handoffId);
+  }
+
   async getChunk(handoffId, { partIndex = 1, offset = 0, chunkChars = HANDOFF_CHUNK_CHARS } = {}) {
-    const record = await this.getRecord(handoffId);
-    if (!record) return null;
-    if (record.expiresAt && Date.now() > record.expiresAt) {
+    const manifest = await this._getRawRecord(handoffId);
+    if (!manifest) return null;
+    if (manifest.expiresAt && Date.now() > manifest.expiresAt) {
       await this.deleteHandoff(handoffId);
       return null;
     }
-    const part = record.parts.find(p => p.partIndex === partIndex) || record.parts[partIndex - 1];
+
+    let part;
+    let totalParts;
+    if (manifest.isManifest) {
+      part = await this._getRawRecord(makePartKey(handoffId, partIndex));
+      totalParts = part?.totalParts || manifest.partCount || 1;
+    } else {
+      // Legacy single-record compatibility
+      part = manifest.parts?.find(p => p.partIndex === partIndex) || manifest.parts?.[partIndex - 1];
+      totalParts = manifest.parts?.length || 1;
+    }
+
     if (!part) return null;
 
     const end = Math.min(offset + chunkChars, part.content.length);
     const chunk = part.content.slice(offset, end);
     const partDone = end >= part.content.length;
-    const allDone = partDone && partIndex >= record.parts.length;
+    const allDone = partDone && partIndex >= totalParts;
 
     return {
       handoffId,
       partIndex: part.partIndex,
-      totalParts: record.parts.length,
+      totalParts,
       filename: part.filename,
       chunk,
       nextOffset: end,
@@ -160,12 +204,26 @@ export class HandoffIndexedDBStore {
   }
 
   async deleteHandoff(handoffId) {
+    const manifest = await this._getRawRecord(handoffId);
+    const partCount = manifest?.partCount || manifest?.parts?.length || 0;
+
     this._memoryFallback.delete(handoffId);
+    const prefix = `${handoffId}::part::`;
+    for (const key of Array.from(this._memoryFallback.keys())) {
+      if (key.startsWith(prefix)) {
+        this._memoryFallback.delete(key);
+      }
+    }
+
     const db = await this._openDb();
     if (!db) return;
     try {
       const tx = db.transaction(HANDOFF_IDB_STORE, 'readwrite');
-      tx.objectStore(HANDOFF_IDB_STORE).delete(handoffId);
+      const store = tx.objectStore(HANDOFF_IDB_STORE);
+      store.delete(handoffId);
+      for (let i = 1; i <= partCount; i++) {
+        store.delete(makePartKey(handoffId, i));
+      }
       await transactionDone(tx);
     } catch (err) {
       Logger.warn('Failed to delete handoff from IndexedDB', { handoffId });

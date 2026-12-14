@@ -24,22 +24,27 @@ describe('Popup sub-panels', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it('renders CaptureSummaryCard with PARTIAL warning requiring explicit Send anyway', () => {
+  it('renders CaptureSummaryCard with PARTIAL warning requiring explicit Send anyway and very large chat options', () => {
     const onConfirmSend = vi.fn();
     const onChangeDeliveryMode = vi.fn();
+    const onChangeLargeChatStrategy = vi.fn();
     render(
       <CaptureSummaryCard
         destinationName="Gemini"
         deliveryMode="file"
         onChangeDeliveryMode={onChangeDeliveryMode}
+        largeChatStrategy="all"
+        onChangeLargeChatStrategy={onChangeLargeChatStrategy}
         onConfirmSend={onConfirmSend}
         onCancel={vi.fn()}
         summary={{
           title: 'Architecture Discussion',
           completeness: 'PARTIAL',
           warnings: ['API pagination hit page cap'],
-          totalBytes: 1800000,
-          partCount: 2,
+          totalBytes: 9800000,
+          partCount: 7,
+          isVeryLarge: true,
+          recentMessagesCount: 20,
           canInlineText: false,
           branchInfo: {
             exportedBranchId: 'leaf-b',
@@ -56,7 +61,11 @@ describe('Popup sub-panels', () => {
     expect(screen.getByText('API pagination hit page cap')).toBeInTheDocument();
     expect(screen.getByText('800')).toBeInTheDocument();
     expect(screen.getByText(/Branch 2\/3 \(2 alternates\)/)).toBeInTheDocument();
-    expect(screen.getByText(/1\.72 MB \(2 parts\)/)).toBeInTheDocument();
+    expect(screen.getByText(/9\.35 MB \(7 parts\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Very large chat/i)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Send all parts' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: /Send recent 20 messages \+ outline of older ones/i }));
+    expect(onChangeLargeChatStrategy).toHaveBeenCalledWith('outline');
     expect(screen.getByRole('radio', { name: 'Paste as text' })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: /Send anyway/i }));

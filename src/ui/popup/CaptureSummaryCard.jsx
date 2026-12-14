@@ -12,6 +12,8 @@ export const CaptureSummaryCard = ({
   destinationName,
   deliveryMode,
   onChangeDeliveryMode,
+  largeChatStrategy = 'all',
+  onChangeLargeChatStrategy,
   onConfirmSend,
   onCancel,
   sending = false
@@ -84,6 +86,43 @@ export const CaptureSummaryCard = ({
               <span>{w}</span>
             </div>
           ))}
+        </div>
+      )}
+
+      {summary?.isVeryLarge && (
+        <div
+          className="p-2 rounded bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 space-y-1.5"
+          role="radiogroup"
+          aria-label="Very large chat options"
+        >
+          <div className="flex items-start gap-1.5 font-medium text-amber-300">
+            <AlertIcon size={12} className="shrink-0 mt-0.5" />
+            <span>
+              Very large chat ({formatBytes(summary.totalBytes)}, {summary.partCount} parts)
+            </span>
+          </div>
+          <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#F4F4F6]">
+            <input
+              type="radio"
+              name="phero-large-chat-strategy"
+              checked={largeChatStrategy !== 'outline'}
+              onChange={() => onChangeLargeChatStrategy?.('all')}
+              className="accent-[#3B82F6]"
+            />
+            <span>Send all parts</span>
+          </label>
+          <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#F4F4F6]">
+            <input
+              type="radio"
+              name="phero-large-chat-strategy"
+              checked={largeChatStrategy === 'outline'}
+              onChange={() => onChangeLargeChatStrategy?.('outline')}
+              className="accent-[#3B82F6]"
+            />
+            <span>
+              Send recent {summary.recentMessagesCount || 20} messages + outline of older ones
+            </span>
+          </label>
         </div>
       )}
 

@@ -1,10 +1,17 @@
 import React from 'react';
 import { DEFAULT_MARKDOWN_PART_BYTES } from '../../core/context/markdown-renderer.js';
+import { DEFAULT_LARGE_CHAT_BYTES } from '../../core/storage/settings.js';
 
 const PART_SIZE_OPTIONS = [
   { label: '512 KB parts', value: 512 * 1024 },
   { label: '1.5 MB parts (default)', value: DEFAULT_MARKDOWN_PART_BYTES },
   { label: '3 MB parts', value: 3 * 1024 * 1024 }
+];
+
+const LARGE_CHAT_THRESHOLD_OPTIONS = [
+  { label: '4 MB warning threshold', value: 4 * 1024 * 1024 },
+  { label: '8 MB warning threshold (default)', value: DEFAULT_LARGE_CHAT_BYTES },
+  { label: '16 MB warning threshold', value: 16 * 1024 * 1024 }
 ];
 
 export const OptionsPanel = ({ settings, onUpdateSettings, onClose }) => {
@@ -45,6 +52,22 @@ export const OptionsPanel = ({ settings, onUpdateSettings, onClose }) => {
             className="w-full px-2 py-1.5 rounded bg-[#09090B] border border-[#232326] text-xs text-[#F4F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
           >
             {PART_SIZE_OPTIONS.map(opt => (
+              <option key={opt.value} value={String(opt.value)}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-[11px] font-medium text-[#A1A1AA]">Large chat warning threshold</span>
+          <select
+            aria-label="Large chat warning threshold"
+            value={String(settings.largeChatThresholdBytes || DEFAULT_LARGE_CHAT_BYTES)}
+            onChange={e => onUpdateSettings({ largeChatThresholdBytes: Number(e.target.value) })}
+            className="w-full px-2 py-1.5 rounded bg-[#09090B] border border-[#232326] text-xs text-[#F4F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+          >
+            {LARGE_CHAT_THRESHOLD_OPTIONS.map(opt => (
               <option key={opt.value} value={String(opt.value)}>
                 {opt.label}
               </option>

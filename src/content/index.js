@@ -10,7 +10,7 @@ import {
 } from '../shared/sample-sanitizer.js';
 import {
   launchPreparedHandoff,
-  prepareHandoffArtifacts,
+  prepareHandoffPreview,
   downloadConversationAsMarkdown,
   downloadConversationAsJson
 } from './handoff-launcher.js';
@@ -90,7 +90,10 @@ async function executeHandoff(currentAdapter, destination, options = {}) {
     sourceProvider: currentAdapter.id,
     destinationProvider: destination,
     deliveryMode: options.deliveryMode,
-    partSizeBytes: options.partSizeBytes
+    partSizeBytes: options.partSizeBytes,
+    largeChatStrategy: options.largeChatStrategy,
+    recentMessagesCount: options.recentMessagesCount,
+    signal: options.signal
   });
 }
 let currentUnmount = null;
@@ -225,9 +228,12 @@ function attachMessageListener() {
             return;
           }
           const settings = await getSettings().catch(() => ({}));
-          const preview = prepareHandoffArtifacts(extraction, message.destinationProvider || 'claude', {
+          const preview = prepareHandoffPreview(extraction, message.destinationProvider || 'claude', {
             deliveryMode: message.deliveryMode || settings.defaultDeliveryMode || 'auto',
-            partSizeBytes: settings.partSizeBytes
+            partSizeBytes: settings.partSizeBytes,
+            largeChatThresholdBytes: settings.largeChatThresholdBytes,
+            largeChatMaxParts: settings.largeChatMaxParts,
+            largeChatRecentCount: settings.largeChatRecentCount
           });
           sendResponse({
             success: true,
@@ -247,9 +253,11 @@ function attachMessageListener() {
               },
               ...(extraction.branchInfo ? { branchInfo: extraction.branchInfo } : {}),
               totalBytes: preview.totalBytes,
-              partCount: preview.parts.length,
+              partCount: preview.partCount,
               deliveryMode: preview.deliveryMode,
-              canInlineText: preview.canInlineText
+              canInlineText: preview.canInlineText,
+              isVeryLarge: preview.isVeryLarge,
+              recentMessagesCount: preview.recentMessagesCount
             }
           });
         } catch (err) {
@@ -267,7 +275,9 @@ function attachMessageListener() {
         try {
           const res = await executeHandoff(adapter, message.destinationProvider, {
             useCached: Boolean(message.useCached),
-            deliveryMode: message.deliveryMode
+            deliveryMode: message.deliveryMode,
+            largeChatStrategy: message.largeChatStrategy,
+            recentMessagesCount: message.recentMessagesCount
           });
           sendResponse({
             success: true,

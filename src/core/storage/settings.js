@@ -3,9 +3,16 @@ import { DEFAULT_MARKDOWN_PART_BYTES } from '../context/markdown-renderer.js';
 export const SETTINGS_STORAGE_KEY = 'phero_settings';
 export const DELIVERY_PREFERENCE_KEY = 'phero_delivery_mode';
 
+export const DEFAULT_LARGE_CHAT_BYTES = 8 * 1024 * 1024;
+export const DEFAULT_LARGE_CHAT_MAX_PARTS = 6;
+export const DEFAULT_LARGE_CHAT_RECENT_COUNT = 20;
+
 export const DEFAULT_SETTINGS = {
   defaultDeliveryMode: 'auto', // 'auto' | 'file' | 'text'
   partSizeBytes: DEFAULT_MARKDOWN_PART_BYTES,
+  largeChatThresholdBytes: DEFAULT_LARGE_CHAT_BYTES,
+  largeChatMaxParts: DEFAULT_LARGE_CHAT_MAX_PARTS,
+  largeChatRecentCount: DEFAULT_LARGE_CHAT_RECENT_COUNT,
   includeThinkingAndTools: false,
   debugLogging: false,
   experimentalGeminiRpc: false

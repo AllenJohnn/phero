@@ -91,6 +91,9 @@ describe('Context & Prompt Builder', () => {
       filenames: ['part-01-of-02.md', 'part-02-of-02.md']
     });
     expect(multi).toContain('part-01-of-02.md, part-02-of-02.md');
+    expect(multi).toContain('Part order (2 parts):');
+    expect(multi).toContain('1. part-01-of-02.md');
+    expect(multi).toContain('2. part-02-of-02.md');
     expect(multi).toContain('Read all attached parts in order completely before answering.');
 
     expect(INLINE_TEXT_FALLBACK_THRESHOLD_CHARS).toBe(60000);

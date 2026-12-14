@@ -33,6 +33,7 @@ export const Popup = () => {
   const [captureProgress, setCaptureProgress] = useState(null);
   const [capturedSummary, setCapturedSummary] = useState(null);
   const [deliveryMode, setDeliveryMode] = useState('file');
+  const [largeChatStrategy, setLargeChatStrategy] = useState('all');
   const [transferring, setTransferring] = useState(false);
   const [pendingDest, setPendingDest] = useState(null);
   const [transferSuccess, setTransferSuccess] = useState(false);
@@ -144,6 +145,7 @@ export const Popup = () => {
       setCaptureProgress({ method: providerId === 'chatgpt' ? 'API' : 'DOM', messagesCaptured: 0, elapsed: 0 });
       setPendingDest(dest);
       setCapturedSummary(null);
+      setLargeChatStrategy('all');
       setTransferSuccess(false);
       setWarningMessage(null);
       setErrorInfo(null);
@@ -215,7 +217,9 @@ export const Popup = () => {
         type: 'PHERO_TRIGGER_HANDOFF',
         destinationProvider: pendingDest,
         useCached: Boolean(capturedSummary),
-        deliveryMode
+        deliveryMode,
+        largeChatStrategy,
+        recentMessagesCount: capturedSummary?.recentMessagesCount
       });
 
       if (response && response.success) {
@@ -430,6 +434,8 @@ export const Popup = () => {
               destinationName={pendingDestName}
               deliveryMode={deliveryMode}
               onChangeDeliveryMode={handleChangeDeliveryMode}
+              largeChatStrategy={largeChatStrategy}
+              onChangeLargeChatStrategy={setLargeChatStrategy}
               onConfirmSend={handleConfirmSend}
               onCancel={() => {
                 setCapturedSummary(null);
