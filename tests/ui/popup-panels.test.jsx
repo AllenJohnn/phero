@@ -79,6 +79,12 @@ describe('Popup sub-panels', () => {
     fireEvent.click(screen.getByText(/Debug logs/i));
     expect(onUpdateSettings).toHaveBeenCalledWith({ debugLogging: true });
 
+    expect(screen.getByText('experimental')).toBeInTheDocument();
+    const geminiToggle = screen.getByLabelText(/Use experimental Gemini data capture/i);
+    expect(geminiToggle).not.toBeChecked();
+    fireEvent.click(geminiToggle);
+    expect(onUpdateSettings).toHaveBeenCalledWith({ experimentalGeminiRpc: true });
+
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });

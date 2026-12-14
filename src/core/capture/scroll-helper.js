@@ -116,7 +116,8 @@ export function getScrollMetrics(container, doc) {
 export function getVisibleTurnRange(doc) {
   let turns = selectChatGPTTurnElements(doc);
   if (turns.length === 0) {
-    turns = Array.from(doc.querySelectorAll('div[data-test-render-count], conversation-turn, user-query, model-response'));
+    const rawTurns = Array.from(doc.querySelectorAll('div[data-test-render-count], conversation-turn, div[data-test-id="conversation-turn"], .conversation-turn, user-query, model-response'));
+    turns = rawTurns.filter(el => !rawTurns.some(other => other !== el && other.contains(el)));
   }
   if (turns.length === 0) {
     return {
@@ -144,8 +145,15 @@ export function getVisibleTurnRange(doc) {
   };
 }
 
-export async function executeScrollUp(doc, container) {
-  const turns = selectChatGPTTurnElements(doc);
+export async function executeScrollUp(doc, container, options = {}) {
+  const loadMoreSelectors = Array.isArray(options.loadMoreSelectors) && options.loadMoreSelectors.length > 0
+    ? options.loadMoreSelectors
+    : CHATGPT_LOAD_MORE_SELECTORS;
+  let turns = selectChatGPTTurnElements(doc);
+  if (turns.length === 0) {
+    const rawTurns = Array.from(doc.querySelectorAll('div[data-test-render-count], conversation-turn, div[data-test-id="conversation-turn"], .conversation-turn, user-query, model-response'));
+    turns = rawTurns.filter(el => !rawTurns.some(other => other !== el && other.contains(el)));
+  }
   if (isHtmlElement(container)) {
     const isReverse = isReverseScrollContainer(container);
     const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
@@ -207,7 +215,7 @@ export async function executeScrollUp(doc, container) {
     window.dispatchEvent(new Event('scroll', { bubbles: true }));
   }
 
-  const loadMoreBtn = doc.querySelector(CHATGPT_LOAD_MORE_SELECTORS.join(', '));
+  const loadMoreBtn = doc.querySelector(loadMoreSelectors.join(', '));
   if (loadMoreBtn && typeof loadMoreBtn.click === 'function') {
     Logger.info('Clicking "Load earlier messages" button');
     try {

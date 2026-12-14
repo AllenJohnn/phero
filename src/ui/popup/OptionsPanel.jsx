@@ -86,8 +86,13 @@ export const OptionsPanel = ({ settings, onUpdateSettings, onClose }) => {
             className="mt-0.5 accent-[#3B82F6] focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
           />
           <span>
-            <span className="block text-[11px] font-medium text-[#F4F4F6]">Experimental Gemini RPC capture</span>
-            <span className="block text-[10px] text-[#9494A3]">Falls back to DOM capture automatically if blocked</span>
+            <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#F4F4F6]">
+              <span>Use experimental Gemini data capture</span>
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9px] font-semibold uppercase tracking-wide">
+                experimental
+              </span>
+            </span>
+            <span className="block text-[10px] text-[#9494A3]">Uses batchexecute RPC with automatic DOM fallback</span>
           </span>
         </label>
       </div>

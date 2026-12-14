@@ -82,6 +82,8 @@ export async function extractGeminiConversation(doc, options = {}) {
     {
       skipIncompleteCheck: options.skipIncompleteCheck,
       scrollDelayMs: options.scrollDelayMs,
+      maxScrollAttempts: options.maxScrollAttempts,
+      maxNoProgressMs: options.maxNoProgressMs,
       onProgress: options.onProgress,
       signal: options.signal
     }
