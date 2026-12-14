@@ -8,6 +8,9 @@ import {
 } from '../../core/capture/scroll-helper.js';
 export class ClaudeCaptureStrategy {
   providerId = 'claude';
+  constructor(options = {}) {
+    this.includeThinkingAndTools = Boolean(options.includeThinkingAndTools);
+  }
   captureCurrentVisibleMessages(doc) {
     const messages = [];
     let turnElements = Array.from(doc.querySelectorAll('div[data-test-render-count], div[data-testid="chat-message"]'));
@@ -29,7 +32,9 @@ export class ClaudeCaptureStrategy {
           role = turnIndex % 2 === 1 ? 'user' : 'assistant';
         }
         const stableId = turnEl.getAttribute('data-message-id') || turnEl.getAttribute('data-testid') || `turn-fallback-${turnIndex}`;
-        const blocks = extractClaudeContentBlocks(turnEl);
+        const blocks = extractClaudeContentBlocks(turnEl, {
+          includeThinkingAndTools: this.includeThinkingAndTools
+        });
         if (blocks.length > 0) {
           messages.push({
             id: stableId,
@@ -45,7 +50,9 @@ export class ClaudeCaptureStrategy {
       const maxLen = Math.max(userTurns.length, assistantTurns.length);
       for (let i = 0; i < maxLen; i++) {
         if (userTurns[i]) {
-          const blocks = extractClaudeContentBlocks(userTurns[i]);
+          const blocks = extractClaudeContentBlocks(userTurns[i], {
+            includeThinkingAndTools: this.includeThinkingAndTools
+          });
           if (blocks.length > 0) {
             messages.push({
               id: `turn-fallback-user-${i + 1}`,
@@ -56,7 +63,9 @@ export class ClaudeCaptureStrategy {
           }
         }
         if (assistantTurns[i]) {
-          const blocks = extractClaudeContentBlocks(assistantTurns[i]);
+          const blocks = extractClaudeContentBlocks(assistantTurns[i], {
+            includeThinkingAndTools: this.includeThinkingAndTools
+          });
           if (blocks.length > 0) {
             messages.push({
               id: `turn-fallback-assistant-${i + 1}`,

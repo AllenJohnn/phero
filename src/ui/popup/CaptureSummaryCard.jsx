@@ -66,7 +66,12 @@ export const CaptureSummaryCard = ({
         <div className="px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22]">
           <dt className="text-[#9494A3]">Media &amp; branches</dt>
           <dd className="text-[#F4F4F6] font-medium">
-            {(stats.images || 0) + (stats.files || 0)} files{stats.branches > 1 ? ` · ${stats.branches} branches` : ''}
+            {(stats.images || 0) + (stats.files || 0)} files
+            {summary?.branchInfo && summary.branchInfo.alternateCount > 0
+              ? ` · Branch ${summary.branchInfo.exportedBranchIndex}/${summary.branchInfo.totalBranches} (${summary.branchInfo.alternateCount} ${summary.branchInfo.alternateCount === 1 ? 'alternate' : 'alternates'})`
+              : stats.branches > 1
+                ? ` · ${stats.branches} branches`
+                : ''}
           </dd>
         </div>
       </dl>

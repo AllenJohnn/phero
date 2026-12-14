@@ -85,9 +85,14 @@ export function renderConversationToMarkdown(conversation, options = {}) {
   const messages = conversation?.messages || [];
   const completeness = options.completeness || 'COMPLETE';
 
+  const branchInfo = options.branchInfo || conversation?.metadata?.branchInfo || null;
+  const branchText = branchInfo && branchInfo.alternateCount > 0
+    ? ` · Branch ${branchInfo.exportedBranchIndex} of ${branchInfo.totalBranches} (${branchInfo.alternateCount} ${branchInfo.alternateCount === 1 ? 'alternate' : 'alternates'})`
+    : '';
+
   const header = [
     `# ${title}`,
-    `Source: ${source} · Captured: ${capturedIso} · Messages: ${messages.length} · Completeness: ${completeness}`
+    `Source: ${source} · Captured: ${capturedIso} · Messages: ${messages.length} · Completeness: ${completeness}${branchText}`
   ].join('\n');
 
   const bodyParts = messages.map((msg, index) => {

@@ -2,12 +2,15 @@ import { detectClaudeState } from './detector.js';
 import { Logger } from '../../shared/logger.js';
 import { extractOrderedContentBlocks } from '../../shared/dom-utils.js';
 
-const CLAUDE_NOISE_SELECTOR = [
+const CLAUDE_THINKING_SELECTOR = [
   'details',
   '[data-testid="thought-block"]',
   '.thinking-block',
   '.reasoning-summary',
-  'div[class*="thinking"]',
+  'div[class*="thinking"]'
+];
+
+const CLAUDE_STATIC_NOISE_SELECTOR = [
   'button',
   'svg',
   '[role="button"]',
@@ -25,7 +28,10 @@ const CLAUDE_NOISE_SELECTOR = [
   '[data-testid="citation"]',
   '[data-testid="view-artifact-button"]',
   '.artifact-toggle'
-].join(', ');
+];
+
+const CLAUDE_NOISE_SELECTOR = [...CLAUDE_THINKING_SELECTOR, ...CLAUDE_STATIC_NOISE_SELECTOR].join(', ');
+const CLAUDE_NOISE_SELECTOR_WITH_THINKING = CLAUDE_STATIC_NOISE_SELECTOR.join(', ');
 
 const CLAUDE_ARTIFACT_SELECTOR = '[data-testid="artifact-block"], .artifact-container, .artifact-panel, [data-artifact-id], div[class*="artifact"]';
 const CLAUDE_FILE_SELECTOR = '.file-attachment, [data-testid="file-attachment"]';
@@ -75,9 +81,9 @@ function extractArtifactBlock(artifactEl) {
     text: '[Artifact omitted: unavailable for automatic transfer]'
   };
 }
-export function extractClaudeContentBlocks(turnEl) {
+export function extractClaudeContentBlocks(turnEl, options = {}) {
   return extractOrderedContentBlocks(turnEl, {
-    noiseSelector: CLAUDE_NOISE_SELECTOR,
+    noiseSelector: options.includeThinkingAndTools ? CLAUDE_NOISE_SELECTOR_WITH_THINKING : CLAUDE_NOISE_SELECTOR,
     artifactSelector: CLAUDE_ARTIFACT_SELECTOR,
     extractArtifact: extractArtifactBlock,
     codeContainerSelector: 'div.code-block, pre',
@@ -123,13 +129,15 @@ export async function extractClaudeConversation(doc, options = {}) {
               url: pageUrl,
               totalDetectedTurns: networkResult.totalMessages,
               extractedTurns: networkResult.messages.length,
-              isTruncated: networkResult.completeness !== COMPLETENESS.COMPLETE
+              isTruncated: networkResult.completeness !== COMPLETENESS.COMPLETE,
+              ...(networkResult.branchInfo ? { branchInfo: networkResult.branchInfo } : {})
             }
           },
           completeness: networkResult.completeness || COMPLETENESS.COMPLETE,
           method: CAPTURE_METHOD.API,
           warnings: networkResult.warnings || [],
           branches: networkResult.branchCount || 1,
+          branchInfo: networkResult.branchInfo || null,
           totalTurnsDetected: networkResult.totalMessages
         });
       }
@@ -144,7 +152,9 @@ export async function extractClaudeConversation(doc, options = {}) {
     }
   }
 
-  const strategy = new ClaudeCaptureStrategy();
+  const strategy = new ClaudeCaptureStrategy({
+    includeThinkingAndTools: Boolean(options.includeThinkingAndTools)
+  });
   const captureResult = await CaptureOrchestrator.executeCapture(
     doc,
     strategy,

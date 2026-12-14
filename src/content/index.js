@@ -245,6 +245,7 @@ function attachMessageListener() {
                 files: 0,
                 branches: 0
               },
+              ...(extraction.branchInfo ? { branchInfo: extraction.branchInfo } : {}),
               totalBytes: preview.totalBytes,
               partCount: preview.parts.length,
               deliveryMode: preview.deliveryMode,

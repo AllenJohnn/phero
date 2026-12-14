@@ -38,6 +38,7 @@ export function buildExtractionResult({
   method = CAPTURE_METHOD.DOM,
   warnings = [],
   branches = 0,
+  branchInfo = null,
   totalTurnsDetected
 }) {
   const cleanWarnings = (warnings || []).filter(Boolean);
@@ -51,6 +52,7 @@ export function buildExtractionResult({
     method,
     warnings: cleanWarnings,
     stats,
+    ...(branchInfo ? { branchInfo } : {}),
     // Compatibility fields for existing callers
     isComplete,
     warning: cleanWarnings[0],

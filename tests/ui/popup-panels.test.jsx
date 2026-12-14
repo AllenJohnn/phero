@@ -41,7 +41,13 @@ describe('Popup sub-panels', () => {
           totalBytes: 1800000,
           partCount: 2,
           canInlineText: false,
-          stats: { messages: 800, codeBlocks: 24, images: 3, files: 1, branches: 2 }
+          branchInfo: {
+            exportedBranchId: 'leaf-b',
+            exportedBranchIndex: 2,
+            totalBranches: 3,
+            alternateCount: 2
+          },
+          stats: { messages: 800, codeBlocks: 24, images: 3, files: 1, branches: 3 }
         }}
       />
     );
@@ -49,6 +55,7 @@ describe('Popup sub-panels', () => {
     expect(screen.getByText('PARTIAL')).toBeInTheDocument();
     expect(screen.getByText('API pagination hit page cap')).toBeInTheDocument();
     expect(screen.getByText('800')).toBeInTheDocument();
+    expect(screen.getByText(/Branch 2\/3 \(2 alternates\)/)).toBeInTheDocument();
     expect(screen.getByText(/1\.72 MB \(2 parts\)/)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Paste as text' })).toBeDisabled();
 

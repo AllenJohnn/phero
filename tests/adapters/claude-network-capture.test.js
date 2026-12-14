@@ -66,7 +66,7 @@ describe('Claude Network Capture - parseClaudeMessages', () => {
     expect(content[2]).toEqual({ type: 'text', text: 'And some trailing text.' });
   });
 
-  it('handles tool_use and tool_result blocks, ignores thinking blocks', () => {
+  it('excludes thinking/tool blocks by default and renders tool blocks as fenced blocks when enabled', () => {
     const messages = [
       {
         uuid: 'msg-1',
@@ -74,22 +74,24 @@ describe('Claude Network Capture - parseClaudeMessages', () => {
         sender: 'assistant',
         content: [
           { type: 'thinking', text: 'I should use a tool.' },
-          { type: 'tool_use', input: { query: 'test' } },
+          { type: 'tool_use', name: 'search_docs', input: { query: 'test' } },
           { type: 'tool_result', content: 'Success' },
           { type: 'text', text: 'Final answer.' }
         ]
       }
     ];
 
-    const result = parseClaudeMessages(messages, 'msg-1');
-    const content = result[0].content;
+    const defaultResult = parseClaudeMessages(messages, 'msg-1');
+    expect(defaultResult[0].content).toEqual([{ type: 'text', text: 'Final answer.' }]);
 
-    expect(content.length).toBe(3); // thinking is skipped
-    expect(content[0].text).toContain('[tool_use]');
-    expect(content[0].text).toContain('test');
-    expect(content[1].text).toContain('[tool_result]');
-    expect(content[1].text).toContain('Success');
-    expect(content[2]).toEqual({ type: 'text', text: 'Final answer.' });
+    const enabledResult = parseClaudeMessages(messages, 'msg-1', { includeThinkingAndTools: true });
+    const content = enabledResult[0].content;
+    expect(content).toHaveLength(4);
+    expect(content[0].text).toContain('[thinking]');
+    expect(content[1]).toMatchObject({ type: 'code', language: 'tool_use' });
+    expect(content[1].code).toContain('search_docs');
+    expect(content[2]).toEqual({ type: 'code', language: 'tool_result', code: 'Success' });
+    expect(content[3]).toEqual({ type: 'text', text: 'Final answer.' });
   });
 
   it('falls back to msg.text if msg.content array is not present', () => {

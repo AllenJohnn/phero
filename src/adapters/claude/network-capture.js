@@ -4,7 +4,8 @@ import { recordSanitizedApiSample } from '../../shared/sample-sanitizer.js';
 
 const ROOT_PARENT_UUID = '00000000-0000-4000-8000-000000000000';
 
-let cachedOrgId = null;
+let cachedOrgIds = [];
+let cachedWorkingOrgId = null;
 
 export class ClaudeApiError extends Error {
   constructor(message, { status = 0, code = 'CLAUDE_API_ERROR' } = {}) {
@@ -16,7 +17,8 @@ export class ClaudeApiError extends Error {
 }
 
 export function resetClaudeOrgCache() {
-  cachedOrgId = null;
+  cachedOrgIds = [];
+  cachedWorkingOrgId = null;
 }
 
 function splitMarkdownText(text, blocksArray) {
@@ -47,11 +49,33 @@ function splitMarkdownText(text, blocksArray) {
 export function parseClaudeConversationTree(chatMessages, leafUuid, options = {}) {
   const { includeThinkingAndTools = false } = options;
   const msgMap = new Map();
+  const parentIds = new Set();
+
   for (const msg of chatMessages) {
     if (msg?.uuid) {
       msgMap.set(msg.uuid, msg);
     }
+    if (msg?.parent_message_uuid && msg.parent_message_uuid !== ROOT_PARENT_UUID) {
+      parentIds.add(msg.parent_message_uuid);
+    }
   }
+
+  const leaves = chatMessages
+    .filter(m => m?.uuid && !parentIds.has(m.uuid))
+    .slice()
+    .sort((a, b) => {
+      if (typeof a.index === 'number' && typeof b.index === 'number' && a.index !== b.index) {
+        return a.index - b.index;
+      }
+      const ta = a.created_at ? Date.parse(a.created_at) : 0;
+      const tb = b.created_at ? Date.parse(b.created_at) : 0;
+      return ta - tb;
+    });
+
+  const totalBranches = Math.max(1, leaves.length);
+  const alternateCount = Math.max(0, totalBranches - 1);
+  const leafPos = leaves.findIndex(l => l.uuid === leafUuid);
+  const exportedBranchIndex = leafPos >= 0 ? leafPos + 1 : 1;
 
   const path = [];
   const visited = new Set();
@@ -96,11 +120,30 @@ export function parseClaudeConversationTree(chatMessages, leafUuid, options = {}
               text: `[thinking]\n${part.thinking || part.text}`
             });
           }
-        } else if (part.type === 'tool_use' || part.type === 'tool_result') {
-          blocks.push({
-            type: 'text',
-            text: `[${part.type}]\n${JSON.stringify(part.input || part.content || part)}`
-          });
+        } else if (part.type === 'tool_use') {
+          if (includeThinkingAndTools) {
+            const payload = {
+              tool: part.name || 'tool_use',
+              ...(part.id ? { id: part.id } : {}),
+              input: part.input ?? {}
+            };
+            blocks.push({
+              type: 'code',
+              language: 'tool_use',
+              code: JSON.stringify(payload, null, 2)
+            });
+          }
+        } else if (part.type === 'tool_result') {
+          if (includeThinkingAndTools) {
+            const rawOut = typeof part.content === 'string'
+              ? part.content
+              : JSON.stringify(part.content ?? part, null, 2);
+            blocks.push({
+              type: 'code',
+              language: 'tool_result',
+              code: rawOut
+            });
+          }
         }
       }
     } else if (msg.text) {
@@ -130,13 +173,17 @@ export function parseClaudeConversationTree(chatMessages, leafUuid, options = {}
     }
   }
 
-  const branchCount = chatMessages.length > path.length ? 2 : 1;
-
   return {
     messages: normalized,
     reachedRoot,
     brokenParentId,
-    branchCount
+    branchCount: totalBranches,
+    branchInfo: {
+      exportedBranchId: leafUuid,
+      exportedBranchIndex,
+      totalBranches,
+      alternateCount
+    }
   };
 }
 
@@ -180,9 +227,25 @@ function resolveOrigin(url) {
   return 'https://claude.ai';
 }
 
-export async function getClaudeOrganizationId(options = {}) {
-  if (cachedOrgId && !options.bypassCache) {
-    return cachedOrgId;
+function orderOrganizations(orgs) {
+  const valid = [];
+  for (const o of orgs) {
+    const id = o?.uuid || o?.id;
+    if (!id || !/^[a-zA-Z0-9-]+$/.test(String(id))) continue;
+    const hasChat = Array.isArray(o?.capabilities) && o.capabilities.includes('chat');
+    const isPersonal = !o?.name || /personal/i.test(String(o.name)) || o?.is_personal === true;
+    valid.push({
+      id: String(id),
+      score: (hasChat ? 2 : 0) + (isPersonal ? 1 : 0)
+    });
+  }
+  valid.sort((a, b) => b.score - a.score);
+  return Array.from(new Set(valid.map(v => v.id)));
+}
+
+export async function getClaudeOrganizations(options = {}) {
+  if (cachedOrgIds.length > 0 && !options.bypassCache) {
+    return cachedOrgIds.slice();
   }
 
   const {
@@ -225,19 +288,24 @@ export async function getClaudeOrganizationId(options = {}) {
     });
   }
 
-  const preferred =
-    orgs.find(o => Array.isArray(o?.capabilities) && o.capabilities.includes('chat')) ||
-    orgs[0];
-  const orgId = preferred?.uuid || preferred?.id;
-  if (!orgId || !/^[a-zA-Z0-9-]+$/.test(String(orgId))) {
+  const orderedIds = orderOrganizations(orgs);
+  if (orderedIds.length === 0) {
     throw new ClaudeApiError('Invalid Claude organization identifier returned by API.', {
       status: 200,
       code: 'INVALID_ORG'
     });
   }
 
-  cachedOrgId = String(orgId);
-  return cachedOrgId;
+  cachedOrgIds = orderedIds;
+  return cachedOrgIds.slice();
+}
+
+export async function getClaudeOrganizationId(options = {}) {
+  if (cachedWorkingOrgId && !options.bypassCache) {
+    return cachedWorkingOrgId;
+  }
+  const orgIds = await getClaudeOrganizations(options);
+  return orgIds[0];
 }
 
 export async function attemptNetworkCapture(url, options = {}) {
@@ -266,7 +334,7 @@ export async function attemptNetworkCapture(url, options = {}) {
   });
 
   const origin = resolveOrigin(url);
-  const orgId = await getClaudeOrganizationId({
+  const orgOpts = {
     fetchImpl,
     origin,
     signal,
@@ -274,28 +342,77 @@ export async function attemptNetworkCapture(url, options = {}) {
     baseDelayMs,
     maxDelayMs,
     sleepFn
-  });
+  };
 
-  const endpoint = `${origin}/api/organizations/${orgId}/chat_conversations/${conversationId}?tree=True&rendering_mode=messages&render_all_tools=true`;
-  const res = await fetchClaudeEndpoint(endpoint, {
-    fetchImpl,
-    signal,
-    maxRetries,
-    baseDelayMs,
-    maxDelayMs,
-    sleepFn
-  });
+  let candidateOrgs = await getClaudeOrganizations(orgOpts);
+  if (cachedWorkingOrgId && candidateOrgs.includes(cachedWorkingOrgId)) {
+    candidateOrgs = [cachedWorkingOrgId, ...candidateOrgs.filter(id => id !== cachedWorkingOrgId)];
+  }
 
-  if (res.status === 401 || res.status === 403) {
+  let res = null;
+  let lastErrorStatus = 0;
+  let triedFreshOrgs = false;
+
+  for (let i = 0; i < candidateOrgs.length; i++) {
+    const orgId = candidateOrgs[i];
+    const endpoint = `${origin}/api/organizations/${orgId}/chat_conversations/${conversationId}?tree=True&rendering_mode=messages&render_all_tools=true`;
+    const attemptRes = await fetchClaudeEndpoint(endpoint, {
+      fetchImpl,
+      signal,
+      maxRetries,
+      baseDelayMs,
+      maxDelayMs,
+      sleepFn
+    });
+
+    if (attemptRes.ok) {
+      res = attemptRes;
+      cachedWorkingOrgId = orgId;
+      break;
+    }
+
+    lastErrorStatus = attemptRes.status;
+
+    if (attemptRes.status === 401) {
+      throw new ClaudeApiError(
+        'Claude conversation endpoint rejected session (HTTP 401). Sign in again and refresh.',
+        { status: 401, code: 'UNAUTHORIZED' }
+      );
+    }
+
+    // For 403 or 404 on a specific org, refresh org list once in case user switched orgs (personal vs team)
+    if (attemptRes.status === 403 || attemptRes.status === 404) {
+      if (cachedWorkingOrgId === orgId) {
+        cachedWorkingOrgId = null;
+      }
+      if (!triedFreshOrgs && i === candidateOrgs.length - 1) {
+        triedFreshOrgs = true;
+        const freshOrgs = await getClaudeOrganizations({ ...orgOpts, bypassCache: true });
+        for (const fId of freshOrgs) {
+          if (!candidateOrgs.includes(fId)) {
+            candidateOrgs.push(fId);
+          }
+        }
+      }
+      continue;
+    }
+
     throw new ClaudeApiError(
-      `Claude conversation endpoint rejected session (HTTP ${res.status}). Sign in again and refresh.`,
-      { status: res.status, code: 'UNAUTHORIZED' }
+      `Claude API responded with HTTP ${attemptRes.status}`,
+      { status: attemptRes.status, code: attemptRes.status === 429 ? 'RATE_LIMITED' : 'HTTP_ERROR' }
     );
   }
-  if (!res.ok) {
+
+  if (!res) {
+    if (lastErrorStatus === 403) {
+      throw new ClaudeApiError(
+        'Claude conversation endpoint rejected access across available organizations (HTTP 403). Sign in again and refresh.',
+        { status: 403, code: 'UNAUTHORIZED' }
+      );
+    }
     throw new ClaudeApiError(
-      `Claude API responded with HTTP ${res.status}`,
-      { status: res.status, code: res.status === 429 ? 'RATE_LIMITED' : 'HTTP_ERROR' }
+      `Claude API responded with HTTP ${lastErrorStatus || 404}`,
+      { status: lastErrorStatus || 404, code: 'NOT_FOUND' }
     );
   }
 
@@ -332,6 +449,7 @@ export async function attemptNetworkCapture(url, options = {}) {
     title: data.name || 'Claude Conversation',
     totalMessages: parsed.messages.length,
     branchCount: parsed.branchCount,
+    branchInfo: parsed.branchInfo,
     completeness: parsed.reachedRoot ? 'COMPLETE' : 'PARTIAL',
     warnings,
     captureMethod: 'API'

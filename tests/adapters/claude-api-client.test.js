@@ -5,6 +5,9 @@ import {
   resetClaudeOrgCache
 } from '@/adapters/claude/network-capture.js';
 import claudeFixture from '../fixtures/claude-api.json';
+import branchedFixture from '../fixtures/claude-branched-tools.json';
+import { extractClaudeConversation } from '@/adapters/claude/extractor.js';
+import { renderConversationToMarkdown } from '@/core/context/markdown-renderer.js';
 
 describe('Claude same-origin API capture', () => {
   beforeEach(() => {
@@ -113,5 +116,111 @@ describe('Claude same-origin API capture', () => {
     expect(res.completeness).toBe('PARTIAL');
     expect(res.warnings[0]).toMatch(/missing-parent/);
     expect(res.messages[0].content[0].text).toContain('[thinking]');
+  });
+
+  it('falls back across multiple organizations (personal vs team) when primary org returns 403/404', async () => {
+    const fetchMock = vi.fn(async url => {
+      if (url.endsWith('/api/organizations')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            { uuid: 'org-personal', name: 'Personal', capabilities: ['chat'] },
+            { uuid: 'org-team', name: 'Team Workspace', capabilities: ['chat'] }
+          ]
+        };
+      }
+      if (url.includes('/api/organizations/org-personal/chat_conversations/')) {
+        return { ok: false, status: 404, json: async () => ({ error: 'not found in personal' }) };
+      }
+      if (url.includes('/api/organizations/org-team/chat_conversations/')) {
+        return { ok: true, status: 200, json: async () => claudeFixture };
+      }
+      throw new Error(`Unexpected url: ${url}`);
+    });
+
+    const res = await attemptNetworkCapture('https://claude.ai/chat/team-conv-1', {
+      fetchImpl: fetchMock
+    });
+
+    expect(res.completeness).toBe('COMPLETE');
+    expect(res.messages.length).toBeGreaterThan(0);
+    // Subsequent call remembers working org-team first
+    await attemptNetworkCapture('https://claude.ai/chat/team-conv-2', { fetchImpl: fetchMock });
+    const secondConvCalls = fetchMock.mock.calls.filter(([u]) => u.includes('team-conv-2'));
+    expect(secondConvCalls).toHaveLength(1);
+    expect(secondConvCalls[0][0]).toContain('/org-team/');
+  });
+
+  it('handles 403 across all orgs, empty orgs, and 429 rate-limit on /api/organizations', async () => {
+    const forbiddenFetch = vi.fn(async url => {
+      if (url.endsWith('/api/organizations')) {
+        return { ok: true, status: 200, json: async () => [{ uuid: 'org-1', capabilities: ['chat'] }] };
+      }
+      return { ok: false, status: 403, json: async () => ({}) };
+    });
+    await expect(
+      attemptNetworkCapture('https://claude.ai/chat/c1', { fetchImpl: forbiddenFetch })
+    ).rejects.toMatchObject({ status: 403, code: 'UNAUTHORIZED' });
+
+    resetClaudeOrgCache();
+    const emptyOrgsFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => [] }));
+    await expect(
+      attemptNetworkCapture('https://claude.ai/chat/c1', { fetchImpl: emptyOrgsFetch })
+    ).rejects.toMatchObject({ code: 'MISSING_ORG' });
+
+    resetClaudeOrgCache();
+    const rateLimitedOrgsFetch = vi.fn(async () => ({
+      ok: false,
+      status: 429,
+      headers: new Headers({ 'Retry-After': '0' })
+    }));
+    await expect(
+      attemptNetworkCapture('https://claude.ai/chat/c1', {
+        fetchImpl: rateLimitedOrgsFetch,
+        maxRetries: 1,
+        sleepFn: async () => {}
+      })
+    ).rejects.toMatchObject({ status: 429, code: 'RATE_LIMITED' });
+  });
+
+  it('reports exported branch index and alternate count, and fences tool blocks only when enabled', async () => {
+    const fetchMock = vi.fn(async url => {
+      if (url.endsWith('/api/organizations')) {
+        return { ok: true, status: 200, json: async () => [{ uuid: 'org-b', capabilities: ['chat'] }] };
+      }
+      return { ok: true, status: 200, json: async () => branchedFixture };
+    });
+
+    const { JSDOM } = await import('jsdom');
+    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', {
+      url: 'https://claude.ai/chat/claude-conv-branched-001'
+    });
+
+    const offRes = await extractClaudeConversation(dom.window.document, {
+      fetchImpl: fetchMock,
+      includeThinkingAndTools: false
+    });
+    expect(offRes.branchInfo).toEqual({
+      exportedBranchId: 'leaf-b',
+      exportedBranchIndex: 2,
+      totalBranches: 3,
+      alternateCount: 2
+    });
+    expect(offRes.stats.branches).toBe(3);
+    const mdOff = renderConversationToMarkdown(offRes.conversation, { completeness: offRes.completeness });
+    expect(mdOff).toContain('Branch 2 of 3 (2 alternates)');
+    expect(mdOff).not.toContain('sql_inspect');
+    expect(mdOff).not.toContain('[thinking]');
+
+    const onRes = await extractClaudeConversation(dom.window.document, {
+      fetchImpl: fetchMock,
+      includeThinkingAndTools: true
+    });
+    const mdOn = renderConversationToMarkdown(onRes.conversation, { completeness: onRes.completeness });
+    expect(mdOn).toContain('[thinking]');
+    expect(mdOn).toContain('```tool_use');
+    expect(mdOn).toContain('sql_inspect');
+    expect(mdOn).toContain('```tool_result');
   });
 });
