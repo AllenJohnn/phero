@@ -48,7 +48,14 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
    - Security scan confirmed zero token/cookie/message-content logging and no external requests outside the three AI providers.
 
 ## Git Incident Note
-- Baseline `main` / `origin/main` was `b626533`. An external ref update (`main@{3}: fetch . agy-overhaul:main: fast-forward` at `19:36`) moved `main` onto `696cbe6` and checked out `main`, causing 3 UI commits (`87cf22c`, `7d0b303`, `074c805`) to land on `main` and push to `origin/main`. Per rules (never force-push `main`), `HEAD` was immediately switched back to `agy-overhaul` and fast-forwarded to `074c805` without rewriting `main`. If `main` needs resetting to `b626533` post-run, a human can run `git push --force-with-lease origin b626533:main`.
+- Baseline `main` / `origin/main` was `b626533`. An external ref update (`main@{3}: fetch . agy-overhaul:main: fast-forward`) moved `main` onto `696cbe6` and checked out `main`, causing subsequent round-1 commits through `074c805` to land on `main` and push to `origin/main`.
+- Verified state: `git rev-list --count b626533..origin/main` = `91` commits (from `b626533` to `074c805`), and `main` (`074c805`) is an ancestor of `agy-overhaul` (`git merge-base --is-ancestor main agy-overhaul` returns 0).
+- Per rules, `main` and `origin/main` are left untouched for the human to decide (e.g., fast-forward or `git push --force-with-lease origin b626533:main`). All round 2 work continues strictly on `agy-overhaul`.
+
+## Round 2 Baseline
+- `npm test`: 42 test files, 169 tests passing.
+- `npm run test:e2e`: 10 Playwright extension E2E tests passing.
+- `npm run build`: clean build; `dist/content.js` baseline size = `259334` bytes (259.33 kB).
 
 ## Permissions Audit
 - Original `manifest.json` permissions: `storage`, `tabs`, `scripting`, `cookies`.
