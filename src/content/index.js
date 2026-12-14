@@ -3,6 +3,11 @@ import { mountFloatingPill } from '../ui/floating-action/mount.js';
 import { InjectionCoordinator } from './injection-coordinator.js';
 import { Logger } from '../shared/logger.js';
 import { getSettings } from '../core/storage/settings.js';
+import { checkSelectorHealth, getTurnElementsForProvider } from '../shared/selector-health.js';
+import {
+  getLastSanitizedApiSample,
+  sanitizeDomTurnMarkup
+} from '../shared/sample-sanitizer.js';
 import {
   launchPreparedHandoff,
   prepareHandoffArtifacts,
@@ -160,6 +165,43 @@ function attachMessageListener() {
               isAvailable: false,
               isInConversation: false
             }
+          });
+        }
+      })();
+      return true;
+    }
+    if (message.type === 'PHERO_CHECK_SELECTOR_HEALTH') {
+      try {
+        const health = checkSelectorHealth(document, adapter.id);
+        sendResponse({ success: true, health });
+      } catch (err) {
+        sendResponse({
+          success: false,
+          error: err instanceof Error ? err.message : 'Selector health check failed'
+        });
+      }
+      return false;
+    }
+    if (message.type === 'PHERO_RECORD_SAMPLE') {
+      if (process.env.NODE_ENV === 'production') {
+        sendResponse({ success: false, error: 'Record sample is only available in development mode.' });
+        return false;
+      }
+      (async () => {
+        try {
+          const turns = getTurnElementsForProvider(document, adapter.id);
+          const sample = {
+            providerId: adapter.id,
+            recordedAt: new Date().toISOString(),
+            apiSample: getLastSanitizedApiSample(),
+            domSample: sanitizeDomTurnMarkup(document, adapter.id, turns)
+          };
+          await chrome.storage?.local?.set?.({ phero_dev_recorded_sample: sample });
+          sendResponse({ success: true, sample });
+        } catch (err) {
+          sendResponse({
+            success: false,
+            error: err instanceof Error ? err.message : 'Failed to record sample'
           });
         }
       })();

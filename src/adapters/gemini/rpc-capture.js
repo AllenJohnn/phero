@@ -4,6 +4,8 @@
  * Always falls back cleanly to DOM capture on any auth, token, or format mismatch.
  */
 
+import { recordSanitizedApiSample } from '../../shared/sample-sanitizer.js';
+
 export const GEMINI_BATCHEXECUTE_URL =
   'https://gemini.google.com/_/BardChatUi/data/batchexecute';
 export const GEMINI_HISTORY_RPC_ID = 'hNvQHb';
@@ -132,6 +134,9 @@ export async function attemptGeminiRpcCapture(doc, conversationId, options = {})
   }
 
   const text = await res.text();
+  if (process.env.NODE_ENV !== 'production') {
+    recordSanitizedApiSample('gemini', { rawLength: text.length, previewLines: text.split('\n').slice(0, 6) });
+  }
   const messages = parseGeminiBatchResponse(text);
   if (messages.length === 0) {
     return null;

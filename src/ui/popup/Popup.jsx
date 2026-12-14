@@ -43,6 +43,10 @@ export const Popup = () => {
   const [showOptions, setShowOptions] = useState(false);
   const [settings, setSettings] = useState(null);
   const [copiedDiag, setCopiedDiag] = useState(false);
+  const [showSelectorHealth, setShowSelectorHealth] = useState(false);
+  const [selectorHealth, setSelectorHealth] = useState(null);
+  const [checkingHealth, setCheckingHealth] = useState(false);
+  const [recordedSample, setRecordedSample] = useState(false);
 
   useEffect(() => {
     const listener = message => {
@@ -281,6 +285,7 @@ export const Popup = () => {
       destination: pendingDest,
       deliveryMode,
       summary: capturedSummary,
+      selectorHealth,
       error: errorInfo
     });
     try {
@@ -288,6 +293,49 @@ export const Popup = () => {
       setCopiedDiag(true);
       setTimeout(() => setCopiedDiag(false), 2000);
     } catch {}
+  };
+
+  const runSelectorHealthCheck = async () => {
+    try {
+      setCheckingHealth(true);
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id) return;
+      const res = await sendTabMessageWithInject(tab.id, { type: 'PHERO_CHECK_SELECTOR_HEALTH' });
+      if (res?.success && res.health) {
+        setSelectorHealth(res.health);
+      } else {
+        setSelectorHealth({ lines: ['FAIL selector check unavailable'] });
+      }
+    } catch {
+      setSelectorHealth({ lines: ['FAIL selector check unavailable (refresh tab)'] });
+    } finally {
+      setCheckingHealth(false);
+    }
+  };
+
+  const handleToggleSelectorHealth = () => {
+    const next = !showSelectorHealth;
+    setShowSelectorHealth(next);
+    if (next && !selectorHealth && !checkingHealth) {
+      runSelectorHealthCheck();
+    }
+  };
+
+  const handleRecordSample = async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id) return;
+      const res = await sendTabMessageWithInject(tab.id, { type: 'PHERO_RECORD_SAMPLE' });
+      if (res?.success && res.sample) {
+        try {
+          await navigator.clipboard?.writeText(JSON.stringify(res.sample, null, 2));
+        } catch {}
+        setRecordedSample(true);
+        setTimeout(() => setRecordedSample(false), 2000);
+      }
+    } catch (err) {
+      Logger.error('Record sample failed', err);
+    }
   };
 
   const getProviderBadge = () => {
@@ -449,6 +497,62 @@ export const Popup = () => {
               {exportingType === 'json' ? <SpinnerIcon size={12} className="text-[#3B82F6]" /> : <DownloadIcon size={12} />}
               <span>Export JSON</span>
             </button>
+          </div>
+
+          <div className="pt-1 border-t border-[#1E1E22] space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={handleToggleSelectorHealth}
+                aria-expanded={showSelectorHealth}
+                className="text-[11px] font-medium text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded px-1 py-0.5"
+              >
+                {showSelectorHealth ? '▾ Selector health' : '▸ Selector health'}
+              </button>
+              <div className="flex items-center gap-2">
+                {process.env.NODE_ENV !== 'production' && (
+                  <button
+                    type="button"
+                    onClick={handleRecordSample}
+                    className="text-[10px] font-medium text-[#A1A1AA] hover:text-[#F4F4F6] underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded px-0.5"
+                  >
+                    {recordedSample ? 'Sample saved' : 'Record sample'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyDiagnostics}
+                  className="inline-flex items-center gap-1 text-[10px] font-medium text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded px-1 py-0.5"
+                >
+                  <CopyIcon size={10} />
+                  <span>{copiedDiag ? 'Diagnostic info copied' : 'Copy diagnostic info'}</span>
+                </button>
+              </div>
+            </div>
+
+            {showSelectorHealth && (
+              <div
+                className="p-2 rounded bg-[#111113] border border-[#232326] text-[10px] font-mono text-[#D4D4D8] space-y-1"
+                role="region"
+                aria-label="Selector health results"
+              >
+                {checkingHealth ? (
+                  <div className="text-[#A1A1AA]">Checking selectors...</div>
+                ) : selectorHealth?.lines ? (
+                  <pre className="whitespace-pre-wrap leading-relaxed">{selectorHealth.lines.join('\n')}</pre>
+                ) : (
+                  <div className="text-[#A1A1AA]">No results yet.</div>
+                )}
+                <button
+                  type="button"
+                  onClick={runSelectorHealthCheck}
+                  disabled={checkingHealth}
+                  className="text-[10px] font-sans font-medium text-[#3B82F6] hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  Re-check
+                </button>
+              </div>
+            )}
           </div>
 
           {errorInfo && (

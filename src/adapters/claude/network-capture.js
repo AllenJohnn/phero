@@ -1,5 +1,6 @@
 import { Logger } from '../../shared/logger.js';
 import { fetchWithRetry } from '../chatgpt/api-backoff.js';
+import { recordSanitizedApiSample } from '../../shared/sample-sanitizer.js';
 
 const ROOT_PARENT_UUID = '00000000-0000-4000-8000-000000000000';
 
@@ -299,6 +300,9 @@ export async function attemptNetworkCapture(url, options = {}) {
   }
 
   const data = await res.json();
+  if (process.env.NODE_ENV !== 'production') {
+    recordSanitizedApiSample('claude', data);
+  }
   if (!data || !Array.isArray(data.chat_messages) || !data.current_leaf_message_uuid) {
     Logger.warn('[PHERO] Claude API payload missing chat_messages tree fields');
     return null;

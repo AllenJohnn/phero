@@ -162,4 +162,68 @@ describe('Popup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await screen.findByText(/Capture cancelled/i);
   });
+
+  it('exposes Copy diagnostic info, collapsed Selector health check, and dev-only Record sample', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    chrome.tabs.sendMessage = vi.fn(async (_tabId, msg) => {
+      if (msg.type === 'PHERO_CHECK_STATE') {
+        return { state: { isAvailable: true, isInConversation: true, title: 'Diag Chat', messageCount: 3 } };
+      }
+      if (msg.type === 'PHERO_CHECK_SELECTOR_HEALTH') {
+        return {
+          success: true,
+          health: {
+            providerId: 'chatgpt',
+            allPass: false,
+            lines: [
+              'PASS composer (1)',
+              'FAIL file input (0 matches)',
+              'PASS turn containers (3)',
+              'PASS scroll container (1)'
+            ]
+          }
+        };
+      }
+      if (msg.type === 'PHERO_RECORD_SAMPLE') {
+        return {
+          success: true,
+          sample: {
+            providerId: 'chatgpt',
+            apiSample: { payload: { title: '<str:9>' } },
+            domSample: { provider: 'chatgpt', turnCount: 3, sampleTurns: [] }
+          }
+        };
+      }
+      return {};
+    });
+
+    render(<Popup />);
+    await screen.findByText('Copy diagnostic info');
+
+    // Selector health starts collapsed
+    const healthToggle = screen.getByRole('button', { name: /Selector health/i });
+    expect(healthToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('region', { name: 'Selector health results' })).not.toBeInTheDocument();
+
+    // Expanding runs selector health check and renders plain PASS/FAIL lines
+    fireEvent.click(healthToggle);
+    await screen.findByText(/FAIL file input \(0 matches\)/);
+    expect(screen.getByText(/PASS composer \(1\)/)).toBeInTheDocument();
+
+    // Copy diagnostic info works without an error state
+    fireEvent.click(screen.getByRole('button', { name: /Copy diagnostic info/i }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalled();
+    });
+    const diagPayload = JSON.parse(writeText.mock.calls[0][0]);
+    expect(diagPayload.sourceProvider).toBe('chatgpt');
+    expect(diagPayload.selectorHealth).toContain('FAIL file input (0 matches)');
+
+    // Dev-only Record sample sends PHERO_RECORD_SAMPLE
+    fireEvent.click(screen.getByRole('button', { name: /Record sample/i }));
+    await screen.findByText('Sample saved');
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(10, { type: 'PHERO_RECORD_SAMPLE' });
+  });
 });

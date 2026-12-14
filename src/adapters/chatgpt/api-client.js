@@ -15,6 +15,7 @@ import {
   clearCachedCursorParam
 } from './api-pagination.js';
 import { Logger } from '../../shared/logger.js';
+import { recordSanitizedApiSample } from '../../shared/sample-sanitizer.js';
 
 export async function fetchChatGPTSessionToken({
   origin = 'https://chatgpt.com',
@@ -147,6 +148,9 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
     }
 
     const firstData = await firstRes.json();
+    if (process.env.NODE_ENV !== 'production') {
+      recordSanitizedApiSample('chatgpt', firstData);
+    }
 
     // Shape A: Legacy mapping + current_node
     if (firstData && firstData.mapping && firstData.current_node) {

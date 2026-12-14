@@ -99,6 +99,7 @@ export function buildDiagnosticInfo({
   destination = null,
   deliveryMode = null,
   summary = null,
+  selectorHealth = null,
   error = null,
   version = '0.1.0'
 } = {}) {
@@ -113,6 +114,7 @@ export function buildDiagnosticInfo({
     totalBytes: summary?.totalBytes ?? null,
     partCount: summary?.partCount ?? null,
     warnings: Array.isArray(summary?.warnings) ? summary.warnings : [],
+    selectorHealth: Array.isArray(selectorHealth?.lines) ? selectorHealth.lines : null,
     errorCode: error?.code || null,
     errorTitle: error?.title || null,
     timestamp: new Date().toISOString()
