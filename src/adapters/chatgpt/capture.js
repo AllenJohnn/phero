@@ -23,6 +23,7 @@ export class ChatGPTCaptureStrategy {
     const { timeoutMs = 1500, signal = null } = options;
     const turnElements = selectChatGPTTurnElements(doc);
     for (const turnEl of turnElements) {
+      if (signal?.aborted) break;
       const messageContainer = turnEl.querySelector('div.markdown, div.text-message, [data-message-author-role] > div, div.whitespace-pre-wrap') || turnEl;
       const blocks = extractContentBlocksFromElement(messageContainer);
       if (blocks.length === 0) {

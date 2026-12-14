@@ -6,7 +6,23 @@ import { attachMarkdownFiles } from '../shared/file-attach.js';
 const INJECTION_BANNER_ID = 'phero-injection-banner-host';
 export class InjectionCoordinator {
   static async checkAndPerformInjection(destinationProvider, doc = document, options = {}) {
+    const localController = new AbortController();
+    const externalSignal = options.signal || null;
+    const onExternalAbort = () => localController.abort();
+    const onPageHide = () => localController.abort();
+    const win = doc.defaultView || (typeof window !== 'undefined' ? window : null);
+
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        localController.abort();
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+    win?.addEventListener?.('pagehide', onPageHide, { once: true });
+
     try {
+      if (localController.signal.aborted) return;
       Logger.info('Checking for pending handoff', {
         destination: destinationProvider
       });
@@ -15,8 +31,8 @@ export class InjectionCoordinator {
         destinationProvider
       });
       const handoff = response?.handoff || null;
-      if (!handoff) {
-        Logger.info('No pending handoff found for this tab');
+      if (!handoff || localController.signal.aborted) {
+        if (!handoff) Logger.info('No pending handoff found for this tab');
         return;
       }
       Logger.info('Found pending handoff, starting injection pipeline', {
@@ -37,7 +53,8 @@ export class InjectionCoordinator {
         try {
           await adapter.waitForInputReady(doc, options.inputTimeoutMs ?? 12000);
         } catch {}
-        const parts = await fetchChunkedMarkdownParts(handoff);
+        const parts = await fetchChunkedMarkdownParts(handoff, undefined, { signal: localController.signal });
+        if (localController.signal.aborted) return;
         if (parts.length > 0) {
           attachResult = await attachMarkdownFiles(
             doc,
@@ -49,12 +66,20 @@ export class InjectionCoordinator {
         }
       }
 
+      if (localController.signal.aborted) return;
       let result = await adapter.injectPrompt(doc, promptToInsert);
       let retries = 0;
-      while ((!result.success || !result.verified) && retries < 2) {
+      while ((!result.success || !result.verified) && retries < 2 && !localController.signal.aborted) {
         retries++;
         Logger.info(`Injection failed, retrying (${retries}/2)...`);
-        await new Promise(r => setTimeout(r, 500 * retries));
+        await new Promise(resolve => {
+          const t = setTimeout(resolve, 500 * retries);
+          localController.signal.addEventListener('abort', () => {
+            clearTimeout(t);
+            resolve();
+          }, { once: true });
+        });
+        if (localController.signal.aborted) return;
         try {
           await adapter.waitForInputReady(doc, 2000);
           result = await adapter.injectPrompt(doc, promptToInsert);
@@ -64,6 +89,8 @@ export class InjectionCoordinator {
           });
         }
       }
+
+      if (localController.signal.aborted) return;
 
       if (useFileMode && attachResult && !attachResult.attached) {
         this.showStatusBanner(
@@ -101,7 +128,13 @@ export class InjectionCoordinator {
         this.showFallbackBanner({ ...handoff, continuationPrompt: promptToInsert }, doc);
       }
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       Logger.error('Error during injection coordination', err);
+    } finally {
+      win?.removeEventListener?.('pagehide', onPageHide);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
     }
   }
   static showStatusBanner(text, type, doc = document, { persistent = false } = {}) {

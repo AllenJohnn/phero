@@ -209,6 +209,18 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       });
 
       while (hasPreviousPage) {
+        if (signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        if (typeof options.getCurrentUrl === 'function') {
+          const liveId = extractChatGPTConversationId(options.getCurrentUrl());
+          if (liveId !== conversationId) {
+            throw new ChatGPTApiError(
+              'ChatGPT conversation changed mid-capture; capture aborted to avoid mixing conversations.',
+              { code: 'CONVERSATION_CHANGED' }
+            );
+          }
+        }
         if (!cursor && !cursorUrl) {
           unresolvedReason = 'cursor_unresolved';
           extraWarnings.push('API indicated previous page without a pagination cursor (cursor_unresolved).');
@@ -359,6 +371,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
   } catch (err) {
     if (err?.name === 'AbortError') throw err;
     if (err instanceof ChatGPTApiError) {
+      if (err.code === 'CONVERSATION_CHANGED') throw err;
       return {
         ok: false,
         code: err.code,

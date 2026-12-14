@@ -3,6 +3,7 @@ import { AdapterRegistry } from '../../adapters/registry.js';
 import { prepareHandoffArtifacts, launchPreparedHandoff } from '../../content/handoff-launcher.js';
 import { getSettings, getDeliveryModePreference } from '../../core/storage/settings.js';
 import { QuickSwitcher } from './QuickSwitcher.jsx';
+import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
 import { PheroLogo, SpinnerIcon, CheckIcon, AlertIcon, CopyIcon } from '../icons/index.jsx';
 import { Logger } from '../../shared/logger.js';
 
@@ -11,7 +12,18 @@ function formatElapsedShort(ms = 0) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${s % 60}s`;
 }
 
-export const FloatingPill = ({ sourceProvider }) => {
+function isRuntimeInvalidated() {
+  try {
+    if (typeof chrome !== 'undefined' && chrome.runtime && 'id' in chrome.runtime && !chrome.runtime.id) {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [status, setStatus] = useState('idle');
   const [statusText, setStatusText] = useState('');
@@ -31,8 +43,20 @@ export const FloatingPill = ({ sourceProvider }) => {
         }
       }
     };
+    const handleOrphaned = () => {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      setIsOpen(false);
+      setCaptureProgress(null);
+      setStatus('orphaned');
+      setStatusText('Reload this tab');
+    };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('phero:orphaned', handleOrphaned);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('phero:orphaned', handleOrphaned);
+    };
   }, [status]);
 
   const handleCancelCapture = e => {
@@ -44,7 +68,22 @@ export const FloatingPill = ({ sourceProvider }) => {
     setStatusText('');
   };
 
+  const handleReloadClick = () => {
+    if (typeof onReloadTab === 'function') {
+      onReloadTab();
+    } else {
+      window.location.reload();
+    }
+  };
+
   const handleStartHandoff = async (destination, forceContinue = false) => {
+    if (isRuntimeInvalidated()) {
+      setIsOpen(false);
+      setStatus('orphaned');
+      setStatusText('Reload this tab');
+      return;
+    }
+
     try {
       setIsOpen(false);
       setPendingDestination(destination);
@@ -128,7 +167,8 @@ export const FloatingPill = ({ sourceProvider }) => {
         destinationProvider: destination,
         deliveryMode: artifacts.deliveryMode,
         partSizeBytes: settings.partSizeBytes,
-        artifacts
+        artifacts,
+        signal: controller.signal
       });
 
       if (response && response.success) {
@@ -149,6 +189,19 @@ export const FloatingPill = ({ sourceProvider }) => {
       }
     } catch (err) {
       abortControllerRef.current = null;
+      if (isRuntimeInvalidated() || /Extension context invalidated/i.test(err?.message || '')) {
+        setStatus('orphaned');
+        setStatusText('Reload this tab');
+        setCaptureProgress(null);
+        return;
+      }
+      if (err?.code === 'CONVERSATION_CHANGED') {
+        setStatus('failed');
+        setStatusText('Chat changed; retry');
+        setCaptureProgress(null);
+        setTimeout(() => setStatus('idle'), 4000);
+        return;
+      }
       if (err?.name === 'AbortError') {
         setStatus('idle');
         setCaptureProgress(null);
@@ -248,7 +301,9 @@ export const FloatingPill = ({ sourceProvider }) => {
         <button
           type="button"
           onClick={() => {
-            if (status === 'idle') {
+            if (status === 'orphaned') {
+              handleReloadClick();
+            } else if (status === 'idle') {
               setIsOpen(!isOpen);
             } else if (status === 'failed' && preparedArtifacts) {
               handleCopyPrompt();
@@ -256,12 +311,18 @@ export const FloatingPill = ({ sourceProvider }) => {
           }}
           disabled={isBusy}
           aria-expanded={status === 'idle' ? isOpen : undefined}
-          aria-label="PHERO Continue conversation in another AI provider"
+          aria-label={
+            status === 'orphaned'
+              ? 'Extension updated. Reload this tab'
+              : 'PHERO Continue conversation in another AI provider'
+          }
           className={`group flex items-center gap-2 px-3 py-1.5 rounded-full border shadow-lg transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
             status === 'idle'
               ? 'bg-[#09090B]/90 hover:bg-[#111113] border-[#232326] hover:border-[#36363A] text-[#EDEDEF] hover:text-white'
               : status === 'ready'
               ? 'bg-[#064E3B]/90 border-[#059669]/60 text-[#A7F3D0]'
+              : status === 'orphaned'
+              ? 'bg-[#451A03]/95 border-[#D97706]/60 text-[#FDE68A]'
               : status === 'failed'
               ? 'bg-[#881337]/90 border-[#E11D48]/60 text-[#FECDD3]'
               : 'bg-[#111113] border-[#232326] text-[#E4E4E7]'
@@ -271,6 +332,7 @@ export const FloatingPill = ({ sourceProvider }) => {
             {status === 'idle' && <PheroLogo size={14} className="text-[#3B82F6] group-hover:scale-105 transition-transform" />}
             {isBusy && <SpinnerIcon size={13} className="text-[#3B82F6]" />}
             {status === 'ready' && <CheckIcon size={13} className="text-[#10A37F]" />}
+            {status === 'orphaned' && <AlertIcon size={13} className="text-[#FBBF24]" />}
             {status === 'failed' && <AlertIcon size={13} className="text-[#E11D48]" />}
           </div>
 
@@ -299,3 +361,9 @@ export const FloatingPill = ({ sourceProvider }) => {
     </div>
   );
 };
+
+export const FloatingPill = props => (
+  <ErrorBoundary surface="pill" providerId={props.sourceProvider}>
+    <FloatingPillInner {...props} />
+  </ErrorBoundary>
+);

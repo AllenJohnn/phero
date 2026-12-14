@@ -75,6 +75,22 @@ export function formatActionableError(rawError, context = {}) {
     };
   }
 
+  if (lower.includes('conversation changed') || lower.includes('conversation_changed')) {
+    return {
+      code: 'conversation_changed',
+      title: 'Conversation changed mid-capture',
+      message: 'Navigation changed the active chat while capturing. Stay on one chat and try again.'
+    };
+  }
+
+  if (lower.includes('extension context invalidated') || lower.includes('reload this tab')) {
+    return {
+      code: 'extension_updated',
+      title: 'Extension was updated',
+      message: 'Reload this tab once so PHERO can reconnect.'
+    };
+  }
+
   if (lower.includes('abort') || lower.includes('cancel')) {
     return {
       code: 'cancelled',

@@ -1,4 +1,6 @@
 import { AdapterRegistry } from '../adapters/registry.js';
+import { resetDiagnostics } from '../adapters/chatgpt/diagnostics.js';
+import { extractChatGPTConversationId } from '../adapters/chatgpt/api-constants.js';
 import { mountFloatingPill } from '../ui/floating-action/mount.js';
 import { InjectionCoordinator } from './injection-coordinator.js';
 import { Logger } from '../shared/logger.js';
@@ -15,13 +17,34 @@ import {
   downloadConversationAsJson
 } from './handoff-launcher.js';
 
+function hasExtensionRuntimeId() {
+  try {
+    return typeof chrome !== 'undefined' && typeof chrome.runtime?.id === 'string' && chrome.runtime.id.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+const hadRuntimeIdAtStartup = hasExtensionRuntimeId();
+
+function isExtensionOrphaned() {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.runtime) return false;
+    if ('id' in chrome.runtime && !chrome.runtime.id) return true;
+    return hadRuntimeIdAtStartup && !hasExtensionRuntimeId();
+  } catch {
+    return true;
+  }
+}
+
 getSettings().then(s => Logger.setEnabled(Boolean(s.debugLogging))).catch(() => {});
+const handleStorageChanged = (changes, area) => {
+  if (area === 'local' && changes.phero_settings?.newValue) {
+    Logger.setEnabled(Boolean(changes.phero_settings.newValue.debugLogging));
+  }
+};
 if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.phero_settings?.newValue) {
-      Logger.setEnabled(Boolean(changes.phero_settings.newValue.debugLogging));
-    }
-  });
+  chrome.storage.onChanged.addListener(handleStorageChanged);
 }
 
 Logger.info('PHERO content script loaded on page', {
@@ -35,9 +58,64 @@ if (adapter && adapter.startDiagnostics) {
 }
 
 let activeCaptureController = null;
+let activeHandoffController = null;
 let lastCapturedExtraction = null;
+let lifecycleIntervalId = null;
+let isOrphaned = false;
+let currentUnmount = null;
+let currentProviderId = null;
+let lastUrl = window.location.href;
+let messageListenerAttached = false;
+
+function handleOrphanedContext() {
+  if (isOrphaned) return;
+  isOrphaned = true;
+  if (lifecycleIntervalId) {
+    clearInterval(lifecycleIntervalId);
+    lifecycleIntervalId = null;
+  }
+  activeCaptureController?.abort();
+  activeCaptureController = null;
+  activeHandoffController?.abort();
+  activeHandoffController = null;
+  try {
+    resetDiagnostics();
+  } catch {}
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+      chrome.storage.onChanged.removeListener(handleStorageChanged);
+    }
+  } catch {}
+  try {
+    window.dispatchEvent(new CustomEvent('phero:orphaned'));
+  } catch {}
+}
+
+function cleanupOnUnload() {
+  activeCaptureController?.abort();
+  activeCaptureController = null;
+  activeHandoffController?.abort();
+  activeHandoffController = null;
+  if (lifecycleIntervalId) {
+    clearInterval(lifecycleIntervalId);
+    lifecycleIntervalId = null;
+  }
+  try {
+    resetDiagnostics();
+  } catch {}
+  if (currentUnmount) {
+    try {
+      currentUnmount();
+    } catch {}
+    currentUnmount = null;
+  }
+}
 
 async function runCaptureWithProgress(currentAdapter, options = {}) {
+  if (isExtensionOrphaned()) {
+    handleOrphanedContext();
+    throw new Error('Extension context invalidated. Reload this tab.');
+  }
   if (activeCaptureController) {
     activeCaptureController.abort();
   }
@@ -46,12 +124,20 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
   const settings = await getSettings().catch(() => ({}));
 
   const onProgress = progress => {
+    if (isExtensionOrphaned()) {
+      handleOrphanedContext();
+      return;
+    }
     try {
       chrome.runtime.sendMessage({
         type: 'PHERO_CAPTURE_PROGRESS',
         progress
       })?.catch?.(() => {});
-    } catch {}
+    } catch (err) {
+      if (/Extension context invalidated/i.test(err?.message || '')) {
+        handleOrphanedContext();
+      }
+    }
     options.onProgress?.(progress);
   };
 
@@ -73,6 +159,10 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
 }
 
 async function executeHandoff(currentAdapter, destination, options = {}) {
+  if (isExtensionOrphaned()) {
+    handleOrphanedContext();
+    throw new Error('Extension context invalidated. Reload this tab.');
+  }
   Logger.info('Executing handoff from content script', {
     source: currentAdapter.id,
     destination
@@ -85,21 +175,29 @@ async function executeHandoff(currentAdapter, destination, options = {}) {
     throw new Error('No conversation messages detected on page.');
   }
 
-  return launchPreparedHandoff({
-    extraction,
-    sourceProvider: currentAdapter.id,
-    destinationProvider: destination,
-    deliveryMode: options.deliveryMode,
-    partSizeBytes: options.partSizeBytes,
-    largeChatStrategy: options.largeChatStrategy,
-    recentMessagesCount: options.recentMessagesCount,
-    signal: options.signal
-  });
+  activeHandoffController?.abort();
+  activeHandoffController = new AbortController();
+  try {
+    return await launchPreparedHandoff({
+      extraction,
+      sourceProvider: currentAdapter.id,
+      destinationProvider: destination,
+      deliveryMode: options.deliveryMode,
+      partSizeBytes: options.partSizeBytes,
+      largeChatStrategy: options.largeChatStrategy,
+      recentMessagesCount: options.recentMessagesCount,
+      signal: activeHandoffController.signal
+    });
+  } finally {
+    activeHandoffController = null;
+  }
 }
-let currentUnmount = null;
-let currentProviderId = null;
-let lastUrl = window.location.href;
+
 function initialize(forceRemount = false) {
+  if (isOrphaned || isExtensionOrphaned()) {
+    handleOrphanedContext();
+    return;
+  }
   const registry = AdapterRegistry.getInstance();
   const currentUrl = new URL(window.location.href);
   const adapter = registry.findAdapterByUrl(currentUrl);
@@ -136,11 +234,39 @@ function initialize(forceRemount = false) {
     }
   }
 }
-let messageListenerAttached = false;
+
+function checkSpaNavigation() {
+  if (window.location.href !== lastUrl) {
+    const previousUrl = lastUrl;
+    const nextUrl = window.location.href;
+    Logger.info('[PHERO LIFECYCLE] SPA navigation detected', {
+      from: previousUrl,
+      to: nextUrl
+    });
+    lastUrl = nextUrl;
+    lastCapturedExtraction = null;
+    if (activeCaptureController) {
+      const prevCgId = extractChatGPTConversationId(previousUrl);
+      const nextCgId = extractChatGPTConversationId(nextUrl);
+      if (prevCgId !== nextCgId || currentProviderId !== 'chatgpt') {
+        activeCaptureController.abort();
+      }
+    }
+    activeHandoffController?.abort();
+    return true;
+  }
+  return false;
+}
+
 function attachMessageListener() {
   if (messageListenerAttached) return;
   messageListenerAttached = true;
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (isOrphaned || isExtensionOrphaned()) {
+      handleOrphanedContext();
+      sendResponse({ success: false, orphaned: true, error: 'Extension context invalidated. Reload this tab.' });
+      return false;
+    }
     const registry = AdapterRegistry.getInstance();
     const adapter = registry.findAdapterByUrl(new URL(window.location.href));
     if (!adapter) {
@@ -160,7 +286,7 @@ function attachMessageListener() {
             providerId: adapter.id,
             state
           });
-        } catch (err) {
+        } catch {
           sendResponse({
             type: 'PHERO_STATE_RESPONSE',
             providerId: adapter.id,
@@ -187,7 +313,7 @@ function attachMessageListener() {
     }
     if (message.type === 'PHERO_RECORD_SAMPLE') {
       if (process.env.NODE_ENV === 'production') {
-        sendResponse({ success: false, error: 'Record sample is only available in development mode.' });
+        sendResponse({ success: false, error: 'Only available in development mode.' });
         return false;
       }
       (async () => {
@@ -211,8 +337,9 @@ function attachMessageListener() {
       return true;
     }
     if (message.type === 'PHERO_CANCEL_CAPTURE') {
-      if (activeCaptureController) {
-        activeCaptureController.abort();
+      if (activeCaptureController || activeHandoffController) {
+        activeCaptureController?.abort();
+        activeHandoffController?.abort();
         sendResponse({ success: true, cancelled: true });
       } else {
         sendResponse({ success: false });
@@ -264,6 +391,7 @@ function attachMessageListener() {
           sendResponse({
             success: false,
             cancelled: err?.name === 'AbortError',
+            conversationChanged: Boolean(err?.conversationChanged || err?.code === 'CONVERSATION_CHANGED'),
             error: err instanceof Error ? err.message : 'Failed to capture conversation'
           });
         }
@@ -331,21 +459,33 @@ function attachMessageListener() {
     return false;
   });
 }
+
 function startLifecycleManager() {
   Logger.info('[PHERO LIFECYCLE] Starting resilient lifecycle manager');
   attachMessageListener();
   initialize();
-  setInterval(() => {
+
+  const onNavOrVisibility = () => {
+    if (isExtensionOrphaned()) {
+      handleOrphanedContext();
+      return;
+    }
+    if (checkSpaNavigation()) {
+      initialize();
+    }
+  };
+  window.addEventListener('popstate', onNavOrVisibility);
+  window.addEventListener('hashchange', onNavOrVisibility);
+  window.addEventListener('pagehide', cleanupOnUnload);
+  window.addEventListener('beforeunload', cleanupOnUnload);
+
+  lifecycleIntervalId = setInterval(() => {
     try {
-      let shouldCheck = false;
-      if (window.location.href !== lastUrl) {
-        Logger.info('[PHERO LIFECYCLE] SPA navigation detected', {
-          from: lastUrl,
-          to: window.location.href
-        });
-        lastUrl = window.location.href;
-        shouldCheck = true;
+      if (isExtensionOrphaned()) {
+        handleOrphanedContext();
+        return;
       }
+      let shouldCheck = checkSpaNavigation();
       if (currentProviderId) {
         const host = document.getElementById('phero-floating-host');
         if (!host) {
@@ -364,6 +504,7 @@ function startLifecycleManager() {
     }
   }, 1000);
 }
+
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', startLifecycleManager);
 } else {

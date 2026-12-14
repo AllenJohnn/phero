@@ -24,9 +24,10 @@ import {
 import { CaptureProgressPanel } from './CaptureProgressPanel.jsx';
 import { CaptureSummaryCard } from './CaptureSummaryCard.jsx';
 import { OptionsPanel } from './OptionsPanel.jsx';
+import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
 import { formatActionableError, buildDiagnosticInfo } from './error-helper.js';
 
-export const Popup = () => {
+const PopupInner = () => {
   const [loading, setLoading] = useState(true);
   const [providerId, setProviderId] = useState(null);
   const [capturing, setCapturing] = useState(false);
@@ -598,3 +599,9 @@ export const Popup = () => {
     </div>
   );
 };
+
+export const Popup = () => (
+  <ErrorBoundary surface="popup">
+    <PopupInner />
+  </ErrorBoundary>
+);

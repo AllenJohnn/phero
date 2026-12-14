@@ -78,7 +78,10 @@ const SHADOW_STYLES = `
 .bg-\\[\\#D97706\\]\\/20 { background-color: rgba(217, 119, 6, 0.2); }
 .bg-\\[\\#D97706\\]\\/30 { background-color: rgba(217, 119, 6, 0.3); }
 .bg-\\[\\#064E3B\\]\\/90 { background-color: rgba(6, 78, 59, 0.9); }
+.bg-\\[\\#451A03\\]\\/95 { background-color: rgba(69, 26, 3, 0.95); }
 .bg-\\[\\#881337\\]\\/90 { background-color: rgba(136, 19, 55, 0.9); }
+.border-\\[\\#D97706\\]\\/60 { border-color: rgba(217, 119, 6, 0.6); }
+.text-\\[\\#FDE68A\\] { color: #fde68a; }
 .text-\\[\\#F4F4F6\\] { color: #f4f4f6; }
 .text-\\[\\#EDEDEF\\] { color: #ededef; }
 .text-\\[\\#A1A1AA\\] { color: #a1a1aa; }
