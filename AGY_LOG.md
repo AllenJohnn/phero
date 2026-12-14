@@ -67,7 +67,21 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
 - No new `host_permissions` added.
 
 ## Assumptions & Unverified Live Behavior
-- Cannot log into live ChatGPT, Claude, or Gemini accounts in this environment; all capture/attach flows are verified against sanitized fixtures and local mock servers in Playwright, with live verification steps documented in `MANUAL_QA.md`.
+- Cannot log into live ChatGPT, Claude, or Gemini accounts in this environment; all capture/attach flows, adaptive paging, multi-org/branch handling, Gemini `batchexecute` framing, and extension lifecycle behaviors are verified against sanitized fixtures, Vitest suites, and local mock servers in Playwright, with live verification steps documented in `MANUAL_QA.md`.
+- Round 2 additions verified offline (unverified against live provider production servers):
+  1. ChatGPT self-adapting cursor probing (`before`, `cursor`, `page_token`, `offset`, `links.previous`) and `cursor_unresolved` DOM merge.
+  2. Gemini `batchexecute` (`hNvQHb`) real-world response shape beyond the sanitized fixture and `infinite-scroller` live DOM variations.
+  3. Claude multi-org (Personal vs Team) `/api/organizations` ordering and live branch leaf mapping.
+  4. Live provider composer/file-input selector stability across future UI deployments (monitored via the new popup **Selector health** check).
+
+## Round 2 Decisions (Tasks 1–8)
+1. **Self-Adapting ChatGPT Paging**: Added `src/adapters/chatgpt/api-pagination.js` to discover cursors (`/(start|prev|previous|before).*(cursor|token|id)/i`) and URLs (`links`/`previous`/`next`), probe `['before', 'cursor', 'page_token', 'offset']`, cache the working param in `chrome.storage.local`, clear cache on failure, return `PARTIAL` with `reason: 'cursor_unresolved'` on repeated/missing cursors, and fall back to DOM scroll merging by message ID in `extractor.js`.
+2. **Diagnostics & Sample Sanitizer**: Added `src/shared/sample-sanitizer.js` (`<str:N>` replacement, deterministic `id:<hex>` hashing, token/cookie/header dropping), `scripts/sanitize-sample.js` CLI, `src/shared/selector-health.js`, always-available popup **Copy diagnostic info**, collapsed **Selector health** pass/fail check, and dev-only **Record sample**.
+3. **Gemini Hardening**: Added `parseGeminiBatchEnvelope` + `tests/fixtures/gemini-batchexecute.txt` handling `)]}'` prefix, length-prefixed chunks, nested JSON, and truncated/malformed envelopes; upgraded `GeminiCaptureStrategy` for `infinite-scroller`, nested `conversation-turn` custom elements, load-more clicks, shared `waitForCaptureCondition`, and proof-required completeness; updated options toggle to `"Use experimental Gemini data capture"` with visible `experimental` badge (off by default).
+4. **Claude Hardening**: Added multi-org fallback (`getClaudeOrganizations` trying personal/team orgs on 403/404 and remembering the working org), exact tree leaf/branch counting (`branchInfo` surfaced in summary card and `.md` header), and gated both `thinking` and `tool_use`/`tool_result` behind `includeThinkingAndTools` (default off, rendered as fenced blocks in `.md` when enabled).
+5. **Very Large Chats & 40 MB Streaming**: Added `src/core/context/outline-builder.js` (100% local: 160-char older user snippets + code language/line counts + file names), configurable `8 MB` / `6 parts` warning with `"Send all parts"` vs `"Send recent N messages + outline of older ones"`, Table of Contents on multi-part `.md` files, explicit part order in `buildFileAttachmentPrompt`, streaming `planConversationMarkdownParts` / `streamConversationMarkdownParts`, and per-part IndexedDB keys (`${handoffId}::part::${partIndex}`) avoiding `O(N^2)` rewrites on 40 MB chats.
+6. **Resilience**: Added `ErrorBoundary` (`src/ui/components/ErrorBoundary.jsx`) around `Popup` and `FloatingPill` with `"Copy diagnostic info"`, orphaned `chrome.runtime.id` detection (`"Reload this tab"` + timer/observer teardown), `AbortController` cleanup across capture/scroll/IDB/injection/unload, and ChatGPT SPA mid-capture conversation-ID change abort (`CONVERSATION_CHANGED`).
+7. **Quality Gates & Docs**: Added `eslint.config.js` (`no-unused-vars`, `no-undef`, `eqeqeq`), `scripts/check-bundle-size.js`, `scripts/package-extension.js` (zero-dep `node:zlib` ZIP builder), CI integration (`.github/workflows/ci.yml`), rewritten `README.md`, `PRIVACY.md`, `SECURITY.md`, and updated `MANUAL_QA.md`.
 
 ## Failures / Blocked Items
 *(None yet — will record any blocked items or 3-attempt stop-and-preserve cases here.)*

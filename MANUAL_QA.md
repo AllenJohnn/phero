@@ -4,7 +4,7 @@ Run `npm run build` and load `dist/` as an unpacked extension in `chrome://exten
 
 ---
 
-## 1. ChatGPT Long Conversation Capture (API + DOM Fallback)
+## 1. ChatGPT Long Conversation Capture & Self-Adapting Paging (Task 1)
 
 ### 1.1 Long ChatGPT Chat (First Message Verification)
 1. Open an existing ChatGPT conversation with 100+ messages where you know a **unique sentinel word** in the **very first user message**.
@@ -25,69 +25,116 @@ Run `npm run build` and load `dist/` as an unpacked extension in `chrome://exten
    - UI shows a clear, actionable message (e.g., "You may be logged out; falling back to DOM capture" or error instructions).
    - If DOM turns are visible, DOM fallback runs and captures visible turns; completeness is reported accurately (`COMPLETE` only if beginning is proven, otherwise `PARTIAL`).
 
-### 1.3 ChatGPT API Selector / Endpoint Smoke Check
-If API capture stops working after a ChatGPT site update, check DevTools Network tab for:
-- `GET /api/auth/session` (`accessToken` field)
-- `GET /backend-api/conversations/<id>?include_has_versions=true&num_turns=100` (and legacy `/backend-api/conversation/<id>`)
-- Pagination query parameter (`before` / `page_info.start_cursor` in `src/adapters/chatgpt/constants.js`).
+### 1.3 Self-Adapting Paging & Cursor Unresolved Fallback
+1. In DevTools Network/Console (or against a mock/staging endpoint with renamed cursor key or different paging parameter):
+   - Observe PHERO probing `before` → `cursor` → `page_token` → `offset` (or following a `links.previous` URL) and caching the working parameter name in `chrome.storage.local` (`phero_chatgpt_cursor_param`).
+2. If an API returns repeated pages or `has_previous_page: true` without a cursor:
+   - **Expected**: API capture stops cleanly with `PARTIAL` (`cursor_unresolved`), falls back to the DOM scroll engine for older turns, merges API and DOM messages by message ID without duplicates, and keeps API-rich blocks on overlapping turns.
 
 ---
 
-## 2. `.md` File Attachment Handoff (Claude & Gemini)
+## 2. Diagnostics, Selector Health & Sanitized Sample Recording (Task 2)
 
-### 2.1 Large ChatGPT → Claude Attach Flow
-1. Capture a large ChatGPT conversation (exceeding text budget / > 60,000 chars, or with "Attach as .md file" selected).
-2. Choose destination **Claude** and click **Handoff**.
+### 2.1 Copy Diagnostic Info (Popup)
+1. Open PHERO popup on any ChatGPT, Claude, or Gemini tab (even without triggering an error).
+2. Click **Copy diagnostic info** at the bottom of the popup and paste into a text editor.
 3. **Expected**:
-   - A new `claude.ai` tab opens.
-   - The `.md` file (`phero-<title>-<date>.md`, or `part-01-of-NN` if > part limit) is attached as an attachment chip in Claude's composer.
-   - The short continuation prompt ("read it completely before answering...", quoting the latest user request) is inserted in the composer.
-   - PHERO **never** auto-clicks Send.
-4. **If attach breaks after a site update**, check these selector lists first:
-   - `src/adapters/claude/selectors.js` (file input, attach button, attachment chip, composer).
+   - Clipboard contains valid JSON with `extensionVersion`, `sourceProvider`, `completeness`, `captureMethod`, `messageCount`, `selectorHealth` (if run), and `timestamp`.
+   - Zero message text, cookies, or auth tokens appear anywhere in the pasted JSON.
 
-### 2.2 Large ChatGPT → Gemini Attach Flow
-1. Repeat with destination **Gemini**.
+### 2.2 Selector Health Check (Popup)
+1. Open PHERO popup on an active provider tab.
+2. Expand the collapsed **▸ Selector health** section.
+3. **Expected**:
+   - Expands to show plain pass/fail lines for `composer`, `file input`, `turn containers`, and `scroll container` (e.g. `PASS composer (1)` or `FAIL file input (0 matches)`).
+   - Clicking **Re-check** refreshes the lines.
+
+### 2.3 Dev-Only Record Sample & CLI Sanitizer
+1. Build in development mode (`npm run dev`), load `dist/`, capture a conversation, open the popup, and click **Record sample**.
+2. Also test `node scripts/sanitize-sample.js <raw.json> <sanitized.json>` on a sample JSON containing strings, IDs, and fake `accessToken`/`headers`.
+3. **Expected**:
+   - In production builds (`npm run build`), the **Record sample** button is absent from the popup UI.
+   - In dev builds and CLI output, every string value is replaced with `"<str:N>"`, IDs are hashed (`"id:<8-hex>"`), tokens/headers/cookies are dropped, and zero original message text survives.
+
+---
+
+## 3. Gemini DOM Capture & Experimental Data Capture Toggle (Task 3)
+
+### 3.1 Gemini Infinite-Scroller & `conversation-turn` DOM Capture
+1. Open a multi-turn Gemini conversation (`gemini.google.com/app/<id>`) containing code blocks, tables, and multiple turns.
+2. Ensure **Use experimental Gemini data capture** is **OFF** (default) in Settings.
+3. Capture via PHERO and export `.md`.
+4. **Expected**:
+   - Network tab shows **no** `batchexecute` RPC request sent by PHERO.
+   - All `conversation-turn` elements (including turns wrapping both `user-query` and `model-response`) are captured in chronological order; load-more / infinite-scroller waits cleanly.
+   - `COMPLETE` is reported only when beginning proof (`greeting`, `conversation-title`, or quiet-top completion) is verified; otherwise `PARTIAL`.
+
+### 3.2 Experimental Gemini Data Capture Toggle
+1. Open Settings (gear icon) in the popup.
+2. Verify **Use experimental Gemini data capture** has a visible **`experimental`** badge and is unchecked by default.
+3. Enable the toggle and trigger capture on a Gemini thread.
+4. **Expected**:
+   - Attempts `batchexecute` (`hNvQHb` with `SNlM0e`); if the RPC fails, returns HTTP error, or returns truncated/malformed chunks with zero parsed messages, automatically falls back to DOM capture without failing the handoff.
+
+---
+
+## 4. Claude Hardening: Multi-Org, Branches & Thinking/Tools (Task 4)
+
+### 4.1 Multiple Organizations & Auth/Rate-Limit Handling
+1. On an account with both a Personal and Team/Enterprise org on `claude.ai`, open a conversation belonging to the non-default org and capture with PHERO.
 2. **Expected**:
-   - A new `gemini.google.com` tab opens.
-   - The `.md` file(s) appear as attachment chip(s) in Gemini's composer.
-   - The short continuation prompt is inserted in Gemini's Quill composer.
+   - Automatically tries the next org in `/api/organizations` when the first returns `403`/`404` and remembers the working org.
+   - Surfaces actionable error guidance on `401`/`403` across all orgs or persistent `429`.
+
+### 4.2 Branched Conversations & Thinking/Tool Toggles
+1. Open a Claude conversation with regenerated/edited branches and tool calls / thinking blocks.
+2. Capture with **Include thinking & tool outputs** **OFF** (default), then repeat with it **ON**.
+3. **Expected**:
+   - Summary card and `.md` header show which branch was exported and how many alternates exist (e.g., `Branch 2/3 (2 alternates)`).
+   - When toggle is **OFF**, both `thinking` and `tool_use`/`tool_result` blocks are omitted.
+   - When toggle is **ON**, thinking blocks are included and `tool_use`/`tool_result` blocks render as fenced code blocks (` ```tool_use ` / ` ```tool_result `) in the exported `.md`.
+
+---
+
+## 5. `.md` Attachment Handoff & Very Large Chats (Task 5)
+
+### 5.1 Multi-Part `.md` Attachment & Tab Isolation
+1. Transfer a large conversation (> 60,000 chars or > 1.5 MB) from ChatGPT to Claude or Gemini.
+2. While the new tab loads, manually open a second tab on the same destination site.
+3. **Expected**:
+   - Multi-part `.md` files include `## Table of Contents` at the top listing parts and message ranges.
+   - Short prompt explicitly lists the part order (`Part order (N parts): 1. ... 2. ...`).
+   - Only the PHERO-opened tab receives the files and prompt; the unrelated tab remains untouched; reloading the tab does not re-inject.
    - PHERO **never** auto-clicks Send.
-3. **If attach breaks after a site update**, check:
-   - `src/adapters/gemini/selectors.js` (file input, attach button, attachment chip, composer).
 
-### 2.3 Download Fallback (When No Input / Paste / Drop Succeeds)
-1. If a destination blocks programmatic attachment, verify PHERO triggers a normal `.md` download, shows the banner `"Attach the downloaded file, then press send"`, and inserts the short prompt.
-
----
-
-## 3. Handoff Tab Isolation & Expiry
-
-### 3.1 Wrong Tab Check
-1. Trigger a handoff from ChatGPT to Claude.
-2. While the new Claude tab is loading (or after it opens), manually open a **second** `claude.ai` tab in another window/tab.
-3. **Expected**:
-   - Only the destination tab opened by PHERO consumes and injects the handoff.
-   - The second unrelated `claude.ai` tab remains untouched.
-
-### 3.2 Expiry & Clear Check
-1. Trigger a handoff, wait > 5 minutes before opening/reloading, or complete injection and refresh the destination tab.
+### 5.2 Very Large Chat Warning & Local Outline Mode (> 8 MB or > 6 Parts)
+1. Capture a very large chat exceeding `8 MB` (or `6 parts`) — or lower the Settings **Large chat warning threshold** to `4 MB` for testing.
 2. **Expected**:
-   - Handoff is cleared from storage and IndexedDB immediately after successful consumption, and never re-injects on reload or after 5 minutes.
+   - Summary card displays the **Very large chat** warning with two choices:
+     - **Send all parts**
+     - **Send recent N messages + outline of older ones**
+   - Choosing **Send recent N messages + outline of older ones** builds the outline locally (zero network calls) containing the first 160 chars of older user messages, code block languages/line counts, and file names, plus the recent N messages verbatim.
 
 ---
 
-## 4. Claude & Gemini Live Capture
+## 6. Resilience: Orphaned Tabs, Error Boundaries, Cancellation & SPA Nav (Task 6)
 
-### 4.1 Claude API Capture & Attachments
-1. Open a long Claude conversation that includes uploaded files/attachments and code blocks.
-2. Trigger capture in PHERO.
+### 6.1 Orphaned Content Script After Extension Update
+1. Open a ChatGPT/Claude/Gemini tab where PHERO's floating pill is visible.
+2. Go to `chrome://extensions` and click **Reload** on the PHERO extension.
+3. Return to the open provider tab without refreshing it and wait ~1–2 seconds (or click the pill).
+4. **Expected**:
+   - Content script detects `chrome.runtime.id` invalidation, stops lifecycle timers/observers, and updates the pill to **Reload this tab**.
+   - Clicking **Reload this tab** reloads the page cleanly.
+
+### 6.2 Cancel & ChatGPT SPA Navigation Mid-Capture
+1. Start capturing a long ChatGPT chat, then click **Cancel** in the popup or floating pill.
+2. Repeat capture and mid-way through pagination/scroll click another conversation in the ChatGPT sidebar (`/c/<other-id>`).
 3. **Expected**:
-   - Fetches via same-origin `/api/organizations` and `/api/organizations/{org}/chat_conversations/{id}?tree=True&rendering_mode=messages&render_all_tools=true` without requiring `cookies` permission.
-   - Active branch only; uploaded files/attachments appear by filename in exported `.md`/JSON; DOM blocks preserve exact text/code/table order.
+   - Clicking **Cancel** aborts capture/scroll/IDB transfer immediately via `AbortController`.
+   - Switching conversations mid-capture aborts immediately, reports **Conversation changed mid-capture**, and never mixes messages from two conversations.
 
-### 4.2 Gemini Capture & Experimental RPC Investigation
-1. Open a multi-turn Gemini conversation with code blocks and tables; verify DOM fallback captures all turns in order with accurate completeness.
-2. **Experimental Gemini RPC (`hNvQHb` / `batchexecute`)**:
-   - Disabled by default (`experimentalGeminiRpc: false` in Options).
-   - To validate/update against live Gemini, open DevTools → Network → filter `batchexecute`, open a conversation, and capture the `rpcids=hNvQHb` request payload, `SNlM0e` token location in `WIZ_global_data`, and the response JSON array indices for message role, text, code blocks, and pagination cursor.
+### 6.3 React Error Boundary Fallback
+1. If an unexpected UI render error occurs in the popup or floating pill:
+2. **Expected**:
+   - Renders a readable fallback card with the error message, **Copy diagnostic info**, and **Retry** instead of a blank screen.
