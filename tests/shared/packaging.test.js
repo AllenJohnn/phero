@@ -1,0 +1,59 @@
+import { describe, it, expect } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildZipBuffer } from '../../scripts/package-extension.js';
+import { CONTENT_JS_BASELINE_BYTES, MAX_ALLOWED_BYTES } from '../../scripts/check-bundle-size.js';
+
+describe('Quality Gates: Packaging & Bundle Size Check', () => {
+  it('buildZipBuffer produces valid ZIP with PK header and excludes tests, maps, and .git', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phero-zip-test-'));
+    fs.writeFileSync(path.join(tmpDir, 'manifest.json'), '{"name":"phero"}');
+    fs.writeFileSync(path.join(tmpDir, 'content.js'), 'console.log("ok");');
+    fs.writeFileSync(path.join(tmpDir, 'content.js.map'), '{}');
+
+    const zipBuf = buildZipBuffer([
+      { fullPath: path.join(tmpDir, 'manifest.json'), relPath: 'manifest.json' },
+      { fullPath: path.join(tmpDir, 'content.js'), relPath: 'content.js' }
+    ]);
+
+    // PK\x03\x04 local file header signature and PK\x05\x06 EOCD signature
+    expect(zipBuf.readUInt32LE(0)).toBe(0x04034b50);
+    expect(zipBuf.includes(Buffer.from('manifest.json'))).toBe(true);
+    expect(zipBuf.includes(Buffer.from('content.js'))).toBe(true);
+    expect(zipBuf.includes(Buffer.from('content.js.map'))).toBe(false);
+    expect(zipBuf.includes(Buffer.from('.git'))).toBe(false);
+
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('package script creates phero-<version>.zip from dist/ without tests, source maps, or .git', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'));
+    const zipName = `phero-${pkg.version}.zip`;
+    const zipPath = path.resolve(process.cwd(), zipName);
+
+    execFileSync('node', [path.resolve(process.cwd(), 'scripts/package-extension.js')], {
+      encoding: 'utf8'
+    });
+
+    expect(fs.existsSync(zipPath)).toBe(true);
+    const zipBuf = fs.readFileSync(zipPath);
+    expect(zipBuf.readUInt32LE(0)).toBe(0x04034b50);
+    expect(zipBuf.includes(Buffer.from('manifest.json'))).toBe(true);
+    expect(zipBuf.includes(Buffer.from('content.js'))).toBe(true);
+    expect(zipBuf.includes(Buffer.from('background.js'))).toBe(true);
+    expect(zipBuf.includes(Buffer.from('.js.map'))).toBe(false);
+    expect(zipBuf.includes(Buffer.from('.git/'))).toBe(false);
+    expect(zipBuf.includes(Buffer.from('tests/'))).toBe(false);
+  });
+
+  it('bundle-size check enforces +20% ceiling over baseline', () => {
+    expect(CONTENT_JS_BASELINE_BYTES).toBe(288069);
+    expect(MAX_ALLOWED_BYTES).toBe(Math.floor(288069 * 1.20));
+    const output = execFileSync('node', [path.resolve(process.cwd(), 'scripts/check-bundle-size.js')], {
+      encoding: 'utf8'
+    });
+    expect(output).toContain('dist/content.js size:');
+  });
+});

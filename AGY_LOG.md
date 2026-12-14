@@ -52,10 +52,14 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
 - Verified state: `git rev-list --count b626533..origin/main` = `91` commits (from `b626533` to `074c805`), and `main` (`074c805`) is an ancestor of `agy-overhaul` (`git merge-base --is-ancestor main agy-overhaul` returns 0).
 - Per rules, `main` and `origin/main` are left untouched for the human to decide (e.g., fast-forward or `git push --force-with-lease origin b626533:main`). All round 2 work continues strictly on `agy-overhaul`.
 
-## Round 2 Baseline
-- `npm test`: 42 test files, 169 tests passing.
-- `npm run test:e2e`: 10 Playwright extension E2E tests passing.
-- `npm run build`: clean build; `dist/content.js` baseline size = `259334` bytes (259.33 kB).
+## Round 2 Baseline & Quality Gates
+- `npm test` (start of Round 2): 42 test files, 169 tests passing.
+- `npm run test:e2e` (start of Round 2): 10 Playwright extension E2E tests passing.
+- `npm run build` (start of Round 2): `dist/content.js` = `259334` bytes (259.33 kB).
+- `dist/content.js` baseline recorded in `scripts/check-bundle-size.js` (post-Task 6): `288069` bytes (within +11.1% of Round 2 start); CI fails if `dist/content.js` exceeds `+20%` (`345683` bytes).
+- `npm audit` (Round 2): `npm audit fix` without `--force` reports 0 fixable issues; 3 vulnerabilities remain (`@vitest/mocker <=4.1.11` moderate, `tinypool <=2.1.1` critical, `vitest 0.0.95 - 4.1.10` critical), all requiring breaking major `vitest@5.1.2`. All 3 are dev-only test-runner dependencies (`devDependencies`) and are never bundled into `dist/` or shipped in the extension.
+- ESLint flat config (`eslint.config.js`) added with `no-unused-vars`, `no-undef`, and `eqeqeq` rules and wired into CI (`npm run lint`).
+- `npm run package` builds `dist/` and creates `phero-<version>.zip` via `scripts/package-extension.js` using Node's built-in `node:zlib` (`deflateRawSync`) — chosen to avoid adding external zip dependencies and to work identically on Windows and Linux CI without platform zip binaries. Excludes `.git`, `tests/`, and `.map` files.
 
 ## Permissions Audit
 - Original `manifest.json` permissions: `storage`, `tabs`, `scripting`, `cookies`.

@@ -8,7 +8,6 @@ import {
 import {
   findActiveScrollContainer,
   executeScrollUp,
-  getVisibleTurnRange,
   getScrollMetrics
 } from '../../core/capture/scroll-helper.js';
 import {
