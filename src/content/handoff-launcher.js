@@ -126,6 +126,7 @@ export async function launchPreparedHandoff({
   partSizeBytes,
   largeChatStrategy = 'all',
   recentMessagesCount,
+  excludeOldestCount = 0,
   sendMessageFn,
   artifacts: prebuiltArtifacts,
   signal
@@ -135,9 +136,20 @@ export async function launchPreparedHandoff({
   const completeness = extraction.completeness || (extraction.isComplete ? 'COMPLETE' : 'PARTIAL');
 
   let targetConversation = extraction.conversation;
+  const trimmedOldest = Math.max(0, Math.floor(Number(excludeOldestCount) || 0));
+  if (trimmedOldest > 0 && Array.isArray(targetConversation.messages) && trimmedOldest < targetConversation.messages.length) {
+    targetConversation = {
+      ...targetConversation,
+      messages: targetConversation.messages.slice(trimmedOldest),
+      metadata: {
+        ...(targetConversation.metadata || {}),
+        excludedOldestMessages: trimmedOldest
+      }
+    };
+  }
   if (largeChatStrategy === 'outline') {
     const recentCount = recentMessagesCount || settings.largeChatRecentCount || DEFAULT_OUTLINE_RECENT_MESSAGES;
-    targetConversation = buildOutlinedConversation(extraction.conversation, recentCount);
+    targetConversation = buildOutlinedConversation(targetConversation, recentCount);
   }
 
   const targetExtraction = targetConversation === extraction.conversation

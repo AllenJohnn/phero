@@ -205,6 +205,7 @@ async function executeHandoff(currentAdapter, destination, options = {}) {
       partSizeBytes: options.partSizeBytes,
       largeChatStrategy: options.largeChatStrategy,
       recentMessagesCount: options.recentMessagesCount,
+      excludeOldestCount: options.excludeOldestCount,
       signal: activeHandoffController.signal
     });
   } finally {
@@ -447,7 +448,8 @@ function attachMessageListener() {
             useCached: Boolean(message.useCached),
             deliveryMode: message.deliveryMode,
             largeChatStrategy: message.largeChatStrategy,
-            recentMessagesCount: message.recentMessagesCount
+            recentMessagesCount: message.recentMessagesCount,
+            excludeOldestCount: message.excludeOldestCount
           });
           sendResponse({
             success: true,

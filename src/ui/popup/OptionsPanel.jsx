@@ -140,6 +140,32 @@ export const OptionsPanel = ({
           </label>
 
           <label className="block space-y-1">
+            <span className="text-[11px] font-medium text-[#A1A1AA]">Max characters per part (preview)</span>
+            <input
+              type="number"
+              min={50000}
+              max={10000000}
+              step={50000}
+              aria-label="Max characters per part"
+              value={settings.partSizeBytes || DEFAULT_MARKDOWN_PART_BYTES}
+              onChange={e => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v) && v >= 50000 && v <= 10000000) {
+                  onUpdateSettings({ partSizeBytes: v });
+                }
+              }}
+              className="w-full px-2 py-1.5 rounded bg-[#09090B] border border-[#232326] text-xs text-[#F4F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+            />
+            <span className="block text-[10px] text-[#9494A3]">
+              A 2,000,000-char chat splits into{' '}
+              <strong className="text-[#F4F4F6]">
+                {Math.max(1, Math.ceil(2000000 / (settings.partSizeBytes || DEFAULT_MARKDOWN_PART_BYTES)))}
+              </strong>{' '}
+              part(s) at this limit.
+            </span>
+          </label>
+
+          <label className="block space-y-1">
             <span className="text-[11px] font-medium text-[#A1A1AA]">Large chat warning threshold</span>
             <select
               aria-label="Large chat warning threshold"

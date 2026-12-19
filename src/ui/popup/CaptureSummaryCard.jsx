@@ -30,6 +30,8 @@ export const CaptureSummaryCard = ({
   onChangeDeliveryMode,
   largeChatStrategy = 'all',
   onChangeLargeChatStrategy,
+  excludeOldestCount = 0,
+  onChangeExcludeOldestCount,
   onConfirmSend,
   onRetryCapture,
   onCancel,
@@ -140,6 +142,28 @@ export const CaptureSummaryCard = ({
               <span>Hidden: <strong className="text-[#F4F4F6]">{roleCounts.hidden}</strong></span>
             )}
           </div>
+          {totalMsgCount > 2 && onChangeExcludeOldestCount && (
+            <label className="flex items-center justify-between gap-2 pt-1 border-t border-[#1E1E22] text-[10px] text-[#A1A1AA]">
+              <span>Exclude oldest messages</span>
+              <input
+                type="number"
+                min={0}
+                max={Math.max(0, totalMsgCount - 1)}
+                value={excludeOldestCount}
+                aria-label="Exclude oldest N messages"
+                onChange={e => {
+                  const n = Math.max(0, Math.min(totalMsgCount - 1, Math.floor(Number(e.target.value) || 0)));
+                  onChangeExcludeOldestCount(n);
+                }}
+                className="w-16 px-1.5 py-0.5 rounded bg-[#141416] border border-[#232326] text-[11px] text-[#F4F4F6] text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+              />
+            </label>
+          )}
+          {excludeOldestCount > 0 && (
+            <div className="text-[10px] text-amber-300">
+              Sending {Math.max(1, totalMsgCount - excludeOldestCount)} of {totalMsgCount} messages
+            </div>
+          )}
         </div>
       )}
 

@@ -46,6 +46,7 @@ const PopupInner = () => {
   const [importedItem, setImportedItem] = useState(null);
   const [deliveryMode, setDeliveryMode] = useState('file');
   const [largeChatStrategy, setLargeChatStrategy] = useState('all');
+  const [excludeOldestCount, setExcludeOldestCount] = useState(0);
   const [transferring, setTransferring] = useState(false);
   const [pendingDest, setPendingDest] = useState(null);
   const [transferSuccess, setTransferSuccess] = useState(false);
@@ -173,6 +174,7 @@ const PopupInner = () => {
       setPendingDest(dest);
       setCapturedSummary(null);
       setLargeChatStrategy('all');
+      setExcludeOldestCount(0);
       setTransferSuccess(false);
       setWarningMessage(null);
       setErrorInfo(null);
@@ -266,7 +268,8 @@ const PopupInner = () => {
             destinationProvider: pendingDest,
             deliveryMode,
             largeChatStrategy,
-            recentMessagesCount: capturedSummary?.recentMessagesCount
+            recentMessagesCount: capturedSummary?.recentMessagesCount,
+            excludeOldestCount
           })
         : await (async () => {
             const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -277,7 +280,8 @@ const PopupInner = () => {
               useCached: Boolean(capturedSummary),
               deliveryMode,
               largeChatStrategy,
-              recentMessagesCount: capturedSummary?.recentMessagesCount
+              recentMessagesCount: capturedSummary?.recentMessagesCount,
+              excludeOldestCount
             });
           })();
 
@@ -557,6 +561,8 @@ const PopupInner = () => {
               onChangeDeliveryMode={handleChangeDeliveryMode}
               largeChatStrategy={largeChatStrategy}
               onChangeLargeChatStrategy={setLargeChatStrategy}
+              excludeOldestCount={excludeOldestCount}
+              onChangeExcludeOldestCount={setExcludeOldestCount}
               onConfirmSend={handleConfirmSend}
               onRetryCapture={() => {
                 if (importedItem) {

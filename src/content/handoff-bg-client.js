@@ -24,6 +24,7 @@ export async function launchPreparedHandoffViaBg({
   partSizeBytes,
   largeChatStrategy = 'all',
   recentMessagesCount,
+  excludeOldestCount = 0,
   signal
 }) {
   if (signal?.aborted) {
@@ -40,7 +41,8 @@ export async function launchPreparedHandoffViaBg({
       deliveryMode,
       partSizeBytes,
       largeChatStrategy,
-      recentMessagesCount
+      recentMessagesCount,
+      excludeOldestCount
     }
   });
   if (res && typeof res === 'object') return res;
