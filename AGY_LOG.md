@@ -172,6 +172,13 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
   - `npm test`: 56/58 passed in full run (255/256 tests); fixed the 1 `claude-api-client.test.js` failure via `refreshOn403` scoping (re-verified 14/14 passed). Only pre-existing `tests/shared/packaging.test.js` fails on Windows.
   - `npm run test:e2e`: **15/15 passed** (`54.6s`).
 
+## Part A — Housekeeping (2026-12-19, Branch `main`)
+- **Commits**:
+  - `d7a504e` (`test(packaging): pass on Windows and fresh clones`): Removed shebang from `scripts/package-extension.js` and `scripts/check-bundle-size.js`, added `listZipEntries()` central-directory assertion, excluded `.map`/`.log`/`.env*`/`tests/`/`.git`/`node_modules`, added `beforeAll` build guard in `tests/shared/packaging.test.js`, and added `npm run check`.
+  - `4e4bd8c` (`docs(security): document dev-only npm audit advisories`): Confirmed runtime deps (`react`, `react-dom`) have 0 vulnerabilities and documented the dev-only `vitest`/`@vitest/mocker`/`tinypool` + `@babel/*` advisories in `SECURITY.md`.
+- **Bundle Size Note (A3)**: Top modules in `src/` are `chatgpt/api-client.js` (33.6 KB), `Popup.jsx` (27.2 KB, popup-only), `chatgpt/extractor.js` (21.2 KB), `content/index.js` (20.0 KB), `injection-coordinator.js` (19.1 KB), `chatgpt/completeness.js` (17.9 KB), `FloatingPill.jsx` (16.4 KB), `markdown-renderer.js` (15.0 KB). Because MV3 classic `content_scripts` run as a single self-contained IIFE bundle (`inlineDynamicImports: true`), native ESM `import()` chunks cannot load without exposing files via `web_accessible_resources`. Keeping `dist/content.js` at `328,205` B (`+13.93%`, safely under the `+20%` CI limit `345,682` B).
+- **Verification**: `npm run check` passed cleanly (**58/58 test files, 259/259 tests**, 0 lint errors/warnings, build green, size green).
+
 ## Future
 - Migrate extension build to WXT / CRXJS / Plasmo.
 - Upgrade Tailwind CSS to v4.
