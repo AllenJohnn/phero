@@ -100,4 +100,18 @@ describe('Context & Prompt Builder', () => {
     expect(canUseInlineFallback(59999)).toBe(true);
     expect(canUseInlineFallback(60000)).toBe(false);
   });
+
+  it('includes explicit partial-history notice when completeness is not COMPLETE', () => {
+    const partialFile = buildFileAttachmentPrompt(sampleConversation, {
+      filenames: ['part-01.md'],
+      completeness: 'PARTIAL'
+    });
+    expect(partialFile).toContain('Partial history: 5 messages (oldest part missing).');
+
+    const partialInline = buildContinuationPrompt(sampleConversation, {
+      destinationProvider: 'claude',
+      completeness: 'PARTIAL'
+    });
+    expect(partialInline).toContain('Partial history: 5 messages (oldest part missing).');
+  });
 });

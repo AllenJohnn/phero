@@ -209,18 +209,25 @@ export class InjectionCoordinator {
 
       if (result.success && result.verified) {
         Logger.info('Injection successfully completed and verified');
-        const successText = attachResult?.attached
-          ? 'Conversation file attached · Review & Send'
-          : 'Conversation ready · Review & Send';
-        this.showStatusBanner(successText, 'success', doc);
+        const isPartialHandoff = (handoff.completeness && handoff.completeness !== 'COMPLETE')
+          || handoff.isCompletenessVerified === false;
+        const partialCount = handoff.totalMessagesExtracted || 0;
+        const successText = isPartialHandoff
+          ? `Partial history: ${partialCount} messages (oldest part missing) · Review & Send`
+          : attachResult?.attached
+            ? 'Conversation file attached · Review & Send'
+            : 'Conversation ready · Review & Send';
+        this.showStatusBanner(successText, isPartialHandoff ? 'warning' : 'success', doc, { persistent: isPartialHandoff });
         await chrome.runtime.sendMessage({
           type: 'PHERO_CLEAR_HANDOFF',
           handoffId: handoff.handoffId,
           destinationProvider: handoff.destinationProvider
         });
-        setTimeout(() => {
-          this.removeBanner(doc);
-        }, 3500);
+        if (!isPartialHandoff) {
+          setTimeout(() => {
+            this.removeBanner(doc);
+          }, 4000);
+        }
       } else {
         Logger.warn('Injection failed verification, presenting fallback copy', {
           error: result.error ?? 'Unknown error'

@@ -57,9 +57,17 @@ export function prepareHandoffPreview(extraction, destinationProvider, options =
     Math.max(1, totalMessages - 1)
   );
 
-  const shortPrompt = buildFileAttachmentPrompt(conversation, { filenames: plan.filenames });
+  const shortPrompt = buildFileAttachmentPrompt(conversation, {
+    filenames: plan.filenames,
+    completeness,
+    isComplete: extraction.isComplete
+  });
   const inlinePrompt = canInlineText
-    ? buildContinuationPrompt(conversation, { destinationProvider })
+    ? buildContinuationPrompt(conversation, {
+        destinationProvider,
+        completeness,
+        isComplete: extraction.isComplete
+      })
     : shortPrompt;
 
   return {
@@ -163,7 +171,10 @@ export async function launchPreparedHandoff({
         : streamConversationMarkdownParts(targetConversation, resolvedPartBytes, {
             title: targetConversation.title,
             date,
-            completeness
+            completeness,
+            roleCounts: extraction.roleCounts,
+            method: extraction.method,
+            alternateVersionsCount: extraction.alternateVersionsCount
           }))
     : [];
 
@@ -177,6 +188,7 @@ export async function launchPreparedHandoff({
     shortPrompt: preview.shortPrompt,
     inlinePrompt: preview.inlinePrompt,
     isCompletenessVerified: extraction.isComplete,
+    completeness,
     totalMessagesExtracted: extraction.totalTurnsDetected ?? extraction.conversation.messages.length,
     sendMessageFn,
     signal

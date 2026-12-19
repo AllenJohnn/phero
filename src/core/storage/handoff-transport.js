@@ -16,6 +16,7 @@ export async function sendChunkedHandoff({
   shortPrompt = '',
   inlinePrompt = '',
   isCompletenessVerified = true,
+  completeness = null,
   totalMessagesExtracted = 0,
   expiresAt = Date.now() + 5 * 60 * 1000,
   sendMessageFn = (msg) => chrome.runtime.sendMessage(msg),
@@ -97,6 +98,7 @@ export async function sendChunkedHandoff({
     expiresAt,
     status: 'opening_destination',
     isCompletenessVerified,
+    completeness: completeness || (isCompletenessVerified ? 'COMPLETE' : 'PARTIAL'),
     totalMessagesExtracted,
     hasIdbMarkdown: filenames.length > 0
   };

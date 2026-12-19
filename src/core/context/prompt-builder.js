@@ -41,8 +41,14 @@ export function buildFileAttachmentPrompt(conversation, options = {}) {
     ? 'Read all attached parts in order completely before answering.'
     : 'Read it completely before answering.';
 
+  const isPartial = (options.completeness && options.completeness !== 'COMPLETE') || options.isComplete === false;
+  const partialNotice = isPartial
+    ? `Partial history: ${totalMessages} messages (oldest part missing).`
+    : null;
+
   return [
     `${CONTINUATION_HEADER_MARKER} an ongoing conversation transferred from ${providerDisplay} ("${title}", ${totalMessages} messages).`,
+    ...(partialNotice ? [partialNotice] : []),
     `${fileListText}\n${readLine}`,
     `Latest user request:\n${quotedRequest}`,
     `=== INSTRUCTIONS ===\nContinue from where the conversation stopped; do not restart.`
@@ -89,6 +95,10 @@ export function buildContinuationPrompt(conversation, options = {}) {
 
   const sections = [];
   sections.push('You are continuing an ongoing conversation transferred from another AI assistant.\nThe user has moved this conversation here so they can continue working without losing context.');
+  const isPartial = (options.completeness && options.completeness !== 'COMPLETE') || options.isComplete === false;
+  if (isPartial) {
+    sections.push(`Partial history: ${messages.length} messages (oldest part missing).`);
+  }
   const registry = AdapterRegistry.getInstance();
   const providerDisplay = registry.getAdapter(conversation.sourceProvider)?.name || conversation.sourceProvider;
   let contextHeader = `=== CONTEXT ===\nSource: ${providerDisplay}`;

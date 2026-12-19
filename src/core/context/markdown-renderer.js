@@ -84,15 +84,52 @@ export function buildConversationHeader(conversation, options = {}) {
     : new Date().toISOString();
   const messages = conversation?.messages || [];
   const completeness = options.completeness || 'COMPLETE';
+  const method = options.method || 'API';
+  const pheroVersion = options.pheroVersion || '0.3.0';
+  const roleCounts = options.roleCounts || (() => {
+    const c = { user: 0, assistant: 0, system: 0, tool: 0, hidden: 0, other: 0 };
+    for (const m of messages) {
+      if (m?.role === 'user') c.user++;
+      else if (m?.role === 'assistant') c.assistant++;
+      else if (m?.role === 'system') c.system++;
+      else if (m?.role === 'tool') c.tool++;
+      else c.other++;
+    }
+    return c;
+  })();
 
   const branchInfo = options.branchInfo || conversation?.metadata?.branchInfo || null;
   const branchText = branchInfo && branchInfo.alternateCount > 0
     ? ` · Branch ${branchInfo.exportedBranchIndex} of ${branchInfo.totalBranches} (${branchInfo.alternateCount} ${branchInfo.alternateCount === 1 ? 'alternate' : 'alternates'})`
     : '';
+  const altVersions = options.alternateVersionsCount ?? conversation?.metadata?.alternateVersionsCount ?? 0;
+  const altText = !branchText && altVersions > 0
+    ? ` · Active branch only (${altVersions} alternate ${altVersions === 1 ? 'answer' : 'answers'} skipped)`
+    : '';
+
+  const frontMatter = [
+    '---',
+    `source: ${source}`,
+    `captured_at: ${capturedIso}`,
+    `status: ${completeness}`,
+    `method: ${method}`,
+    `phero_version: ${pheroVersion}`,
+    'counts:',
+    `  total: ${messages.length}`,
+    `  user: ${roleCounts.user ?? 0}`,
+    `  assistant: ${roleCounts.assistant ?? 0}`,
+    `  system: ${roleCounts.system ?? 0}`,
+    `  tool: ${roleCounts.tool ?? 0}`,
+    `  hidden: ${roleCounts.hidden ?? 0}`,
+    `  other: ${roleCounts.other ?? 0}`,
+    '---'
+  ].join('\n');
 
   return [
+    frontMatter,
+    '',
     `# ${title}`,
-    `Source: ${source} · Captured: ${capturedIso} · Messages: ${messages.length} · Completeness: ${completeness}${branchText}`
+    `Source: ${source} · Captured: ${capturedIso} · Messages: ${messages.length} · Completeness: ${completeness}${branchText}${altText}`
   ].join('\n');
 }
 
