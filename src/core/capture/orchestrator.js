@@ -13,6 +13,10 @@ export class CaptureOrchestrator {
     const onProgress = options.onProgress;
     const signal = options.signal || null;
     const knownFirstMessageId = options.knownFirstMessageId || null;
+    const initialMessages = Array.isArray(options.initialMessages) ? options.initialMessages : [];
+    const apiCount = options.apiCount ?? initialMessages.length;
+    const stopAtMessageId = options.stopAtMessageId || (initialMessages.length > 0 ? initialMessages[0]?.id : null);
+    const apiIdSet = new Set(initialMessages.map(m => m?.id).filter(Boolean));
     const maxAttempts = options.maxScrollAttempts ?? Infinity;
     const maxNoProgressMs = options.maxNoProgressMs ?? DEFAULT_MAX_NO_PROGRESS_MS;
     const baseWaitTime = options.scrollDelayMs !== undefined ? options.scrollDelayMs : 1500;
@@ -42,12 +46,31 @@ export class CaptureOrchestrator {
       return scrollContainer;
     };
 
-    const emitProgress = count => {
+    const emitProgress = (messages, extra = {}) => {
+      const total = Array.isArray(messages) ? messages.length : messages;
+      if (apiCount > 0 && Array.isArray(messages)) {
+        const domCount = messages.filter(m => !m?.id || !apiIdSet.has(m.id)).length;
+        const mergedTotal = apiCount + domCount;
+        onProgress?.({
+          status: 'CAPTURING',
+          messagesCaptured: mergedTotal,
+          apiCount,
+          domCount,
+          progressLabel: `${mergedTotal} msgs: ${apiCount} API + ${domCount} DOM`,
+          method: 'DOM',
+          stage: 'dom',
+          elapsed: Date.now() - startTime,
+          ...extra
+        });
+        return;
+      }
       onProgress?.({
         status: 'CAPTURING',
-        messagesCaptured: count,
+        messagesCaptured: total,
         method: 'DOM',
-        elapsed: Date.now() - startTime
+        stage: 'dom',
+        elapsed: Date.now() - startTime,
+        ...extra
       });
     };
 
@@ -58,12 +81,22 @@ export class CaptureOrchestrator {
       });
     }
 
-    let collectedMessages = strategy.captureCurrentVisibleMessages(doc);
+    const visibleInitial = strategy.captureCurrentVisibleMessages(doc);
+    let collectedMessages = initialMessages.length > 0
+      ? deduplicateMessagesWithAudit(visibleInitial, initialMessages).messages
+      : visibleInitial;
     let quietTopStartedAt = null;
     let reachedBeginning = false;
+    let reachedStopId = false;
     let completenessState = 'RECOVERING';
     let cancelled = false;
     let customWarning = null;
+
+    const hasReachedStopId = (batch = []) => {
+      if (!stopAtMessageId) return false;
+      // Only stop when the newly captured DOM batch actually contains older messages OR hits the stop ID directly
+      return batch.some(m => m?.id === stopAtMessageId);
+    };
 
     const checkBeginningProven = () => {
       const container = refreshContainer();
@@ -105,7 +138,7 @@ export class CaptureOrchestrator {
     let sameStateCount = 0;
     let windowsCount = 1;
     let lastProgressAt = Date.now();
-    emitProgress(collectedMessages.length);
+    emitProgress(collectedMessages);
 
     try {
       while (!reachedBeginning && attempts < maxAttempts) {
@@ -161,7 +194,15 @@ export class CaptureOrchestrator {
         const addedCount = mergeResult.messages.length - collectedMessages.length;
         collectedMessages = mergeResult.messages;
         windowsCount++;
-        emitProgress(collectedMessages.length);
+        emitProgress(collectedMessages);
+
+        // Incremental stop condition: if we already held API messages older than the DOM tail and
+        // the DOM batch just reached stopAtMessageId while adding older turns, we can finish early.
+        if (stopAtMessageId && addedCount > 0 && hasReachedStopId(newBatch)) {
+          reachedStopId = true;
+          completenessState = COMPLETENESS.COMPLETE;
+          break;
+        }
 
         const scrolledTowardTop = beforeMetrics.isReverse
           ? afterMetrics.scrollTop < beforeMetrics.scrollTop - 1
@@ -210,7 +251,7 @@ export class CaptureOrchestrator {
               collectedMessages = quietMerge.messages;
               quietTopStartedAt = null;
               lastProgressAt = Date.now();
-              emitProgress(collectedMessages.length);
+              emitProgress(collectedMessages);
             } else if (checkBeginningProven()) {
               reachedBeginning = true;
               completenessState = COMPLETENESS.COMPLETE;
@@ -269,6 +310,7 @@ export class CaptureOrchestrator {
       isComplete,
       cancelled,
       totalCaptured: finalMessages.length,
+      reachedStopId,
       warning,
       capturedWindowsCount: windowsCount
     };

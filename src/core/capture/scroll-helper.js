@@ -167,27 +167,18 @@ export async function executeScrollUp(doc, container, options = {}) {
       } catch {}
     }
 
-    // If scrollIntoView did not move toward older edge (already at edge or JSDOM), step scrollTop
+    // Jump directly to the top (minScrollTop) in large jumps instead of small 0.8*clientH steps
     if (container.scrollTop >= beforeTop - 5) {
-      let targetScrollTop = beforeTop - clientH * 0.8;
-      if (turns.length > 0 && !isReverse) {
-        const topTurn = turns[0];
-        const containerRect = container.getBoundingClientRect();
-        const topTurnRect = topTurn.getBoundingClientRect();
-        const relativeTop = topTurnRect.top - containerRect.top;
-        const topTurnAbsoluteTop = beforeTop + relativeTop;
-        const buffer = 150;
-        const smartTarget = topTurnAbsoluteTop - clientH + buffer;
-        if (smartTarget < beforeTop) {
-          targetScrollTop = Math.max(beforeTop - 15000, smartTarget);
-        }
-      }
       if (beforeTop < minScrollTop + 50 && maxScroll > 150) {
-        container.scrollTop = Math.min(0, minScrollTop + 150);
+        // Brief nudge away from edge to re-trigger scroll-to-top lazy loaders
+        container.scrollTop = isReverse ? Math.min(0, minScrollTop + 150) : 150;
         container.dispatchEvent(new Event('scroll', { bubbles: true }));
-        if (typeof window !== 'undefined') await new Promise(r => setTimeout(r, 30));
+        if (typeof window !== 'undefined') await new Promise(r => setTimeout(r, 20));
       }
-      container.scrollTop = Math.max(minScrollTop, targetScrollTop);
+      const jumpTarget = isReverse
+        ? Math.max(minScrollTop, beforeTop - Math.max(clientH * 6, maxScroll))
+        : Math.max(minScrollTop, beforeTop - Math.max(clientH * 6, maxScroll));
+      container.scrollTop = jumpTarget;
     }
 
     container.dispatchEvent(new Event('scroll', { bubbles: true }));

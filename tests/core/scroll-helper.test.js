@@ -47,8 +47,8 @@ describe('Scroll Helper - Normal and column-reverse containers', () => {
 
     const metrics = await executeScrollUp(dom.window.document, rev);
     expect(t10.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
-    expect(rev.scrollTop).toBe(-400);
-    expect(metrics.isAtTop).toBe(false);
+    expect(rev.scrollTop).toBe(-2000);
+    expect(metrics.isAtTop).toBe(true);
   });
 
   it('finds scroll container from turn ancestors and reads data-turn-id range', () => {

@@ -320,6 +320,23 @@ export async function extractChatGPTConversation(doc, options = {}) {
       throw createConversationChangedError();
     }
 
+    if (partialApiResult) {
+      const stopInfo = partialApiResult.apiStopInfo || null;
+      const switchText = stopInfo
+        ? `API stopped at page ${stopInfo.page ?? '?'}: ${stopInfo.code}, switching to DOM`
+        : 'API capture partial, switching to DOM';
+      guardedProgress({
+        messagesCaptured: partialApiResult.messages.length,
+        apiCount: partialApiResult.messages.length,
+        domCount: 0,
+        progressLabel: `${partialApiResult.messages.length} msgs: ${partialApiResult.messages.length} API + 0 DOM`,
+        method: 'DOM',
+        stage: 'dom',
+        statusText: switchText,
+        apiStopInfo: stopInfo
+      });
+    }
+
     const strategy = new ChatGPTCaptureStrategy();
     const captureResult = await CaptureOrchestrator.executeCapture(doc, strategy, {
       providerId: 'chatgpt',
@@ -328,9 +345,13 @@ export async function extractChatGPTConversation(doc, options = {}) {
     }, {
       skipIncompleteCheck: options.skipIncompleteCheck,
       scrollDelayMs: options.scrollDelayMs,
+      quietTopMs: options.quietTopMs,
       onProgress: guardedProgress,
       signal: scopedController.signal,
-      knownFirstMessageId
+      knownFirstMessageId,
+      initialMessages: partialApiResult?.messages || [],
+      apiCount: partialApiResult?.messages?.length || 0,
+      stopAtMessageId: partialApiResult?.messages?.[0]?.id || null
     });
 
     if (conversationChanged || !checkConversationUnchanged()) {
@@ -376,7 +397,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
       });
       // Never upgrade a partial API capture to COMPLETE unless verification passes on the merged chain
       const completeness = mergedVerification.status;
-      const verificationReport = buildVerificationReport({
+      const mergedVerificationReport = buildVerificationReport({
         verification: mergedVerification,
         messages: mergedMessages,
         roleCounts,
@@ -387,7 +408,9 @@ export async function extractChatGPTConversation(doc, options = {}) {
         branch: partialApiResult.branch || 'active',
         alternateVersionsCount: partialApiResult.alternateVersionsCount ?? partialApiResult.branchCount ?? 0,
         methodRanges,
-        method: domMessages.length > 0 ? 'merged' : CAPTURE_METHOD.API
+        method: domMessages.length > 0 ? 'merged' : CAPTURE_METHOD.API,
+        apiStopInfo: partialApiResult.apiStopInfo || null,
+        trace: partialApiResult.trace || []
       });
       const warnings = completeness === COMPLETENESS.COMPLETE
         ? []
@@ -419,7 +442,9 @@ export async function extractChatGPTConversation(doc, options = {}) {
         alternateVersionsCount: partialApiResult.alternateVersionsCount ?? partialApiResult.branchCount ?? 0,
         roleCounts,
         verification: mergedVerification,
-        verificationReport,
+        verificationReport: mergedVerificationReport,
+        apiStopInfo: partialApiResult.apiStopInfo || null,
+        trace: partialApiResult.trace || [],
         methodRanges,
         pageCount: partialApiResult.pageCount ?? null,
         pageSizes: partialApiResult.pageSizes || null,
