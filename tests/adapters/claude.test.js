@@ -270,5 +270,28 @@ describe('Claude Adapter', () => {
       expect(el.textContent).toContain('You are continuing');
       expect(el.textContent).toContain('INSTRUCTIONS');
     });
+    it('verifies short file-mode prompt by prefix match without legacy header markers', async () => {
+      const html = loadFixture('claude-sample.html');
+      const dom = new JSDOM(html, {
+        url: 'https://claude.ai/new'
+      });
+      const shortFilePrompt = 'Please read attached chat.md and continue.';
+      const injection = await injectClaude(dom.window.document, shortFilePrompt);
+      expect(injection.success).toBe(true);
+      expect(injection.verified).toBe(true);
+      expect(injection.composerElement?.textContent).toContain('Please read attached chat.md');
+    });
+    it('returns verified: false when Claude editor drops or alters injected prompt prefix', async () => {
+      const dom = new JSDOM('<!DOCTYPE html><html><body><textarea placeholder="Reply"></textarea></body></html>', {
+        url: 'https://claude.ai/new'
+      });
+      const ta = dom.window.document.querySelector('textarea');
+      Object.defineProperty(ta, 'value', {
+        get: () => 'completely different text',
+        set: () => {}
+      });
+      const injection = await injectClaude(dom.window.document, 'Please read attached chat.md and continue.');
+      expect(injection.verified).toBe(false);
+    });
   });
 });

@@ -164,4 +164,71 @@ test.describe('Large file handoff & destination attach flows (E2E)', () => {
       }
     });
   }
+
+  test('replaces loading banner with warning banner and fallback download/copy when chunk retrieval fails in file mode', async () => {
+    const smallChat = createLargeConversationPayload(150 * 1024);
+    const { context, serviceWorker, close } = await launchExtensionContext();
+    try {
+      await installProviderRoutes(context, url => {
+        if (url === 'https://chatgpt.com/c/chunk-fail') {
+          return { body: buildChatGptApiPageHtml({ title: 'Chunk Fail E2E' }) };
+        }
+        if (url === 'https://chatgpt.com/api/auth/session') {
+          return { contentType: 'application/json', body: { accessToken: 'tok-e2e' } };
+        }
+        if (url.startsWith('https://chatgpt.com/backend-api/conversations/chunk-fail')) {
+          return { contentType: 'application/json', body: smallChat };
+        }
+        if (url.startsWith('https://claude.ai/new')) {
+          return { body: buildDestinationMockPageHtml({ provider: 'claude', attachMode: 'input' }) };
+        }
+        return { status: 404, body: '' };
+      });
+
+      const sourcePage = await context.newPage();
+      await sourcePage.goto('https://chatgpt.com/c/chunk-fail');
+
+      // Delete IndexedDB chunks right when the destination tab opens so
+      // PHERO_GET_PENDING_HANDOFF succeeds (showing "Preparing Claude…")
+      // while PHERO_GET_HANDOFF_CHUNK returns null.
+      const destPagePromise = context.waitForEvent('page', { timeout: 20000 });
+      await triggerFloatingPillHandoff(sourcePage, 'Claude');
+      const destPage = await destPagePromise;
+
+      await serviceWorker.evaluate(async () => {
+        await new Promise((resolve, reject) => {
+          const req = indexedDB.open('phero_handoff_db', 1);
+          req.onsuccess = () => {
+            const db = req.result;
+            const tx = db.transaction('handoff_blobs', 'readwrite');
+            tx.objectStore('handoff_blobs').clear();
+            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.onerror = () => { db.close(); reject(tx.error); };
+          };
+          req.onerror = () => reject(req.error);
+        });
+      });
+
+      await ensureMockDestinationLoaded(destPage, 'https://claude.ai/new');
+
+      // Banner must NOT remain stuck on "Preparing Claude…"
+      await destPage.waitForSelector('#phero-injection-banner-host', { timeout: 15000 });
+      await destPage.waitForFunction(
+        () => {
+          const text = document.getElementById('phero-injection-banner-host')?.shadowRoot?.textContent || '';
+          return text.length > 0 && !text.includes('Preparing Claude');
+        },
+        null,
+        { timeout: 8000 }
+      );
+
+      const bannerText = await destPage.evaluate(
+        () => document.getElementById('phero-injection-banner-host')?.shadowRoot?.textContent || ''
+      );
+      expect(bannerText).not.toContain('Preparing Claude');
+      expect(bannerText).toMatch(/Copy|Download|fallback|could/i);
+    } finally {
+      await close();
+    }
+  });
 });

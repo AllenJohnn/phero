@@ -84,7 +84,21 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
 7. **Quality Gates & Docs**: Added `eslint.config.js` (`no-unused-vars`, `no-undef`, `eqeqeq`), `scripts/check-bundle-size.js`, `scripts/package-extension.js` (zero-dep `node:zlib` ZIP builder), CI integration (`.github/workflows/ci.yml`), rewritten `README.md`, `PRIVACY.md`, `SECURITY.md`, and updated `MANUAL_QA.md`.
 
 ## Failures / Blocked Items
-*(None yet — will record any blocked items or 3-attempt stop-and-preserve cases here.)*
+- Pre-existing Windows failure (unrelated to handoff loading-banner fix): `tests/shared/packaging.test.js` fails to transform `scripts/package-extension.js` (`SyntaxError: Invalid or unexpected token` on line 1 `#!/usr/bin/env node` shebang). Not modified as it is outside task scope.
+
+## Handoff Stuck-Loading-Banner Fix (Branch `main`)
+- **Branch note**: Fast-forwarded `main` from `074c805` to `agy-overhaul` (`9088437`) so `eslint` and the Playwright E2E suite were present; all subsequent work and pushes are strictly on `main`.
+- **Repro (Step 1)**: Added Playwright E2E test in `tests/e2e/handoff-delivery.spec.js` (`replaces loading banner with warning banner and fallback download/copy when chunk retrieval fails in file mode`). Against `9088437`, clearing `phero_handoff_db` after opening the Claude destination caused `PHERO_GET_PENDING_HANDOFF` to succeed (showing `"Preparing Claude…"`) and `PHERO_GET_HANDOFF_CHUNK` to return `null`; `InjectionCoordinator.checkAndPerformInjection` caught the thrown error at its outer `catch` and logged it without replacing the loading banner, leaving `"Preparing Claude…"` stuck forever (`TimeoutError: page.waitForFunction: Timeout 8000ms exceeded`).
+- **Fixes (Steps 2–6)**:
+  1. `842916e` (`fix(handoff)`): Logged exact null reasons (`not found`, `expired`, `targetTabId mismatch`, `destination mismatch`, IDB missing/expired) in `SessionStorageManager`, `BackgroundHandoffManager.getPendingHandoff`, and `BackgroundHandoffManager.getMarkdownChunk`. Relaxed `targetTabId` matching to allow unexpired handoffs whose destination provider matches (with fallback lookup by destination key and ID scan). Persisted pending handoff metadata to `chrome.storage.session` before `chrome.tabs.create` so an MV3 service worker restart cannot lose it. Forwarded `destinationProvider` in `PHERO_GET_HANDOFF_CHUNK`.
+  2. `884f514` (`fix(injection)`): Added 30s default timeout (`HANDOFF_FETCH_TIMEOUT_MS` / `DEFAULT_INJECTION_STEP_TIMEOUT_MS`) around `fetchChunkedMarkdownParts` and `attachMarkdownFiles` (downloading `.md` when parts are available and showing warning banner on timeout/error). Updated the outer `catch` in `InjectionCoordinator.checkAndPerformInjection` to always replace the loading banner with a warning banner (`role="alert"`) plus **Download .md** and **Copy continuation** fallbacks.
+  3. `14f6c2b` (`fix(injectors)`): Added shared `verifyInjectedPrompt(contentText, prompt)` in `src/shared/composer-utils.js` (normalizes whitespace and zero-width characters, verifies prefix match up to 40 chars) and switched `injectClaude` and `injectGemini` from hardcoded `"You are continuing"` / `"INSTRUCTIONS"` / `length > 50` checks to prefix verification.
+- **Verification (Step 7)**:
+  - `npm run lint`: passed (0 errors, 0 warnings).
+  - `npm run build`: passed (`dist/content.js` = `292883` bytes, `dist/background.js` = `123570` bytes).
+  - `npm run check:size`: passed (`+1.67%` over baseline `288069`, limit `+20%`).
+  - `npm test`: 47/49 test files passed (210/211 tests in full run); after replacing `vi.restoreAllMocks()` with `warnSpy.mockRestore()` in `tests/core/handoff.test.js`, all 50/50 tests across the 5 handoff/injection/adapter test files passed (`handoff.test.js`, `injection-coordinator-attach.test.js`, `handoff-transport.test.js`, `claude.test.js`, `gemini.test.js`). Only pre-existing `tests/shared/packaging.test.js` fails on Windows.
+  - `npm run test:e2e`: 12/12 Playwright extension E2E tests passed (`56.1s`), including the new stuck-banner repro test.
 
 ## Future
 - Migrate extension build to WXT / CRXJS / Plasmo.

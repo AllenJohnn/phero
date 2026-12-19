@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { sendChunkedHandoff, fetchChunkedMarkdownParts } from '@/core/storage/handoff-transport.js';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { sendChunkedHandoff, fetchChunkedMarkdownParts, HANDOFF_FETCH_TIMEOUT_MS } from '@/core/storage/handoff-transport.js';
 import { BackgroundHandoffManager } from '@/background/handoff-manager.js';
 import { HandoffIndexedDBStore, HandoffStorageQuotaError } from '@/core/storage/handoff-idb.js';
 
@@ -75,6 +75,23 @@ describe('Chunked Handoff Transport (12 MB+ end-to-end)', () => {
     await sendMessageFn({ type: 'PHERO_CLEAR_HANDOFF', handoffId: 'handoff-12mb', destinationProvider: 'claude' });
     expect(await manager.getPendingHandoff('claude', 777)).toBeNull();
     expect(await manager.getMarkdownChunk('handoff-12mb', { partIndex: 1, offset: 0 }, 777)).toBeNull();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('times out fetchChunkedMarkdownParts after 30s when background never responds', async () => {
+    vi.useFakeTimers();
+    const hangingSend = () => new Promise(() => {});
+
+    const fetchPromise = fetchChunkedMarkdownParts(
+      { handoffId: 'h-hang', destinationProvider: 'claude', partCount: 1, filenames: ['a.md'] },
+      hangingSend
+    );
+    const assertion = expect(fetchPromise).rejects.toMatchObject({ name: 'TimeoutError' });
+    await vi.advanceTimersByTimeAsync(HANDOFF_FETCH_TIMEOUT_MS + 10);
+    await assertion;
   });
 
   it('surfaces quota error cleanly when storage refuses chunk', async () => {

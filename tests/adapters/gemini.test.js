@@ -110,6 +110,30 @@ describe('Gemini Adapter', () => {
     expect(el.textContent).toContain('You are continuing');
     expect(el.textContent).toContain('INSTRUCTIONS');
   });
+  it('verifies short file-mode prompt by prefix match without legacy header markers', async () => {
+    const fixturePath = path.resolve(__dirname, '../fixtures/gemini-sample.html');
+    const html = fs.readFileSync(fixturePath, 'utf-8');
+    const dom = new JSDOM(html, {
+      url: 'https://gemini.google.com/app'
+    });
+    const shortFilePrompt = 'Read attached part-01.md then continue.';
+    const injection = await injectGemini(dom.window.document, shortFilePrompt);
+    expect(injection.success).toBe(true);
+    expect(injection.verified).toBe(true);
+    expect(injection.composerElement?.textContent).toContain('Read attached part-01.md');
+  });
+  it('returns verified: false when Gemini editor drops or alters injected prompt prefix', async () => {
+    const dom = new JSDOM('<!DOCTYPE html><html><body><textarea aria-label="Enter a prompt"></textarea></body></html>', {
+      url: 'https://gemini.google.com/app'
+    });
+    const ta = dom.window.document.querySelector('textarea');
+    Object.defineProperty(ta, 'value', {
+      get: () => 'wrong prefix text',
+      set: () => {}
+    });
+    const injection = await injectGemini(dom.window.document, 'Read attached part-01.md then continue.');
+    expect(injection.verified).toBe(false);
+  });
   it('handles incomplete history and provides honest warning', async () => {
     const dom = new JSDOM('<!DOCTYPE html><html><head><title>Gemini Long Chat</title></head><body><div class="chat-history"><user-query><div class="query-content">Only turn visible</div></user-query></div></body></html>', {
       url: 'https://gemini.google.com/app/chat-abc'

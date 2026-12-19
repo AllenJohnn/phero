@@ -1,8 +1,15 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { SessionStorageManager } from '@/core/storage/session.js';
+import { BackgroundHandoffManager } from '@/background/handoff-manager.js';
+import { HandoffIndexedDBStore } from '@/core/storage/handoff-idb.js';
+import { Logger } from '@/shared/logger.js';
 describe('Handoff Ephemeral Storage & Lifecycle', () => {
   beforeEach(async () => {
     await chrome.storage.session.clear();
+    Logger.setEnabled(false);
+  });
+  afterEach(() => {
+    Logger.setEnabled(false);
   });
   const mockPayload = {
     handoffId: 'test-session-999',
@@ -116,5 +123,80 @@ describe('Handoff Ephemeral Storage & Lifecycle', () => {
       listener({ type: 'PHERO_GET_PENDING_HANDOFF', destinationProvider: 'claude' }, { tab: { id: 202 } }, resolve);
     });
     expect(afterClear.handoff).toBeNull();
+  });
+
+  it('logs reason for null results in getPendingHandoff and getMarkdownChunk (not found, expired, targetTabId mismatch)', async () => {
+    Logger.setEnabled(true);
+    const warnSpy = vi.spyOn(Logger, 'warn');
+    const idb = new HandoffIndexedDBStore(null);
+    const manager = new BackgroundHandoffManager(idb);
+
+    // 1. Not found
+    expect(await manager.getPendingHandoff('claude', 501)).toBeNull();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('not found'), expect.any(Object));
+    expect(await manager.getMarkdownChunk('missing-id', { partIndex: 1, offset: 0 }, 501, 'claude')).toBeNull();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('not found'), expect.objectContaining({ handoffId: 'missing-id' }));
+
+    // 2. Expired
+    await SessionStorageManager.saveHandoff({
+      ...mockPayload,
+      handoffId: 'expired-mgr',
+      targetTabId: 501,
+      expiresAt: Date.now() - 1000
+    });
+    expect(await manager.getPendingHandoff('claude', 501)).toBeNull();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('expired'), expect.objectContaining({ handoffId: 'expired-mgr' }));
+
+    await SessionStorageManager.saveHandoff({
+      ...mockPayload,
+      handoffId: 'expired-chunk',
+      targetTabId: 501,
+      expiresAt: Date.now() - 1000
+    });
+    expect(await manager.getMarkdownChunk('expired-chunk', { partIndex: 1, offset: 0 }, 501, 'claude')).toBeNull();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('expired'), expect.objectContaining({ handoffId: 'expired-chunk' }));
+
+    // 3. targetTabId mismatch logged, allowed when destination matches and unexpired
+    await SessionStorageManager.saveHandoff({
+      ...mockPayload,
+      handoffId: 'mismatch-ok',
+      targetTabId: 501,
+      expiresAt: Date.now() + 60_000
+    });
+    await idb.saveParts('mismatch-ok', [{ partIndex: 1, totalParts: 1, filename: 'p1.md', content: '# Hi' }], Date.now() + 60_000);
+    const pending = await manager.getPendingHandoff('claude', 999);
+    expect(pending?.handoffId).toBe('mismatch-ok');
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('targetTabId mismatch'), expect.objectContaining({ handoffId: 'mismatch-ok' }));
+
+    const chunk = await manager.getMarkdownChunk('mismatch-ok', { partIndex: 1, offset: 0 }, 999, 'claude');
+    expect(chunk?.chunk).toBe('# Hi');
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('targetTabId mismatch'), expect.objectContaining({ handoffId: 'mismatch-ok' }));
+
+    // Destination mismatch still rejected
+    expect(await manager.getMarkdownChunk('mismatch-ok', { partIndex: 1, offset: 0 }, 999, 'gemini')).toBeNull();
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('destination mismatch'), expect.objectContaining({ handoffId: 'mismatch-ok' }));
+    warnSpy.mockRestore();
+  });
+
+  it('survives an MV3 service worker restart because pending handoff and chunks live in storage, not memory', async () => {
+    const sharedIdb = new HandoffIndexedDBStore(null);
+    const firstWorker = new BackgroundHandoffManager(sharedIdb);
+    chrome.tabs.create.mockResolvedValueOnce({ id: 808, url: 'https://claude.ai/new' });
+
+    await sharedIdb.saveParts('sw-restart-1', [{ partIndex: 1, totalParts: 1, filename: 'chat.md', content: '# Saved' }], Date.now() + 60_000);
+    await firstWorker.startHandoff({
+      ...mockPayload,
+      handoffId: 'sw-restart-1',
+      destinationProvider: 'claude',
+      hasIdbMarkdown: true,
+      partCount: 1
+    });
+
+    // Simulate MV3 service worker termination and cold restart with a brand new manager instance
+    const restartedWorker = new BackgroundHandoffManager(sharedIdb);
+    const pending = await restartedWorker.getPendingHandoff('claude', 808);
+    expect(pending?.handoffId).toBe('sw-restart-1');
+    const chunk = await restartedWorker.getMarkdownChunk('sw-restart-1', { partIndex: 1, offset: 0 }, 808, 'claude');
+    expect(chunk?.chunk).toBe('# Saved');
   });
 });

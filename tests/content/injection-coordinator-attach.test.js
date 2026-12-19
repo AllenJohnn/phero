@@ -1,12 +1,19 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { InjectionCoordinator } from '@/content/injection-coordinator.js';
+import { AdapterRegistry } from '@/adapters/registry.js';
+import * as fileAttach from '@/shared/file-attach.js';
 
 describe('InjectionCoordinator File Attachment Flow', () => {
   const shortPrompt = 'You are continuing a conversation.\n\nAttached file: part-01.md\nRead it completely before answering.\n\n=== INSTRUCTIONS ===\nContinue from where the conversation stopped; do not restart.';
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('fetches chunked .md from background, attaches via file input, inserts short prompt, and clears handoff', async () => {
@@ -115,5 +122,167 @@ describe('InjectionCoordinator File Attachment Flow', () => {
     const bannerHost = doc.getElementById('phero-injection-banner-host');
     expect(bannerHost?.shadowRoot?.querySelector('.text')?.textContent).toBe('Attach the downloaded file, then press send');
     clickSpy.mockRestore();
+  });
+
+  it('replaces loading banner with warning banner and download/copy fallback when chunk fetch fails', async () => {
+    const dom = new JSDOM(`
+      <html><body>
+        <div class="ProseMirror" contenteditable="true"><p><br></p></div>
+      </body></html>
+    `, { url: 'https://claude.ai/new' });
+    const doc = dom.window.document;
+
+    chrome.runtime.sendMessage.mockImplementation(async msg => {
+      if (msg.type === 'PHERO_GET_PENDING_HANDOFF') {
+        return {
+          handoff: {
+            handoffId: 'h-chunk-fail',
+            destinationProvider: 'claude',
+            deliveryMode: 'file',
+            hasIdbMarkdown: true,
+            partCount: 1,
+            filenames: ['part-01.md'],
+            shortPrompt
+          }
+        };
+      }
+      if (msg.type === 'PHERO_GET_HANDOFF_CHUNK') {
+        return { success: false, error: 'Handoff markdown chunk not found or expired' };
+      }
+      return { success: true };
+    });
+
+    await InjectionCoordinator.checkAndPerformInjection('claude', doc);
+
+    const bannerHost = doc.getElementById('phero-injection-banner-host');
+    const bannerText = bannerHost?.shadowRoot?.textContent || '';
+    expect(bannerText).not.toContain('Preparing Claude');
+    expect(bannerHost?.shadowRoot?.querySelector('[data-banner-type="warning"]')).not.toBeNull();
+    expect(bannerHost?.shadowRoot?.getElementById('btn-download')).not.toBeNull();
+    expect(bannerHost?.shadowRoot?.getElementById('btn-copy')).not.toBeNull();
+  });
+
+  it('replaces loading banner with warning banner when fetchChunkedMarkdownParts times out', async () => {
+    vi.useFakeTimers();
+    const dom = new JSDOM(`
+      <html><body>
+        <div class="ProseMirror" contenteditable="true"><p><br></p></div>
+      </body></html>
+    `, { url: 'https://claude.ai/new' });
+    const doc = dom.window.document;
+
+    chrome.runtime.sendMessage.mockImplementation(msg => {
+      if (msg.type === 'PHERO_GET_PENDING_HANDOFF') {
+        return Promise.resolve({
+          handoff: {
+            handoffId: 'h-fetch-timeout',
+            destinationProvider: 'claude',
+            deliveryMode: 'file',
+            hasIdbMarkdown: true,
+            partCount: 1,
+            filenames: ['part-01.md'],
+            shortPrompt
+          }
+        });
+      }
+      if (msg.type === 'PHERO_GET_HANDOFF_CHUNK') {
+        return new Promise(() => {}); // hang forever
+      }
+      return Promise.resolve({ success: true });
+    });
+
+    const promise = InjectionCoordinator.checkAndPerformInjection('claude', doc);
+    await vi.advanceTimersByTimeAsync(30050);
+    await promise;
+
+    const bannerHost = doc.getElementById('phero-injection-banner-host');
+    const bannerText = bannerHost?.shadowRoot?.textContent || '';
+    expect(bannerText).not.toContain('Preparing Claude');
+    expect(bannerText).toContain('timed out');
+    expect(bannerHost?.shadowRoot?.getElementById('btn-download')).not.toBeNull();
+    expect(bannerHost?.shadowRoot?.getElementById('btn-copy')).not.toBeNull();
+  });
+
+  it('downloads .md and replaces loading banner with warning banner when attachMarkdownFiles times out', async () => {
+    vi.useFakeTimers();
+    const dom = new JSDOM(`
+      <html><body>
+        <div class="ProseMirror" contenteditable="true"><p><br></p></div>
+      </body></html>
+    `, { url: 'https://claude.ai/new' });
+    const doc = dom.window.document;
+    const downloadSpy = vi.spyOn(fileAttach, 'triggerMarkdownDownloads').mockImplementation(() => {});
+    vi.spyOn(fileAttach, 'attachMarkdownFiles').mockImplementation(() => new Promise(() => {}));
+
+    chrome.runtime.sendMessage.mockImplementation(async msg => {
+      if (msg.type === 'PHERO_GET_PENDING_HANDOFF') {
+        return {
+          handoff: {
+            handoffId: 'h-attach-timeout',
+            destinationProvider: 'claude',
+            deliveryMode: 'file',
+            hasIdbMarkdown: true,
+            partCount: 1,
+            filenames: ['part-01.md'],
+            shortPrompt
+          }
+        };
+      }
+      if (msg.type === 'PHERO_GET_HANDOFF_CHUNK') {
+        return {
+          success: true,
+          chunkData: { partIndex: 1, totalParts: 1, filename: 'part-01.md', chunk: '# Full Transcript', partDone: true, done: true }
+        };
+      }
+      return { success: true };
+    });
+
+    const promise = InjectionCoordinator.checkAndPerformInjection('claude', doc);
+    await vi.advanceTimersByTimeAsync(30050);
+    await promise;
+
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
+    const bannerHost = doc.getElementById('phero-injection-banner-host');
+    const bannerText = bannerHost?.shadowRoot?.textContent || '';
+    expect(bannerText).not.toContain('Preparing Claude');
+    expect(bannerText).toContain('timed out');
+    expect(bannerHost?.shadowRoot?.getElementById('btn-download')).not.toBeNull();
+    expect(bannerHost?.shadowRoot?.getElementById('btn-copy')).not.toBeNull();
+  });
+
+  it('replaces loading banner with warning banner and download/copy fallback on unexpected outer catch error', async () => {
+    const dom = new JSDOM(`
+      <html><body>
+        <div class="ProseMirror" contenteditable="true"><p><br></p></div>
+      </body></html>
+    `, { url: 'https://claude.ai/new' });
+    const doc = dom.window.document;
+    const registry = AdapterRegistry.getInstance();
+    const claudeAdapter = registry.getAdapter('claude');
+    vi.spyOn(claudeAdapter, 'injectPrompt').mockRejectedValueOnce(new Error('Unexpected DOM crash'));
+
+    chrome.runtime.sendMessage.mockImplementation(async msg => {
+      if (msg.type === 'PHERO_GET_PENDING_HANDOFF') {
+        return {
+          handoff: {
+            handoffId: 'h-outer-err',
+            destinationProvider: 'claude',
+            deliveryMode: 'text',
+            hasIdbMarkdown: false,
+            continuationPrompt: shortPrompt
+          }
+        };
+      }
+      return { success: true };
+    });
+
+    await InjectionCoordinator.checkAndPerformInjection('claude', doc);
+
+    const bannerHost = doc.getElementById('phero-injection-banner-host');
+    const bannerText = bannerHost?.shadowRoot?.textContent || '';
+    expect(bannerText).not.toContain('Preparing Claude');
+    expect(bannerHost?.shadowRoot?.querySelector('[data-banner-type="warning"]')).not.toBeNull();
+    expect(bannerText).toContain('Unexpected DOM crash');
+    expect(bannerHost?.shadowRoot?.getElementById('btn-copy')).not.toBeNull();
   });
 });
