@@ -76,6 +76,9 @@ npm run test:watch  # Watch mode Vitest
 npm run test:e2e    # Run Playwright MV3 extension E2E tests against mock providers
 npm run lint        # Run ESLint flat config checks (no-unused-vars, no-undef, eqeqeq)
 npm run check:size  # Verify dist/content.js stays within +20% of baseline size
+npm run check       # Run lint + unit tests + build + bundle-size gate
+npm run demo        # Start local mock provider server (300-msg demo chat, no accounts)
+npm run eval        # Run automated capture evaluation matrix (supports --quick / --write)
 npm run package     # Production build + create phero-<version>.zip from dist/
 npm run verify:export -- <export.zip|conversations.json> "<id-or-title>" report.json  # Verify capture against official export
 ```

@@ -44,6 +44,15 @@ Run `npm run build` and load `dist/` as an unpacked extension in `chrome://exten
 
 ---
 
+### 1.5 Import/Export, Demo Mode, Recent Captures & Clear All Data (v0.4.0)
+1. **Demo mode**: Run `npm run demo` and open `http://127.0.0.1:4173` — verify mock ChatGPT (300 msgs), Claude, and Gemini pages load with zero accounts.
+2. **Import conversation**: Open popup → click **Import conversation (.md / .json / .zip)** → select a PHERO `.md`, `.json`, ChatGPT `conversations.json`/`.zip`, or Claude export → confirm searchable list (title, date, message count) and handoff preview (**What gets sent** with estimated tokens).
+3. **Recent captures & Last handoff**: After capturing and handing off, reopen popup and verify **Last handoff** and **Recent captures** list only metadata (no message text) and clear cleanly.
+4. **Settings Export/Import & Clear All**: In Settings → Diagnostics, test **Export settings**, **Import settings**, **Reset to defaults**, and **Clear all PHERO data now**.
+5. **Claude & Gemini verification**: Capture on Claude and Gemini and confirm `COMPLETE` / `PARTIAL` / `UNKNOWN` badges and expandable **How we verified this** checks display accurately without claiming `COMPLETE` without proof.
+
+---
+
 ## 2. Diagnostics, Selector Health & Sanitized Sample Recording (Task 2)
 
 ### 2.1 Copy Diagnostic Info (Popup)

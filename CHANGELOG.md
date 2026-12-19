@@ -2,6 +2,18 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.4.0] — 2026-12-19
+
+### Added
+- **Cross-Provider Verification & Destination Limits**: `src/core/capture/provider-verifier.js` for Claude (`uuid`/`parent_message_uuid` chain, duplicates, order) and Gemini (top + quiet-period proof required for `COMPLETE`), centralized `src/core/context/destination-limits.js` (single source of truth for ChatGPT/Claude/Gemini limits), and `(n parts)` destination banner.
+- **Offline Import & Export (`src/core/context/conversation-io.js`, `ImportPanel.jsx`)**: Single-file `.md` (front matter + TOC + dynamic fences), token-free `.json`, browser-native `.zip` decompression via `DecompressionStream`, searchable conversation picker, and `ENDPOINT_CHANGED` fallback button.
+- **Demo Mode & Evaluation Matrix**: `npm run demo` (`scripts/demo-server.mjs`, 300-msg local mock server) and `npm run eval` (`scripts/eval-matrix.mjs`, automated matrix writing directly to `docs/EVALUATION.md`).
+- **Resilient Capture & UX Polish**: 8-retry exponential backoff (`500ms→30s`), `refreshOn403` scoped to ChatGPT, adaptive inter-page delay, 3× `60s` cooldown resume rounds, legacy mapping fallback, incremental DOM fallback stopping at oldest API ID (`"612 msgs: 600 API + 12 DOM"`), jump-scroll to top, ETA after 3 samples, plain-language error copy (zero `"cursor"` jargon), **What gets sent** token estimate, **Last handoff**, **Recent captures** (metadata-only, max 10), **Export/Import settings**, and **Clear all PHERO data now**.
+- **Store Readiness & MCA Documentation**: `store/` (`LISTING.md`, `PERMISSIONS.md`, `PRIVACY-PRACTICES.md`, `SUPPORT.md`), `CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/capture_incomplete.md`, expanded Mermaid diagrams in `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/LIMITATIONS.md`, and `docs/REPORT-OUTLINE.md`.
+
+### Fixed
+- **Windows Packaging Test**: Removed shebangs from `scripts/package-extension.js` and `scripts/check-bundle-size.js`, added `listZipEntries()` checks, added `beforeAll` build guard, and added `npm run check`. All unit tests pass on Windows.
+
 ## [0.3.0] — 2026-12-19
 
 ### Added

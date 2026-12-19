@@ -1,52 +1,94 @@
-# PHERO Architecture & Verification Flow
+# PHERO Architecture Diagrams
 
-PHERO runs entirely inside the browser as a Chrome Manifest V3 extension with zero backend servers and zero third-party telemetry.
+PHERO is a zero-backend Chrome Manifest V3 extension that transfers AI conversations between ChatGPT, Claude, and Gemini locally.
 
-## Completeness Verification & Fallback Chain
+## 1. Component Diagram
 
-The diagram below shows how ChatGPT captures proceed from the primary v2 flat API through schema validation, completeness verification, legacy mapping fallback, DOM scroll merging, and final re-verification before packaging Markdown for handoff.
+```mermaid
+flowchart LR
+    Popup["Popup UI (React)"] <--> CS["Content Script (src/content/index.js)"]
+    Pill["FloatingPill (Shadow DOM)"] <--> CS
+    CS --> Adapters["Provider Adapters (ChatGPT / Claude / Gemini)"]
+    Adapters --> Core["Core Capture & Verification"]
+    Core --> IO["Markdown / JSON / ZIP I/O"]
+    IO --> Transport["Chunked Transport (<=512KB IPC)"]
+    Transport <--> BG["MV3 Service Worker (handoff-manager.js)"]
+    BG <--> IDB["IndexedDB (phero_handoff_db)"]
+    BG <--> Session["chrome.storage.session"]
+    BG --> Dest["Destination Tab (InjectionCoordinator)"]
+```
+
+## 2. Capture State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> ApiV2: Capture started
+    ApiV2 --> Verified: has_previous_page == false
+    ApiV2 --> Cooldown: 429 / 5xx / Network (<=3 rounds, 60s)
+    Cooldown --> ApiV2: Resume last good cursor
+    Cooldown --> Legacy: Exhausted cooldown rounds
+    Legacy --> Verified: Full tree returned
+    Legacy --> IncrementalDOM: Legacy unavailable/partial
+    IncrementalDOM --> Merged: Reached oldest API id or top+quiet
+    Merged --> Verified: Re-run verifyCapture
+    Verified --> Complete: All core checks pass
+    Verified --> Partial: Any core check fails
+    Verified --> Unknown: Missing proof metadata
+    ApiV2 --> Cancelled: User AbortSignal
+    Cooldown --> Cancelled: User AbortSignal
+    IncrementalDOM --> Cancelled: User AbortSignal
+```
+
+## 3. Handoff Sequence & Fallback Chain
 
 ```mermaid
 sequenceDiagram
     actor User
     participant Popup as Popup / FloatingPill
-    participant CS as Content Script (extractor.js)
+    participant CS as Content Script
     participant API as ChatGPT API v2
-    participant Legacy as ChatGPT Legacy Mapping
-    participant DOM as DOM Scroll Engine
-    participant Verifier as verifyCapture + Report
+    participant Legacy as Legacy Mapping API
+    participant DOM as Incremental DOM Scroll
+    participant BG as Background SW + IDB
+    participant Dest as Destination Tab
 
     User->>Popup: Capture & Choose Destination
     Popup->>CS: PHERO_CAPTURE_CONVERSATION
-    CS->>API: GET /api/auth/session (in-memory token)
-    CS->>API: GET /backend-api/conversations/{id} (paginated)
-    API-->>CS: messages[], current_node, page_info
-    CS->>CS: validateChatGPTApiResponse (schema-guard)
-    CS->>Verifier: verifyCapture(checks a-g) + SHA-256 report
-
-    alt status == COMPLETE
-        Verifier-->>CS: COMPLETE + verificationReport
-    else status == PARTIAL (not AUTH_EXPIRED)
-        CS->>CS: savePartialCaptureResume (10-min tab cache)
-        CS->>Legacy: GET /backend-api/conversation/{id}
-        Legacy-->>CS: mapping tree + current_node
-        CS->>Verifier: verifyCapture(active branch)
-        alt still PARTIAL and DOM available
-            CS->>DOM: Scroll to top, hydrate virtualized turns
-            DOM-->>CS: domMessages[]
-            CS->>CS: mergeApiAndDomMessages (by ID / overlap)
-            CS->>Verifier: Re-run verifyCapture on merged chain + methodRanges
+    CS->>API: Paginated fetch (8 retries, adaptive delay)
+    alt API fails after retries
+        CS->>API: Cooldown 60s x 3, resume last good cursor
+        alt Still partial
+            CS->>Legacy: GET /backend-api/conversation/{id}
+            alt Still partial
+                CS->>DOM: Jump-scroll, stop at oldest API id, merge
+            end
         end
     end
-
-    Verifier-->>Popup: status, checks[], roleCounts, verificationReport
-    Popup->>User: CaptureSummaryCard (COMPLETE / PARTIAL / UNKNOWN)
+    CS->>CS: verifyCapture + SHA-256 report
+    Popup->>CS: PHERO_TRIGGER_HANDOFF
+    CS->>BG: Stream .md chunks (<=512KB) to IDB + metadata to session
+    BG->>Dest: Open tab & attach .md (30s timeout, fallback banner)
+    Dest->>User: Review attached file, then press Send
 ```
 
-## Key Subsystems
+## 4. Import Flow
 
-- **Capture Orchestration**: `src/core/capture/` standardizes the result contract (`COMPLETE`, `PARTIAL`, `UNKNOWN`), scroll orchestration, and deduplication.
-- **Completeness Proof**: `src/adapters/chatgpt/completeness.js` evaluates checks a–g independently (`PAGINATION_END`, `HEAD_IS_ROOT`, `TAIL_IS_CURRENT`, `CHAIN_INTEGRITY`, `NO_DUPLICATES`, `ORDER`, `CURSOR_PROGRESS`, `COUNT_CONSISTENCY`).
-- **Verification Report & Export Verifier**: `src/adapters/chatgpt/verification-report.js` hashes message IDs with SHA-256; `scripts/verify-against-export.mjs` compares that report against an official ChatGPT `conversations.json` / `.zip` export offline.
-- **Chunked Transfer**: `src/core/storage/handoff-idb.js` and `src/core/storage/handoff-transport.js` stream multi-part `.md` payloads in `<= 512 KB` IPC chunks while keeping `chrome.storage.session` metadata tiny and resilient to MV3 service worker restarts.
-- **Injection & Error Recovery**: `src/content/injection-coordinator.js` enforces 30s timeouts on chunk fetch and attachment, verifies prompt placement by normalized prefix match, and always replaces the loading banner with a warning banner and download/copy fallback on error.
+```mermaid
+flowchart LR
+    File["User File (.md / .json / .zip)"] --> Parser["conversation-io.js"]
+    Parser --> List["Searchable Conversation List"]
+    List --> Summary["CaptureSummaryCard (What gets sent)"]
+    Summary --> Pipeline["Same Chunked Handoff Pipeline"]
+```
+
+## 5. Data Lifecycle
+
+```mermaid
+flowchart LR
+    Active["Capture in Memory"] --> Staged["IndexedDB (chunks) + session storage (metadata)"]
+    Staged --> Consumed["Destination Tab Attaches & Clears"]
+    Staged --> Expired["TTL Expiry (5 min after dest load)"]
+    Staged --> Startup["Browser Startup Purge"]
+    Staged --> Manual["User: Clear all PHERO data now"]
+```
