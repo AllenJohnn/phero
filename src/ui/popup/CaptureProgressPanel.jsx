@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { SpinnerIcon } from '../icons/index.jsx';
 
 function formatElapsed(elapsedMs = 0) {
@@ -11,16 +11,46 @@ function formatElapsed(elapsedMs = 0) {
   return `${mins}m ${String(secs).padStart(2, '0')}s`;
 }
 
+function estimateEtaText(samples, estimatedTotal) {
+  if (!Array.isArray(samples) || samples.length < 3) return null;
+  const first = samples[0];
+  const last = samples[samples.length - 1];
+  const deltaCount = (last.count ?? 0) - (first.count ?? 0);
+  const deltaMs = (last.elapsed ?? 0) - (first.elapsed ?? 0);
+  if (deltaCount <= 0 || deltaMs <= 0) return null;
+  const ratePerSec = deltaCount / (deltaMs / 1000);
+  if (typeof estimatedTotal === 'number' && estimatedTotal > last.count) {
+    const remainingSec = Math.ceil((estimatedTotal - last.count) / ratePerSec);
+    return `~${formatElapsed(remainingSec * 1000)} ETA`;
+  }
+  return `${Math.round(ratePerSec)} msgs/s`;
+}
+
 export const CaptureProgressPanel = ({ progress = {}, destinationName = 'destination', onCancel }) => {
+  const samplesRef = useRef([]);
   const method = progress.method || 'API';
   const messagesCaptured = progress.messagesCaptured ?? 0;
-  const elapsed = formatElapsed(progress.elapsed ?? 0);
+  const elapsedMs = progress.elapsed ?? 0;
+  const elapsed = formatElapsed(elapsedMs);
+
+  const prevSamples = samplesRef.current;
+  const lastSample = prevSamples[prevSamples.length - 1];
+  if (!lastSample || lastSample.count !== messagesCaptured || lastSample.elapsed !== elapsedMs) {
+    samplesRef.current = [...prevSamples.slice(-19), { count: messagesCaptured, elapsed: elapsedMs }];
+  }
+
+  const etaText = progress.etaText || estimateEtaText(samplesRef.current, progress.estimatedTotal);
   const phaseText =
-    progress.phase === 'pages'
+    progress.statusText ||
+    (progress.stage === 'legacy'
+      ? 'Fetching full tree via legacy endpoint…'
+      : progress.stage === 'cooldown'
+      ? 'Cooling down before retrying API…'
+      : progress.phase === 'pages'
       ? `Fetching history pages (${progress.pagesFetched || 1})…`
       : method === 'DOM'
       ? 'Scrolling conversation history…'
-      : 'Capturing full conversation…';
+      : 'Capturing full conversation…');
 
   return (
     <div
@@ -31,11 +61,11 @@ export const CaptureProgressPanel = ({ progress = {}, destinationName = 'destina
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <SpinnerIcon size={14} className="text-[#3B82F6] shrink-0" />
-          <span className="text-xs font-medium text-[#F4F4F6] truncate">
+          <span className="text-xs font-medium text-[#F4F4F6] truncate" title={phaseText}>
             {phaseText}
           </span>
         </div>
-        <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-[#18181B] border border-[#27272A] text-[#A1A1AA]">
+        <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-[#18181B] border border-[#27272A] text-[#A1A1AA] shrink-0">
           {method}
         </span>
       </div>
@@ -43,11 +73,16 @@ export const CaptureProgressPanel = ({ progress = {}, destinationName = 'destina
       <div className="grid grid-cols-2 gap-2 text-[11px] text-[#A1A1AA]">
         <div className="px-2 py-1.5 rounded bg-[#09090B] border border-[#1E1E22]">
           <div className="text-[10px] text-[#9494A3]">Messages captured</div>
-          <div className="text-xs font-semibold text-[#F4F4F6]">{messagesCaptured}</div>
+          <div className="text-xs font-semibold text-[#F4F4F6]">
+            {progress.progressLabel || messagesCaptured}
+          </div>
         </div>
         <div className="px-2 py-1.5 rounded bg-[#09090B] border border-[#1E1E22]">
           <div className="text-[10px] text-[#9494A3]">Elapsed</div>
-          <div className="text-xs font-semibold text-[#F4F4F6]">{elapsed}</div>
+          <div className="text-xs font-semibold text-[#F4F4F6]">
+            {elapsed}
+            {etaText ? <span className="text-[10px] font-normal text-[#A1A1AA] ml-1">({etaText})</span> : null}
+          </div>
         </div>
         {typeof progress.pagesFetched === 'number' && progress.pagesFetched > 0 && (
           <div className="col-span-2 px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22] flex items-center justify-between">

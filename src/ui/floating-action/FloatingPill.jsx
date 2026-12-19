@@ -91,6 +91,9 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
     e?.stopPropagation?.();
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
+    try {
+      window.dispatchEvent(new CustomEvent('phero:cancel-capture'));
+    } catch {}
     setCaptureProgress(null);
     setStatus('idle');
     setStatusText('');
@@ -257,11 +260,18 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
   return (
     <div className="fixed bottom-5 right-5 z-[999999] font-sans antialiased select-none" aria-live="polite">
       {status === 'extracting' && captureProgress && (
-        <div className="mb-2 w-60 rounded-xl border border-[#232326] bg-[#09090B]/95 p-2.5 text-[#F4F4F6] shadow-2xl backdrop-blur-md flex items-center justify-between gap-2 text-[11px]">
+        <div className="mb-2 w-64 rounded-xl border border-[#232326] bg-[#09090B]/95 p-2.5 text-[#F4F4F6] shadow-2xl backdrop-blur-md flex items-center justify-between gap-2 text-[11px]">
           <div className="min-w-0">
             <div className="font-medium text-[#F4F4F6] truncate">
-              {captureProgress.method || 'API'} · {captureProgress.pagesFetched ? `${captureProgress.pagesFetched}p · ` : ''}{captureProgress.messagesCaptured ?? 0} msgs
+              {captureProgress.progressLabel
+                ? `${captureProgress.method || 'DOM'} · ${captureProgress.progressLabel}`
+                : `${captureProgress.method || 'API'} · ${captureProgress.pagesFetched ? `${captureProgress.pagesFetched}p · ` : ''}${captureProgress.messagesCaptured ?? 0} msgs`}
             </div>
+            {captureProgress.statusText && (
+              <div className="text-[10px] text-amber-300 truncate" title={captureProgress.statusText}>
+                {captureProgress.statusText}
+              </div>
+            )}
             <div className="text-[#A1A1AA]">
               Elapsed {formatElapsedShort(captureProgress.elapsed)}
             </div>

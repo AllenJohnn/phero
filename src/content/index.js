@@ -520,6 +520,10 @@ function startLifecycleManager() {
   window.addEventListener('hashchange', onNavOrVisibility);
   window.addEventListener('pagehide', cleanupOnUnload);
   window.addEventListener('beforeunload', cleanupOnUnload);
+  window.addEventListener('phero:cancel-capture', () => {
+    activeCaptureController?.abort();
+    activeHandoffController?.abort();
+  });
 
   lifecycleIntervalId = setInterval(() => {
     try {

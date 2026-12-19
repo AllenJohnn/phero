@@ -24,6 +24,37 @@ describe('Popup sub-panels', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it('shows merged API+DOM count, stop reason statusText, legacy method, pages fetched, and ETA after 3 samples', () => {
+    const { rerender } = render(
+      <CaptureProgressPanel
+        destinationName="Claude"
+        progress={{ method: 'API', pagesFetched: 6, messagesCaptured: 600, elapsed: 1000, statusText: 'API stopped at page 6: RATE_LIMITED, switching to legacy' }}
+        onCancel={vi.fn()}
+      />
+    );
+    expect(screen.getByText('API stopped at page 6: RATE_LIMITED, switching to legacy')).toBeInTheDocument();
+    expect(screen.getByText('6')).toBeInTheDocument();
+
+    rerender(
+      <CaptureProgressPanel
+        destinationName="Claude"
+        progress={{ method: 'legacy', pagesFetched: 6, messagesCaptured: 606, elapsed: 2000 }}
+        onCancel={vi.fn()}
+      />
+    );
+    expect(screen.getByText('legacy')).toBeInTheDocument();
+
+    rerender(
+      <CaptureProgressPanel
+        destinationName="Claude"
+        progress={{ method: 'DOM', pagesFetched: 6, messagesCaptured: 612, elapsed: 3000, progressLabel: '612 msgs: 600 API + 12 DOM', estimatedTotal: 636 }}
+        onCancel={vi.fn()}
+      />
+    );
+    expect(screen.getByText('612 msgs: 600 API + 12 DOM')).toBeInTheDocument();
+    expect(screen.getByText(/ETA/)).toBeInTheDocument();
+  });
+
   it('renders CaptureSummaryCard with PARTIAL warning requiring explicit Send anyway and very large chat options', () => {
     const onConfirmSend = vi.fn();
     const onChangeDeliveryMode = vi.fn();
