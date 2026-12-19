@@ -21,9 +21,18 @@ import {
   getDeliveryModePreference,
   saveDeliveryModePreference
 } from '../../core/storage/settings.js';
+import {
+  recordRecentCapture,
+  getRecentCaptures,
+  clearRecentCaptures,
+  recordLastHandoff,
+  getLastHandoff,
+  clearAllPheroData
+} from '../../core/storage/recent-captures.js';
 import { CaptureProgressPanel } from './CaptureProgressPanel.jsx';
 import { CaptureSummaryCard } from './CaptureSummaryCard.jsx';
 import { OptionsPanel } from './OptionsPanel.jsx';
+import { ImportPanel } from './ImportPanel.jsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
 import { formatActionableError, buildDiagnosticInfo } from './error-helper.js';
 
@@ -43,6 +52,9 @@ const PopupInner = () => {
   const [conversationState, setConversationState] = useState(null);
   const [exportingType, setExportingType] = useState(null);
   const [showOptions, setShowOptions] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [recentCaptures, setRecentCaptures] = useState([]);
+  const [lastHandoff, setLastHandoff] = useState(null);
   const [settings, setSettings] = useState(null);
   const [copiedDiag, setCopiedDiag] = useState(false);
   const [showSelectorHealth, setShowSelectorHealth] = useState(false);
@@ -67,6 +79,8 @@ const PopupInner = () => {
       try {
         const loadedSettings = await getSettings();
         setSettings(loadedSettings);
+        setRecentCaptures(await getRecentCaptures().catch(() => []));
+        setLastHandoff(await getLastHandoff().catch(() => null));
         const savedMode = await getDeliveryModePreference();
         if (savedMode === 'file' || savedMode === 'text') {
           setDeliveryMode(savedMode);
@@ -179,6 +193,13 @@ const PopupInner = () => {
       }
 
       setCapturedSummary(response.summary);
+      recordRecentCapture({
+        title: response.summary.title,
+        provider: providerId,
+        completeness: response.summary.completeness,
+        messageCount: response.summary.stats?.messages ?? 0,
+        method: response.summary.method
+      }).then(list => setRecentCaptures(list)).catch(() => {});
       if (response.summary.canInlineText === false) {
         setDeliveryMode('file');
       } else if (response.summary.deliveryMode === 'text' || response.summary.deliveryMode === 'file') {
@@ -237,6 +258,10 @@ const PopupInner = () => {
         const isPartial =
           response.isComplete === false ||
           (capturedSummary && capturedSummary.completeness && capturedSummary.completeness !== 'COMPLETE');
+        recordLastHandoff({
+          provider: pendingDest,
+          status: isPartial ? 'PARTIAL' : 'COMPLETE'
+        }).then(h => setLastHandoff(h)).catch(() => {});
         if (isPartial) {
           setWarningMessage(
             response.warning ||
@@ -401,7 +426,34 @@ const PopupInner = () => {
         <OptionsPanel
           settings={settings}
           onUpdateSettings={handleUpdateSettings}
+          onClearAllData={async () => {
+            await clearAllPheroData();
+            setRecentCaptures([]);
+            setLastHandoff(null);
+            setSettings(await getSettings());
+          }}
           onClose={() => setShowOptions(false)}
+        />
+      ) : showImport ? (
+        <ImportPanel
+          includeToolAndSystem={Boolean(settings?.includeToolAndSystem)}
+          onSelectConversation={item => {
+            setShowImport(false);
+            setCapturedSummary({
+              title: item.title,
+              completeness: 'UNKNOWN',
+              isComplete: false,
+              method: 'import',
+              warnings: ['Imported locally from file.'],
+              stats: { messages: item.messageCount, codeBlocks: 0, images: 0, files: 0, branches: 0 },
+              totalBytes: JSON.stringify(item.conversation).length,
+              partCount: 1,
+              deliveryMode: 'file',
+              canInlineText: false
+            });
+            setPendingDest(item.sourceProvider === 'claude' ? 'chatgpt' : 'claude');
+          }}
+          onClose={() => setShowImport(false)}
         />
       ) : loading ? (
         <div className="space-y-2 py-2" role="status" aria-label="Detecting workspace">
@@ -536,6 +588,47 @@ const PopupInner = () => {
             </button>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setShowImport(true)}
+            className="w-full px-2.5 py-1.5 rounded-md bg-[#111113] hover:bg-[#18181B] border border-[#232326] text-[11px] font-medium text-[#E4E4E7] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-colors"
+          >
+            Import conversation (.md / .json / .zip)
+          </button>
+
+          {lastHandoff && (
+            <div className="px-2 py-1 rounded bg-[#141416] border border-[#1E1E22] text-[10px] text-[#A1A1AA] flex items-center justify-between">
+              <span>Last handoff: <strong className="text-[#F4F4F6]">{lastHandoff.provider}</strong></span>
+              <span>{lastHandoff.status}</span>
+            </div>
+          )}
+
+          {recentCaptures.length > 0 && !capturing && !capturedSummary && (
+            <details className="px-2 py-1 rounded bg-[#141416] border border-[#1E1E22] text-[10px] text-[#A1A1AA]">
+              <summary className="cursor-pointer font-medium text-[#D4D4D8] flex items-center justify-between">
+                <span>Recent captures ({recentCaptures.length})</span>
+              </summary>
+              <div className="mt-1 space-y-1">
+                {recentCaptures.slice(0, 5).map((r, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2 truncate">
+                    <span className="truncate text-[#F4F4F6]">{r.title}</span>
+                    <span className="shrink-0">{r.messageCount} · {r.completeness}</span>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await clearRecentCaptures();
+                    setRecentCaptures([]);
+                  }}
+                  className="text-[10px] text-rose-300 hover:underline cursor-pointer"
+                >
+                  Clear recent captures
+                </button>
+              </div>
+            </details>
+          )}
+
           <div className="pt-1 border-t border-[#1E1E22] space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <button
@@ -608,10 +701,13 @@ const PopupInner = () => {
                 {errorInfo.code === 'ENDPOINT_CHANGED' && (
                   <button
                     type="button"
-                    onClick={() => handleExport('md')}
+                    onClick={() => {
+                      setErrorInfo(null);
+                      setShowImport(true);
+                    }}
                     className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-200 hover:text-white underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
                   >
-                    <span>Download .md / use export</span>
+                    <span>Import from export</span>
                   </button>
                 )}
                 <button

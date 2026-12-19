@@ -52,6 +52,7 @@ export const CaptureSummaryCard = ({
   const endDate = formatShortDate(summary?.dateRange?.end);
   const dateRangeLabel = startDate && endDate ? (startDate === endDate ? startDate : `${startDate} – ${endDate}`) : null;
   const totalMsgCount = stats.messages ?? 0;
+  const approxTokens = Math.max(1, Math.round((summary?.totalBytes || 0) / 4));
 
   const warnings = Array.isArray(summary?.warnings) && summary.warnings.length > 0
     ? summary.warnings
@@ -125,14 +126,20 @@ export const CaptureSummaryCard = ({
       </dl>
 
       {roleCounts && (
-        <div className="px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22] text-[10px] text-[#A1A1AA] flex flex-wrap gap-x-2 gap-y-0.5">
-          <span>User: <strong className="text-[#F4F4F6]">{roleCounts.user ?? 0}</strong></span>
-          <span>Assistant: <strong className="text-[#F4F4F6]">{roleCounts.assistant ?? 0}</strong></span>
-          <span>System: <strong className="text-[#F4F4F6]">{roleCounts.system ?? 0}</strong></span>
-          <span>Tool: <strong className="text-[#F4F4F6]">{roleCounts.tool ?? 0}</strong></span>
-          {(roleCounts.hidden ?? 0) > 0 && (
-            <span>Hidden: <strong className="text-[#F4F4F6]">{roleCounts.hidden}</strong></span>
-          )}
+        <div className="px-2 py-1.5 rounded bg-[#09090B] border border-[#1E1E22] text-[10px] text-[#A1A1AA] space-y-1">
+          <div className="flex items-center justify-between text-[#D4D4D8] font-medium">
+            <span>What gets sent</span>
+            <span>~{approxTokens.toLocaleString()} tokens (estimate)</span>
+          </div>
+          <div className="flex flex-wrap gap-x-2 gap-y-0.5">
+            <span>User: <strong className="text-[#F4F4F6]">{roleCounts.user ?? 0}</strong></span>
+            <span>Assistant: <strong className="text-[#F4F4F6]">{roleCounts.assistant ?? 0}</strong></span>
+            <span>System: <strong className="text-[#F4F4F6]">{roleCounts.system ?? 0}</strong></span>
+            <span>Tool: <strong className="text-[#F4F4F6]">{roleCounts.tool ?? 0}</strong></span>
+            {(roleCounts.hidden ?? 0) > 0 && (
+              <span>Hidden: <strong className="text-[#F4F4F6]">{roleCounts.hidden}</strong></span>
+            )}
+          </div>
         </div>
       )}
 

@@ -14,7 +14,35 @@ const LARGE_CHAT_THRESHOLD_OPTIONS = [
   { label: '16 MB warning threshold', value: 16 * 1024 * 1024 }
 ];
 
-export const OptionsPanel = ({ settings, onUpdateSettings, onClose, version = '0.3.0' }) => {
+export const OptionsPanel = ({
+  settings,
+  onUpdateSettings,
+  onClearAllData,
+  onClose,
+  version = '0.4.0'
+}) => {
+  const handleExportSettings = () => {
+    try {
+      const blob = new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'phero-settings.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 500);
+    } catch {}
+  };
+
+  const handleImportSettings = async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (parsed && typeof parsed === 'object') {
+        onUpdateSettings(parsed);
+      }
+    } catch {}
+  };
   return (
     <div className="p-3 rounded-lg bg-[#141416] border border-[#232326] space-y-3" aria-label="PHERO Settings">
       <div className="flex items-center justify-between border-b border-[#1E1E22] pb-2">
@@ -149,6 +177,27 @@ export const OptionsPanel = ({ settings, onUpdateSettings, onClose, version = '0
               <span className="block text-[10px] text-[#9494A3]">Off by default; safe diagnostic logs only</span>
             </span>
           </label>
+
+          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+            <button
+              type="button"
+              onClick={handleExportSettings}
+              className="text-[10px] font-medium text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded px-1.5 py-0.5 border border-[#232326] bg-[#09090B]"
+            >
+              Export settings
+            </button>
+            <label className="text-[10px] font-medium text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer rounded px-1.5 py-0.5 border border-[#232326] bg-[#09090B]">
+              Import settings
+              <input type="file" accept=".json" onChange={handleImportSettings} className="sr-only" aria-label="Import settings JSON" />
+            </label>
+            <button
+              type="button"
+              onClick={() => onClearAllData?.()}
+              className="text-[10px] font-medium text-rose-300 hover:text-rose-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded px-1.5 py-0.5 border border-rose-500/30 bg-rose-500/10"
+            >
+              Clear all PHERO data now
+            </button>
+          </div>
 
           <div className="flex items-center justify-between pt-1">
             <button
