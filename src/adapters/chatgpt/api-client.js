@@ -492,6 +492,8 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
           }
         } catch (pageErr) {
           if (pageErr?.name === 'AbortError') throw pageErr;
+          // Allow resuming this exact cursor on a later retry
+          seenCursors.delete(cursorKey);
           stopReasonCode = normalizeStopReasonCode(pageErr);
           if (pageErr instanceof ChatGPTApiError) {
             extraWarnings.push(pageErr.message);
