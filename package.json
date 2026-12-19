@@ -11,6 +11,7 @@
     "check": "npm run lint && npm test && npm run build && npm run check:size",
     "package": "npm run build && node scripts/package-extension.js",
     "test": "vitest run",
+    "coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "verify:export": "node scripts/verify-against-export.mjs",

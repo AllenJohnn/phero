@@ -6,7 +6,13 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./tests/setup.js'],
     include: ['tests/**/*.{test,spec}.{js,jsx}'],
-    exclude: ['tests/e2e/**']
+    exclude: ['tests/e2e/**'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'json-summary'],
+      include: ['src/**/*.{js,jsx}'],
+      exclude: ['src/ui/icons/**']
+    }
   },
   resolve: {
     alias: {
