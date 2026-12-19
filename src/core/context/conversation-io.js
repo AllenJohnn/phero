@@ -261,9 +261,9 @@ export async function parseImportedZipBuffer(arrayBuffer, options = {}) {
     let jsonText = '';
     if (method === 0) {
       jsonText = decoder.decode(compressed);
-    } else if (method === 8 && typeof DecompressionStream !== 'undefined') {
-      const ds = new DecompressionStream('deflate-raw');
-      const stream = new Response(new Blob([compressed]).stream().pipeThrough(ds));
+    } else if (method === 8 && typeof globalThis.DecompressionStream !== 'undefined' && typeof globalThis.Response !== 'undefined') {
+      const ds = new globalThis.DecompressionStream('deflate-raw');
+      const stream = new globalThis.Response(new Blob([compressed]).stream().pipeThrough(ds));
       jsonText = await stream.text();
     } else {
       throw new Error(`Cannot decompress ${fileName} (method ${method}). Extract conversations.json and import it directly.`);

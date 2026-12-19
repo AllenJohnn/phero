@@ -112,7 +112,7 @@ export function buildVerificationReport({
   alternateVersionsCount = 0,
   methodRanges = [],
   method = 'API',
-  pheroVersion = '0.3.0',
+  pheroVersion = '0.4.0',
   apiStopInfo = null,
   trace = []
 } = {}) {
