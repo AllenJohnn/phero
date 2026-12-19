@@ -185,7 +185,46 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
   - Wired verification + `roleCounts` into `src/adapters/claude/extractor.js` and `src/adapters/gemini/extractor.js`.
   - Added single source of truth `src/core/context/destination-limits.js` (`chatgpt`, `claude`, `gemini` limits + `planDestinationDelivery`) and updated `injection-coordinator.js` banner to show `(n parts)` and `"Review the attached file, then press Send"`.
   - Added `tests/adapters/provider-verifier-and-limits.test.js` (including 2 MB and 10 MB markdown splitting tests).
-- **Verification**: 51/51 passed across provider verifier, Claude, and Gemini tests. Full gates (`npm run check` + `npm run test:e2e`) tracked below.
+- **Verification**: 51/51 passed across provider verifier, Claude, and Gemini tests.
+
+## Part C — Import & Export (2026-12-19, Branch `main`)
+- **Commits**:
+  - `8984ec0` (`feat(io): add round-trip md/json/zip import-export engine and ImportPanel`): Added `src/core/context/conversation-io.js` (single `.md` with front matter + TOC + dynamic fences, token-stripped `.json`, `parseImportedMarkdown`, `parseImportedJson` for PHERO/ChatGPT/Claude, browser `parseImportedZipBuffer` via `DecompressionStream('deflate-raw')`), `src/ui/popup/ImportPanel.jsx`, and `tests/core/conversation-io.test.js` (1,000-msg nested fence round-trip + sensitive-field strip).
+  - `efbf446` (`fix(lint,version): use globalThis stream APIs and bump default pheroVersion to 0.4.0`): Resolved 2 ESLint `no-undef` errors for `DecompressionStream`/`Response` via `globalThis` and updated default `pheroVersion` in `verification-report.js` and `markdown-renderer.js`.
+  - `97bf92b` (`fix(popup): launch imported conversations through handoff pipeline`): Wired `ImportPanel` selection in `Popup.jsx` to store `importedItem`, compute preview with `prepareHandoffPreview`, and hand off directly via `launchPreparedHandoff`. Cleared imported state on cancel/retry/Escape/success.
+
+## Part D — Demo Mode & Evaluation Matrix (2026-12-19, Branch `main`)
+- **Commit**: `cf4205d` (`feat(demo,eval): add local demo server and automated eval matrix`): Added `scripts/demo-server.mjs` (`npm run demo`, 300-message mock ChatGPT/Claude/Gemini pages) and `scripts/eval-matrix.mjs` (`npm run eval`, `--quick`, `--write`). Ran `npm run eval -- --write` (100.0% `COMPLETE` across 50/200/1000/3000 messages + flaky 429; 3,000 messages in 48 ms) updating `docs/EVALUATION.md`.
+
+## Part E — UX Polish (2026-12-19, Branch `main`)
+- **Commit**: `bc797b6` (`feat(ui): add recent captures, last handoff, import button, clear-all, and token estimate`): Added `src/core/storage/recent-captures.js` (last 10 metadata-only captures + last handoff + `clearAllPheroData`), `tests/core/recent-captures.test.js`, removed `"cursor"` jargon from `src/ui/popup/error-helper.js`, added `"What gets sent"` + approximate token estimate (`chars/4`) to `CaptureSummaryCard.jsx`, added **Export settings** / **Import settings** / **Clear all PHERO data now** to `OptionsPanel.jsx`, and wired `ImportPanel`, `ENDPOINT_CHANGED` -> **Import from export**, **Last handoff**, and **Recent captures** into `Popup.jsx`.
+
+## Part F — Safety, Privacy & Store Readiness (2026-12-19, Branch `main`)
+- **Commit**: `442b0ad` (`docs(store): add store listing, permissions, privacy answers, support, and issue template`): Added `store/PERMISSIONS.md`, `store/LISTING.md`, `store/PRIVACY-PRACTICES.md`, `store/SUPPORT.md`, `CONTRIBUTING.md`, and `.github/ISSUE_TEMPLATE/capture_incomplete.md`.
+
+## Part G — MCA Report Documentation & Release `0.4.0` (2026-12-19, Branch `main`)
+- **Commit**: `e07278f` (`docs(release): add MCA report docs, diagrams, testing guide, and bump to 0.4.0`): Updated `docs/ARCHITECTURE.md` (5 Mermaid diagrams: component, state machine, handoff sequence/fallback, import flow, data lifecycle), added `docs/TESTING.md`, `docs/LIMITATIONS.md`, `docs/REPORT-OUTLINE.md`, updated `README.md`, `MANUAL_QA.md`, `CHANGELOG.md`, `package.json`, `manifest.json`, and `src/ui/popup/error-helper.js` to `0.4.0`.
+- **Final Verification Gates (`0.4.0`)**:
+  - `npm run lint`: passed (0 errors, 0 warnings).
+  - `npm test`: **61/61 test files, 266/266 tests passed**.
+  - `npm run build`: passed (`dist/content.js` = `333.98 kB`, `dist/background.js` = `172.80 kB`, `dist/assets/popup-*.js` = `341.82 kB`).
+  - `npm run check:size`: passed (`333984` bytes, baseline `288069` bytes, max `+20%` `345682` bytes, diff `+15.94%`).
+  - `npm run package`: passed (`phero-0.4.0.zip`, 11 files, `264681` bytes).
+  - `npm run test:e2e`: **15/15 passed** (`50.2s`) on `e07278f` (note: re-run E2E after live manual checks; `Popup.jsx` edit `97bf92b` only touches popup import flow, leaving `dist/content.js` byte-identical).
+- **Decisions & Deferred / Unimplemented Sub-items**:
+  - **A3 `< +8%` content.js target**: Kept at `+15.94%` (`333,984 B`, under `+20%` CI limit) because MV3 classic content scripts require `inlineDynamicImports: true` (IIFE).
+  - **B3 extra mock-page E2E stress tests**: Claude (multi-org/403/429/partial) and Gemini (lazy load/virtualized/load-more) remain covered by unit tests rather than new Playwright mock specs.
+  - **C3 max-chars preview input**: Options keep byte-based split sizes (`512 KB` / `1.5 MB` / `3 MB`) rather than adding a separate character-limit preview control.
+  - **E1 `axe-core` Playwright checks**: Accessibility attributes, focus rings, keyboard Escape, and reduced-motion classes are in place; `axe-core` devDependency was not added.
+  - **E3 draggable/collapsible FloatingPill**: Not added to avoid altering existing content-script pill UX and bundle budget.
+  - **E7 oldest-N exclude toggle**: Not added; existing large-chat outline strategy covers sending recent messages + summary header.
+  - **F2 automated CSP test**: Not added as a separate test script.
+  - **G2 `npm run coverage`**: `@vitest/coverage-v8` is not installed; not added.
+- **Unverified without live browser**:
+  - Real-account ChatGPT 100/500/1000+ message captures vs official `.zip` export (template in `docs/EVALUATION.md`).
+  - Real-account Claude & Gemini capture verification and multi-part file attachment limits.
+  - Importing a real 200 MB ChatGPT `.zip` export inside the Chrome popup.
+  - Visual overlap check of pill/banners at 360/768/1280 px on live provider DOMs, OS shortcut `Alt+Shift+P`, and `prefers-color-scheme` / `prefers-reduced-motion` rendering.
 
 ## Future
 - Migrate extension build to WXT / CRXJS / Plasmo.

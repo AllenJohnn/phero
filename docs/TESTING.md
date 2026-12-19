@@ -13,7 +13,7 @@
 
 ```bash
 npm run check          # ESLint + Vitest + Vite build + bundle-size gate
-npm test               # Vitest unit & component tests (58+ files, 259+ tests)
+npm test               # Vitest unit & component tests (61 files, 266 tests)
 npm run test:e2e       # Playwright MV3 extension E2E suite (15 tests)
 npm run eval           # Automated capture evaluation matrix
 npm run verify:export  # Compare SHA-256 report against official ChatGPT export
@@ -30,6 +30,6 @@ All fixtures under `tests/fixtures/` are sanitized (no real user data, cookies, 
 - `gemini-batchexecute.txt`, `gemini-sample.html`, `gemini-multiturn-complex.html`
 
 ## Current Verified Counts (v0.4.0)
-- `npm test`: **60 test files, 264+ tests passing** (100% passing on Windows and Linux).
+- `npm test`: **61 test files, 266 tests passing** (100% passing on Windows and Linux).
 - `npm run test:e2e`: **15/15 Playwright E2E tests passing**.
 - `npm run eval`: 100.0% COMPLETE across 50, 200, 1000, 3000 messages and flaky 429.
