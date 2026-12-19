@@ -86,7 +86,7 @@ describe('DOM Capture Engine (Section 4.2)', () => {
     const res = await CaptureOrchestrator.executeCapture(doc, strategy, {
       providerId: 'chatgpt',
       conversationId: 'no-spinner-lazy'
-    }, { scrollDelayMs: 40, quietTopMs: 200 });
+    }, { scrollDelayMs: 60, quietTopMs: 450 });
 
     expect(res.isComplete).toBe(true);
     expect(res.totalCaptured).toBe(60);

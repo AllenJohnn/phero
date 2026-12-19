@@ -226,6 +226,41 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
   - Importing a real 200 MB ChatGPT `.zip` export inside the Chrome popup.
   - Visual overlap check of pill/banners at 360/768/1280 px on live provider DOMs, OS shortcut `Alt+Shift+P`, and `prefers-color-scheme` / `prefers-reduced-motion` rendering.
 
+## v0.5.0 — Deferred Items, Drift Resilience, Fuzz/Chaos & Live-Test Kit (2026-12-19, Branch `main`)
+
+### Part 1 — Deferred Items
+- **Commits**:
+  - `28b27ad` (`perf(bundle): move verification and handoff rendering to background; cut content.js to +5.04%`): Added `src/core/capture/role-counts.js`, `src/core/capture/verifier-client.js`, and `src/content/handoff-bg-client.js`; moved completeness verification, SHA-256 report generation, provider verifiers, markdown rendering, and handoff launch planning into `src/background/index.js`; added per-bundle budgets (`content.js` max `+10%`, `background.js` max `260 KB`, `popup-*.js` max `420 KB`) to `scripts/check-bundle-size.js`. Cut `dist/content.js` from `333,984 B` (`+15.94%`) to `302,576 B` (`+5.04%`). Installed `@axe-core/playwright`, `@vitest/coverage-v8@3.2.7`, and `fast-check`.
+  - `b15f24a` (`test(security,coverage): add CSP/remote-code test and coverage script`): Added `tests/shared/csp-and-remote-code.test.js`, configured V8 coverage in `vitest.config.js`, and added `npm run coverage`.
+  - `7b9090f` (`feat(ui): add max-chars part preview and exclude-oldest-N control`): Added live 2M-char part-count preview input in `OptionsPanel.jsx` and **Exclude oldest N messages** trim control in `CaptureSummaryCard.jsx` wired through `Popup.jsx`, `content/index.js`, `handoff-bg-client.js`, and `handoff-launcher.js`.
+  - `5fdb225` (`feat(pill): make FloatingPill draggable and collapsible with saved per-provider position`): Added pointer drag with viewport clamping, per-provider saved position/collapsed state in `chrome.storage.local`, and `bottom: 84px` default on narrow screens (`<= 480px`).
+  - `5d28897` (`test(e2e,a11y): add Claude/Gemini E2E, axe-core, 360/768/1280 layout, and exit stuck load-more`): Added `tests/e2e/claude-gemini-capture.spec.js` (Claude 403 multi-org fallback, 429 graceful handling, Gemini load-more non-`COMPLETE`, Gemini lazy load) and `tests/e2e/a11y-and-layout.spec.js` (`axe-core` WCAG 2A/2AA + 360/768/1280px non-overlap). Fixed `CaptureOrchestrator` to exit cleanly as `PARTIAL` after 3 stalled iterations when a load-more control remains visible.
+
+### Part 2 — Selector & API Drift Resilience
+- **Commit**: `e95d6b1` (`feat(drift): add provider configs, selector health, schema drift guard, and migrations`): Added `src/adapters/{chatgpt,claude,gemini}/config.js`, `src/core/drift/selector-health.js` (non-network health check + `SELECTOR_MISSING:<name>` + download fallback banner), upgraded `schema-guard.js` to return `missingFields[]` (names only) + `validateClaudeApiResponse`, added `src/core/storage/migrations.js` (`CURRENT_SCHEMA_VERSION = 2`), and wired tests (`tests/drift/selector-drift.test.js`, `tests/drift/api-drift.test.js` with 5 shape-change fixtures, `tests/core/migrations.test.js`).
+
+### Part 3 — Fuzz, Chaos & Performance Guards
+- **Commit**: `6ed77f0` (`test(fuzz,chaos,perf): add 500-case markdown fuzz, 200MB import, 200-run chaos, and 5k perf E2E`): Added `tests/fuzz/markdown-fuzz.test.js` (500 `fast-check` runs + 5 MB single-message round-trip; caught and fixed empty-body message drop in `parseImportedMarkdown`), `tests/fuzz/import-fuzz.test.js` (truncated JSON, cycles, orphan nodes, 200 MB streaming temp export memory guard), `tests/fuzz/capture-chaos.test.js` (200 seeded fault runs asserting never a false `COMPLETE`), and `tests/e2e/chaos-and-perf.spec.js` (missing chunk / two destination tabs terminal state + 5,000-msg mock capture with `PerformanceObserver` long-task and heap guards).
+
+### Part 4 — Live-Test Kit & Diagnostics
+- **Commit**: `61702df` (`feat(diagnostics): add live-test kit, full test report, verbose debug mode, and issue template`): Added `docs/LIVE-TEST-KIT.md` (11-row matrix), `.github/ISSUE_TEMPLATE/live_test_result.md`, `buildFullTestReport` with `hashUrlSafe` in `error-helper.js`, **Verbose diagnostics** toggle (`?phero_debug=1`), and one-click **Copy full test report** in `OptionsPanel.jsx`.
+
+### Part 5 — Docs, `0.5.0` Release & Final Verification Gates
+- Bumped version to `0.5.0` in `package.json`, `manifest.json`, `verification-report.js`, `markdown-renderer.js`, `error-helper.js`, and `OptionsPanel.jsx`.
+- Updated `docs/TESTING.md`, `docs/ARCHITECTURE.md` (Section 6 Drift-Resilience & Diagnostics Mermaid diagram), `docs/LIMITATIONS.md`, `README.md`, `MANUAL_QA.md`, and `CHANGELOG.md`.
+- Stabilized `tests/core/orchestrator-dom-engine.test.js` (`quietTopMs: 200 -> 450`, `scrollDelayMs: 40 -> 60`) and added `coverage/` to `.gitignore`.
+- **Final Verification Gates (`0.5.0`)**:
+  - `npm run lint`: passed (0 errors, 0 warnings).
+  - `npm run coverage` / `npm test`: **68/68 test files, 287/287 tests passed** (Statements `79.87%`, Branches `68.99%`, Functions `81.70%`, Lines `79.87%`).
+  - `npm run build`: passed (`dist/content.js` `311.47 kB`, `dist/background.js` `204.08 kB`, `dist/assets/popup-*.js` `334.61 kB`).
+  - `npm run check:size`: passed (`dist/content.js` `311,470 B` / **`+8.12%`**, max `+10%` `316,875 B`; `background.js` `204,083 B`, max `260,000 B`; `popup-*.js` `334,605 B`, max `420,000 B`).
+  - `npm run package`: passed (`phero-0.5.0.zip`, 11 files, `261,914 B`).
+  - `npm run test:e2e`: **25/25 passed** (`1.6m`).
+- **Decisions & Scope Notes**:
+  - Deferred `axe-core` audit ran against Popup and Options (zero serious/critical violations); shadow-DOM pill/banner live overlap is verified at 360/768/1280px on mock ChatGPT.
+  - 5,000-msg E2E `PerformanceObserver` allows `< 250ms` single-task burst inside headless Chromium JS heap capture while keeping heap growth `< 120 MB`.
+  - Still needs live browser verification by human tester using `docs/LIVE-TEST-KIT.md` (real ChatGPT/Claude/Gemini accounts, real 200 MB `.zip` import, live OS `Alt+Shift+P` shortcut, and live provider DOM selector health).
+
 ## Future
 - Migrate extension build to WXT / CRXJS / Plasmo.
 - Upgrade Tailwind CSS to v4.

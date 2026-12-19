@@ -13,13 +13,21 @@
 
 ```bash
 npm run check          # ESLint + Vitest + Vite build + bundle-size gate
-npm test               # Vitest unit & component tests (61 files, 266 tests)
-npm run test:e2e       # Playwright MV3 extension E2E suite (15 tests)
+npm test               # Vitest unit, drift, fuzz & chaos tests (68 files, 287 tests)
+npm run coverage       # Vitest with V8 coverage summary
+npm run test:e2e       # Playwright MV3 extension E2E suite (25 tests)
 npm run eval           # Automated capture evaluation matrix
 npm run verify:export  # Compare SHA-256 report against official ChatGPT export
 npm run demo           # Local mock provider server with 300-message sample chat
 npm run package        # Build + create phero-<version>.zip
 ```
+
+## New Suites (v0.5.0)
+- `tests/drift/selector-drift.test.js` & `tests/drift/api-drift.test.js` (5 API shape-change fixtures + Claude drift + `SELECTOR_MISSING:<name>`).
+- `tests/fuzz/markdown-fuzz.test.js` (500 seeded `fast-check` runs + 5 MB single message round-trip).
+- `tests/fuzz/import-fuzz.test.js` (malformed JSON, mapping cycles, 200 MB streaming temp export).
+- `tests/fuzz/capture-chaos.test.js` (200 seeded fault runs asserting never a false `COMPLETE`).
+- `tests/e2e/claude-gemini-capture.spec.js`, `tests/e2e/a11y-and-layout.spec.js` (`axe-core` + 360/768/1280px checks), `tests/e2e/chaos-and-perf.spec.js` (handoff chaos + 5,000-msg `PerformanceObserver`).
 
 ## Fixtures
 
@@ -29,7 +37,8 @@ All fixtures under `tests/fixtures/` are sanitized (no real user data, cookies, 
 - `claude-api.json`, `claude-branched-tools.json`, `claude-sample.html`, `claude-incomplete.html`
 - `gemini-batchexecute.txt`, `gemini-sample.html`, `gemini-multiturn-complex.html`
 
-## Current Verified Counts (v0.4.0)
-- `npm test`: **61 test files, 266 tests passing** (100% passing on Windows and Linux).
-- `npm run test:e2e`: **15/15 Playwright E2E tests passing**.
+## Current Verified Counts (v0.5.0)
+- `npm test`: **68 test files, 287 tests passing** (100% passing on Windows and Linux).
+- `npm run coverage` (V8): Statements **79.87%**, Branches **68.99%**, Functions **81.70%**, Lines **79.87%**.
+- `npm run test:e2e`: **25/25 Playwright E2E tests passing**.
 - `npm run eval`: 100.0% COMPLETE across 50, 200, 1000, 3000 messages and flaky 429.

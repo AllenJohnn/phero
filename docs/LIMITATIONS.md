@@ -20,3 +20,7 @@ Automated scraping or extraction may be subject to each provider's terms of serv
 
 ## Official Export Alternative
 If any private endpoint fails or changes, export directly from the provider (e.g., ChatGPT **Settings → Data controls → Export data**) and use PHERO's **Import conversation** button or `npm run verify:export`.
+
+## Drift & Diagnostics Scope
+- Selector configs live in `src/adapters/<provider>/config.js` with ordered fallbacks; when all fallbacks fail, PHERO reports `SELECTOR_MISSING:<name>` and falls back to downloading `.md`.
+- **Copy full test report** hashes page URLs and strips message text and tokens, so live-test reports are safe to attach to public GitHub issues.

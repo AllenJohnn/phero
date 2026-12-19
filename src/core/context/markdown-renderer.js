@@ -85,7 +85,7 @@ export function buildConversationHeader(conversation, options = {}) {
   const messages = conversation?.messages || [];
   const completeness = options.completeness || 'COMPLETE';
   const method = options.method || 'API';
-  const pheroVersion = options.pheroVersion || '0.4.0';
+  const pheroVersion = options.pheroVersion || '0.5.0';
   const roleCounts = options.roleCounts || (() => {
     const c = { user: 0, assistant: 0, system: 0, tool: 0, hidden: 0, other: 0 };
     for (const m of messages) {

@@ -158,3 +158,12 @@ Run `npm run build` and load `dist/` as an unpacked extension in `chrome://exten
 1. If an unexpected UI render error occurs in the popup or floating pill:
 2. **Expected**:
    - Renders a readable fallback card with the error message, **Copy diagnostic info**, and **Retry** instead of a blank screen.
+
+---
+
+## 7. v0.5.0 Drift Resilience, UX & Live-Test Kit
+
+1. **Draggable & Collapsible Floating Pill**: Drag the pill on ChatGPT, Claude, or Gemini, reload the tab, confirm the position persists per provider. Click `–` to collapse and click the icon to expand. Confirm no overlap with composer/send at 360px, 768px, and 1280px.
+2. **Max-Chars Preview & Exclude Oldest N**: Open Settings → change **Max characters per part** and verify the live 2,000,000-char part count updates. On `CaptureSummaryCard`, set **Exclude oldest messages** > 0 and verify `Sending M of T messages`.
+3. **Full Test Report & `?phero_debug=1`**: Open a provider tab with `?phero_debug=1` (or enable **Verbose diagnostics**), then open **Settings → Diagnostics → Copy full test report**. Confirm JSON contains `pageHash` (never raw URL/ID), `selectorHealth`, `traceLast50`, and zero message text or tokens.
+4. **Live-Test Matrix**: Follow the 11-row checklist in `docs/LIVE-TEST-KIT.md`.

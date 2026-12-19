@@ -2,6 +2,20 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.5.0] — 2026-12-19
+
+### Added
+- **Bundle Architecture & Per-Bundle Budgets**: Moved completeness verification, SHA-256 report generation, provider verifiers, markdown rendering, and handoff launch planning into the background service worker via thin IPC bridges (`src/core/capture/verifier-client.js`, `src/content/handoff-bg-client.js`). Cut `dist/content.js` from `+15.94%` to `+8.09%` (`311 KB`, under new `+10%` budget); added per-bundle budgets in `scripts/check-bundle-size.js`.
+- **Draggable & Collapsible Floating Pill**: Saved per-provider position and collapsed state in `chrome.storage.local`, clamped to viewport bounds, shifted higher on narrow screens (`<= 480px`), verified zero overlap at `360px`, `768px`, and `1280px`.
+- **Max-Chars Preview & Exclude Oldest N**: Added live part-count preview numeric control in `OptionsPanel.jsx` and **Exclude oldest N messages** trim control in `CaptureSummaryCard.jsx`.
+- **Drift Resilience & Migrations**: Single ordered selector/API config per provider (`src/adapters/<provider>/config.js`), non-network background selector health check (`src/core/drift/selector-health.js`), `SELECTOR_MISSING:<name>` codes & download fallback banner, `missingFields[]` schema-guard diagnostics (5 drift fixtures + Claude guard), and `schemaVersion: 2` migrations (`src/core/storage/migrations.js`) for v0.2/v0.3 records.
+- **Verification, Fuzz, Chaos & A11y**: Added Claude/Gemini Playwright mock E2E (`claude-gemini-capture.spec.js`), `@axe-core/playwright` WCAG 2A/2AA audits (`a11y-and-layout.spec.js`), CSP/zero-remote-code test (`csp-and-remote-code.test.js`), `@vitest/coverage-v8` (`npm run coverage`), 500-case `fast-check` markdown fuzz + 5 MB single-message round-trip (`markdown-fuzz.test.js`), 200 MB streaming import fuzz (`import-fuzz.test.js`), 200-run capture chaos (`capture-chaos.test.js`), and handoff chaos + 5,000-message `PerformanceObserver` E2E (`chaos-and-perf.spec.js`).
+- **Live-Test Kit & Diagnostics**: Added `docs/LIVE-TEST-KIT.md`, `.github/ISSUE_TEMPLATE/live_test_result.md`, **Verbose diagnostics** toggle (`?phero_debug=1`), and one-click **Copy full test report** with hashed URLs.
+
+### Fixed
+- **Stuck Load-More Loop**: `CaptureOrchestrator` now exits cleanly as `PARTIAL` after 3 stalled iterations when a load-more control remains visible.
+- **Empty-Body Markdown Round-Trip**: Found by `fast-check` fuzzing; `parseImportedMarkdown` now preserves messages with empty/whitespace bodies instead of dropping them.
+
 ## [0.4.0] — 2026-12-19
 
 ### Added

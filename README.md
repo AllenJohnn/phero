@@ -17,7 +17,8 @@ PHERO is a Chrome Manifest V3 extension that captures AI conversations from **Ch
 - **Large & very large chats**:
   - Streams multi-part `.md` files (`1.5 MB` default per part, with Table of Contents and ordered part prompt) via chunked IndexedDB (`<= 512 KB` IPC chunks) so even 40 MB chats stay memory-light.
   - When a chat exceeds the configurable threshold (default `8 MB` or `6 parts`), warns in the summary card and offers **"Send all parts"** or **"Send recent N messages + outline of older ones"** (built 100% locally: first 160 chars per older user turn, code block languages/line counts, and file names).
-- **Local export & diagnostics**: Side-by-side **Download .md** and **Export JSON**, collapsed **Selector health** check (`PASS`/`FAIL` per selector group), and non-sensitive **Copy diagnostic info**.
+- **Local export & diagnostics**: Side-by-side **Download .md** and **Export JSON**, collapsed **Selector health** check (`PASS`/`FAIL` per selector group), non-sensitive **Copy diagnostic info**, **Copy full test report** (hashed URLs, `?phero_debug=1` / Verbose diagnostics toggle), and live-testing checklist in [docs/LIVE-TEST-KIT.md](./docs/LIVE-TEST-KIT.md).
+- **Drift resilience & fuzz verification**: Single ordered selector/API config per provider (`src/adapters/<provider>/config.js`), schema-versioned storage migrations, `fast-check` markdown fuzzing (500 cases + 5 MB single message), 200 MB streaming import fuzz, 200-run capture chaos, `axe-core` WCAG 2A/2AA checks, and `npm run coverage`.
 
 ## Install
 

@@ -92,3 +92,19 @@ flowchart LR
     Staged --> Startup["Browser Startup Purge"]
     Staged --> Manual["User: Clear all PHERO data now"]
 ```
+
+## 6. Drift-Resilience & Diagnostics Flow
+
+```mermaid
+flowchart TD
+    Load["Page Load (ChatGPT / Claude / Gemini)"] --> Health["checkSelectorHealth (no network)"]
+    Health --> Config["Provider Config (config.js ordered fallbacks)"]
+    Health --> Store["chrome.storage.local (phero_selector_health)"]
+    Api["API Capture Response"] --> Guard["Schema Guard (schema-guard.js)"]
+    Guard -->|"Valid"| Verify["Background Worker Verifier (completeness + SHA-256)"]
+    Guard -->|"Missing fields"| Drift["ENDPOINT_CHANGED (missingFields[]) -> Offer Import"]
+    Attach["Destination Attach"] -->|"Missing composer/fileInput"| Banner["Banner: Couldn't find attach button -> Download .md"]
+    Store --> Report["Options -> Copy full test report (hashed URLs, zero text)"]
+    Drift --> Report
+    Banner --> Report
+```

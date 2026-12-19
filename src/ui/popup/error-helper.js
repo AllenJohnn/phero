@@ -162,7 +162,7 @@ export function buildDiagnosticInfo({
   selectorHealth = null,
   error = null,
   verificationReport = null,
-  version = '0.4.0'
+  version = '0.5.0'
 } = {}) {
   const payload = {
     extensionVersion: version,
