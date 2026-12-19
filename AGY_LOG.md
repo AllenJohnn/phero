@@ -144,6 +144,19 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
   - `npm run test:e2e`: **15/15 passed** (`1.1m`).
 - **Unverified without live browser**: System `prefers-color-scheme` and `prefers-reduced-motion` visual rendering, real `Alt+Shift+P` OS shortcut registration, and live provider UI overlap.
 
+## Part 4 — MCA Report Documentation & Release `0.3.0` (2026-12-19, Branch `main`)
+- **Commit**: `0f25f34` (`docs(release): add evaluation, architecture diagram, changelog, and bump to 0.3.0`):
+  - Added `docs/EVALUATION.md` (stress matrix, export-comparison fixture results, perf/privacy benchmarks, blank real-chat user results table).
+  - Added `docs/ARCHITECTURE.md` (Mermaid sequence diagram of completeness verification and `API -> legacy -> DOM -> merge -> verify` fallback chain).
+  - Added `CHANGELOG.md` (`0.3.0`), updated `README.md` (roles included in `.md`, `Include tool and system messages` option, `Alt+Shift+P`, `verify:export` command) and `MANUAL_QA.md` (live 100/500/1000+ chat and export comparison checks), and bumped `package.json` and `manifest.json` to `0.3.0`.
+- **Final Verification Gates**:
+  - `npm run lint`: passed (0 errors, 0 warnings).
+  - `npm run build`: passed (`dist/content.js` = `322357` bytes, `dist/background.js` = `157410` bytes).
+  - `npm run check:size`: passed (`+11.90%` over baseline `288069` bytes, limit `+20%`).
+  - `npm test`: 55/56 files passed (**247/247 tests**); only pre-existing `tests/shared/packaging.test.js` fails on Windows (`SyntaxError` on `scripts/package-extension.js` shebang).
+  - `npm run test:e2e`: **15/15 passed** (`1.1m`).
+- **Unverified without live browser**: Real-account ChatGPT 100/500/1000+ message captures vs official `.zip` export (template provided in `docs/EVALUATION.md`), OS shortcut registration for `Alt+Shift+P`, and visual verification on live provider DOMs.
+
 ## Future
 - Migrate extension build to WXT / CRXJS / Plasmo.
 - Upgrade Tailwind CSS to v4.
