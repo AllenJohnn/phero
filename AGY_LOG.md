@@ -179,6 +179,14 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
 - **Bundle Size Note (A3)**: Top modules in `src/` are `chatgpt/api-client.js` (33.6 KB), `Popup.jsx` (27.2 KB, popup-only), `chatgpt/extractor.js` (21.2 KB), `content/index.js` (20.0 KB), `injection-coordinator.js` (19.1 KB), `chatgpt/completeness.js` (17.9 KB), `FloatingPill.jsx` (16.4 KB), `markdown-renderer.js` (15.0 KB). Because MV3 classic `content_scripts` run as a single self-contained IIFE bundle (`inlineDynamicImports: true`), native ESM `import()` chunks cannot load without exposing files via `web_accessible_resources`. Keeping `dist/content.js` at `328,205` B (`+13.93%`, safely under the `+20%` CI limit `345,682` B).
 - **Verification**: `npm run check` passed cleanly (**58/58 test files, 259/259 tests**, 0 lint errors/warnings, build green, size green).
 
+## Part B — Claude & Gemini Capture Trust (2026-12-19, Branch `main`)
+- **Commit**: `8599003` (`feat(providers): add Claude/Gemini verification and per-destination limits`):
+  - Added `src/core/capture/provider-verifier.js` (`verifyClaudeCapture` checking pagination end flag, ordering, duplicates, and `parent_message_uuid` chain; `verifyGeminiCapture` requiring top + quiet-period proof before `COMPLETE`).
+  - Wired verification + `roleCounts` into `src/adapters/claude/extractor.js` and `src/adapters/gemini/extractor.js`.
+  - Added single source of truth `src/core/context/destination-limits.js` (`chatgpt`, `claude`, `gemini` limits + `planDestinationDelivery`) and updated `injection-coordinator.js` banner to show `(n parts)` and `"Review the attached file, then press Send"`.
+  - Added `tests/adapters/provider-verifier-and-limits.test.js` (including 2 MB and 10 MB markdown splitting tests).
+- **Verification**: 51/51 passed across provider verifier, Claude, and Gemini tests. Full gates (`npm run check` + `npm run test:e2e`) tracked below.
+
 ## Future
 - Migrate extension build to WXT / CRXJS / Plasmo.
 - Upgrade Tailwind CSS to v4.
