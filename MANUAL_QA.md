@@ -33,6 +33,17 @@ Run `npm run build` and load `dist/` as an unpacked extension in `chrome://exten
 
 ---
 
+### 1.4 Live Completeness Checks (100, 500, and 1,000+ Message Chats)
+1. Test three real ChatGPT conversations: ~100 messages, ~500 messages, and 1,000+ messages.
+2. For each chat, capture in PHERO, expand **How we verified this**, confirm every check (`PAGINATION_END`, `HEAD_IS_ROOT`, `TAIL_IS_CURRENT`, `CHAIN_INTEGRITY`, `NO_DUPLICATES`, `ORDER`) reports `pass`, and click **Copy verification report**.
+3. Export your official ChatGPT data (**Settings → Data controls → Export data**) and run:
+   ```bash
+   npm run verify:export -- <export.zip> "<conversation-id-or-title>" phero-verification-report.json
+   ```
+4. Record `PASS`/`FAIL`, `firstMismatchIndex`, alternate answers skipped, and top/bottom spot-check results in [docs/EVALUATION.md](./docs/EVALUATION.md).
+
+---
+
 ## 2. Diagnostics, Selector Health & Sanitized Sample Recording (Task 2)
 
 ### 2.1 Copy Diagnostic Info (Popup)

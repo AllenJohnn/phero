@@ -4,7 +4,12 @@ PHERO is a Chrome Manifest V3 extension that captures AI conversations from **Ch
 
 ## What It Does
 
-- **Six-direction handoff**: ChatGPT ↔ Claude ↔ Gemini via the toolbar popup (`Ctrl+Shift+H` / `Cmd+Shift+H`) or the in-page floating pill.
+- **Six-direction handoff**: ChatGPT ↔ Claude ↔ Gemini via the toolbar popup (`Alt+Shift+P`) or the in-page floating pill.
+- **Proven completeness & role filtering**:
+  - Every ChatGPT capture runs independent checks (`PAGINATION_END`, `HEAD_IS_ROOT`, `TAIL_IS_CURRENT`, `CHAIN_INTEGRITY`, `NO_DUPLICATES`, `ORDER`, `CURSOR_PROGRESS`, `COUNT_CONSISTENCY`), computes per-role counts (`user`, `assistant`, `system`, `tool`, `hidden`, `other`), and produces a SHA-256 **Verification report** (zero raw IDs or text).
+  - **Roles included in handoff `.md`**: By default, **user + assistant** visible turns (and user-provided system instructions where present) are included in the exported `.md`; `tool` and `system` messages are excluded from the text body but counted. Toggle **Include tool and system messages** in Settings to include them.
+  - Branched/regenerated conversations export the active branch and display `Active branch only (n alternate answers skipped)`.
+  - Compare any capture against an official ChatGPT export with `npm run verify:export -- <conversations.json|export.zip> <conversationId-or-title> <phero-verification-report.json>`. See [docs/VERIFY-COMPLETENESS.md](./docs/VERIFY-COMPLETENESS.md), [docs/EVALUATION.md](./docs/EVALUATION.md), and [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
 - **Complete history capture**:
   - **ChatGPT**: Same-origin paginated API (`/backend-api/conversations/{id}`) with self-adapting cursor discovery (`before`, `cursor`, `page_token`, `offset`, URL links, cached per browser), legacy `/backend-api/conversation/{id}` fallback, and condition-based DOM scroll fallback (merging by message ID when API paging cannot resolve older pages).
   - **Claude**: Same-origin `/api/organizations` (with multi-org personal/team fallback) and tree endpoint (`?tree=True&rendering_mode=messages&render_all_tools=true`), reporting exported branch index and alternate branch counts, with DOM fallback.
@@ -72,6 +77,7 @@ npm run test:e2e    # Run Playwright MV3 extension E2E tests against mock provid
 npm run lint        # Run ESLint flat config checks (no-unused-vars, no-undef, eqeqeq)
 npm run check:size  # Verify dist/content.js stays within +20% of baseline size
 npm run package     # Production build + create phero-<version>.zip from dist/
+npm run verify:export -- <export.zip|conversations.json> "<id-or-title>" report.json  # Verify capture against official export
 ```
 
 ## Architecture
