@@ -1,6 +1,5 @@
 import { Logger } from '../../shared/logger.js';
-import { CONTINUATION_HEADER_MARKER } from '../../core/context/prompt-builder.js';
-import { waitForComposer, fallbackDOMInjection } from '../../shared/composer-utils.js';
+import { waitForComposer, fallbackDOMInjection, verifyInjectedPrompt } from '../../shared/composer-utils.js';
 import { GEMINI_COMPOSER_SELECTORS } from './selectors.js';
 
 export function waitForGeminiInput(doc, timeoutMs = 14000) {
@@ -27,7 +26,7 @@ export async function injectGemini(doc, prompt) {
           err: String(err)
         });
       }
-      if (!inserted || !composer.textContent?.includes(CONTINUATION_HEADER_MARKER)) {
+      if (!inserted || !verifyInjectedPrompt(composer.textContent, prompt)) {
         fallbackDOMInjection(composer, prompt, doc);
         // Gemini's Quill editor needs an additional keyup to register the change
         composer.dispatchEvent(new KeyboardEvent('keyup', {
@@ -42,7 +41,7 @@ export async function injectGemini(doc, prompt) {
     }
     await new Promise(r => setTimeout(r, 100));
     const contentText = composer.textContent || composer.value || '';
-    const verified = contentText.length > 50 && contentText.includes(CONTINUATION_HEADER_MARKER) && contentText.includes('INSTRUCTIONS');
+    const verified = verifyInjectedPrompt(contentText, prompt);
     Logger.info('Gemini injection verification status', {
       verified,
       contentLength: contentText.length

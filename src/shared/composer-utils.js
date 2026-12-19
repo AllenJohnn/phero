@@ -45,6 +45,16 @@ export function waitForComposer(doc, { selectors, providerName, timeoutMs = 1200
   });
 }
 
+export function verifyInjectedPrompt(contentText, prompt) {
+  const normalize = str => String(str || '').replace(/[\s\u200B-\u200D\uFEFF]+/g, '');
+  const actual = normalize(contentText);
+  const expected = normalize(prompt);
+  if (!expected) return false;
+  const prefixLength = Math.min(expected.length, 40);
+  const expectedPrefix = expected.slice(0, prefixLength);
+  return actual.startsWith(expectedPrefix);
+}
+
 export function fallbackDOMInjection(composer, prompt, doc) {
   composer.innerHTML = '';
   const lines = prompt.split('\n');
