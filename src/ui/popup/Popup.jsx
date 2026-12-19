@@ -35,6 +35,7 @@ import { OptionsPanel } from './OptionsPanel.jsx';
 import { ImportPanel } from './ImportPanel.jsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
 import { formatActionableError, buildDiagnosticInfo } from './error-helper.js';
+import { launchPreparedHandoff, prepareHandoffPreview } from '../../content/handoff-launcher.js';
 
 const PopupInner = () => {
   const [loading, setLoading] = useState(true);
@@ -42,6 +43,7 @@ const PopupInner = () => {
   const [capturing, setCapturing] = useState(false);
   const [captureProgress, setCaptureProgress] = useState(null);
   const [capturedSummary, setCapturedSummary] = useState(null);
+  const [importedItem, setImportedItem] = useState(null);
   const [deliveryMode, setDeliveryMode] = useState('file');
   const [largeChatStrategy, setLargeChatStrategy] = useState('all');
   const [transferring, setTransferring] = useState(false);
@@ -135,7 +137,10 @@ const PopupInner = () => {
       if (e.key === 'Escape') {
         if (showOptions) {
           setShowOptions(false);
+        } else if (showImport) {
+          setShowImport(false);
         } else if (capturedSummary && !transferring) {
+          setImportedItem(null);
           setCapturedSummary(null);
           setPendingDest(null);
         }
@@ -143,7 +148,7 @@ const PopupInner = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showOptions, capturedSummary, transferring]);
+  }, [showOptions, showImport, capturedSummary, transferring]);
 
   const sendTabMessageWithInject = async (tabId, message) => {
     try {
@@ -240,19 +245,44 @@ const PopupInner = () => {
     try {
       setTransferring(true);
       setErrorInfo(null);
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab?.id) throw new Error('No active tab found.');
-
-      const response = await sendTabMessageWithInject(tab.id, {
-        type: 'PHERO_TRIGGER_HANDOFF',
-        destinationProvider: pendingDest,
-        useCached: Boolean(capturedSummary),
-        deliveryMode,
-        largeChatStrategy,
-        recentMessagesCount: capturedSummary?.recentMessagesCount
-      });
+      const response = importedItem
+        ? await launchPreparedHandoff({
+            extraction: {
+              conversation: importedItem.conversation,
+              isComplete: false,
+              completeness: 'UNKNOWN',
+              method: 'import',
+              totalTurnsDetected: importedItem.messageCount,
+              warnings: ['Imported locally from file.'],
+              stats: {
+                messages: importedItem.messageCount,
+                codeBlocks: 0,
+                images: 0,
+                files: 0,
+                branches: 0
+              }
+            },
+            sourceProvider: importedItem.sourceProvider || 'chatgpt',
+            destinationProvider: pendingDest,
+            deliveryMode,
+            largeChatStrategy,
+            recentMessagesCount: capturedSummary?.recentMessagesCount
+          })
+        : await (async () => {
+            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+            if (!tab?.id) throw new Error('No active tab found.');
+            return sendTabMessageWithInject(tab.id, {
+              type: 'PHERO_TRIGGER_HANDOFF',
+              destinationProvider: pendingDest,
+              useCached: Boolean(capturedSummary),
+              deliveryMode,
+              largeChatStrategy,
+              recentMessagesCount: capturedSummary?.recentMessagesCount
+            });
+          })();
 
       if (response && response.success) {
+        setImportedItem(null);
         setTransferSuccess(true);
         setTransferring(false);
         const isPartial =
@@ -439,6 +469,13 @@ const PopupInner = () => {
           includeToolAndSystem={Boolean(settings?.includeToolAndSystem)}
           onSelectConversation={item => {
             setShowImport(false);
+            const dest = item.sourceProvider === 'claude' ? 'chatgpt' : 'claude';
+            const preview = prepareHandoffPreview(
+              { conversation: item.conversation, isComplete: false, completeness: 'UNKNOWN' },
+              dest,
+              { deliveryMode, partSizeBytes: settings?.partSizeBytes }
+            );
+            setImportedItem(item);
             setCapturedSummary({
               title: item.title,
               completeness: 'UNKNOWN',
@@ -446,12 +483,14 @@ const PopupInner = () => {
               method: 'import',
               warnings: ['Imported locally from file.'],
               stats: { messages: item.messageCount, codeBlocks: 0, images: 0, files: 0, branches: 0 },
-              totalBytes: JSON.stringify(item.conversation).length,
-              partCount: 1,
-              deliveryMode: 'file',
-              canInlineText: false
+              totalBytes: preview.totalBytes,
+              partCount: preview.partCount,
+              deliveryMode: preview.deliveryMode,
+              canInlineText: preview.canInlineText,
+              isVeryLarge: preview.isVeryLarge,
+              recentMessagesCount: preview.recentMessagesCount
             });
-            setPendingDest(item.sourceProvider === 'claude' ? 'chatgpt' : 'claude');
+            setPendingDest(dest);
           }}
           onClose={() => setShowImport(false)}
         />
@@ -519,8 +558,17 @@ const PopupInner = () => {
               largeChatStrategy={largeChatStrategy}
               onChangeLargeChatStrategy={setLargeChatStrategy}
               onConfirmSend={handleConfirmSend}
-              onRetryCapture={() => handleSelectDestination(pendingDest, { resumeFromCache: true })}
+              onRetryCapture={() => {
+                if (importedItem) {
+                  setImportedItem(null);
+                  setCapturedSummary(null);
+                  setShowImport(true);
+                  return;
+                }
+                handleSelectDestination(pendingDest, { resumeFromCache: true });
+              }}
               onCancel={() => {
+                setImportedItem(null);
                 setCapturedSummary(null);
                 setPendingDest(null);
               }}
