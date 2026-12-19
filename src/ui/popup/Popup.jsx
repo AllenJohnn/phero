@@ -34,7 +34,7 @@ import { CaptureSummaryCard } from './CaptureSummaryCard.jsx';
 import { OptionsPanel } from './OptionsPanel.jsx';
 import { ImportPanel } from './ImportPanel.jsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
-import { formatActionableError, buildDiagnosticInfo } from './error-helper.js';
+import { formatActionableError, buildDiagnosticInfo, buildFullTestReport } from './error-helper.js';
 import { launchPreparedHandoff, prepareHandoffPreview } from '../../content/handoff-launcher.js';
 
 const PopupInner = () => {
@@ -465,6 +465,28 @@ const PopupInner = () => {
             setRecentCaptures([]);
             setLastHandoff(null);
             setSettings(await getSettings());
+          }}
+          onCopyFullTestReport={async () => {
+            let storedHealth = selectorHealth;
+            let pageUrl = null;
+            try {
+              const res = await chrome.storage.local.get('phero_selector_health');
+              if (!storedHealth && res?.phero_selector_health) storedHealth = res.phero_selector_health;
+              const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+              pageUrl = tab?.url || null;
+            } catch {}
+            const reportJson = buildFullTestReport({
+              version: '0.5.0',
+              providerId,
+              destination: pendingDest,
+              deliveryMode,
+              summary: capturedSummary,
+              selectorHealth: storedHealth,
+              verificationReport: capturedSummary?.verificationReport || null,
+              error: errorInfo,
+              pageUrl
+            });
+            try { await navigator.clipboard?.writeText(reportJson); } catch {}
           }}
           onClose={() => setShowOptions(false)}
         />

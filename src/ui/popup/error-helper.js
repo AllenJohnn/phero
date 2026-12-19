@@ -186,3 +186,54 @@ export function buildDiagnosticInfo({
   };
   return JSON.stringify(payload, null, 2);
 }
+
+/**
+ * Non-cryptographic deterministic hash so conversation URLs/IDs are never exported raw.
+ */
+export function hashUrlSafe(raw = '') {
+  const s = String(raw || '');
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `h_${(h >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * Builds a complete, sanitized test report for live testing (no message text,
+ * no tokens, no raw URLs containing conversation IDs).
+ */
+export function buildFullTestReport({
+  version = '0.5.0',
+  providerId = null,
+  destination = null,
+  deliveryMode = null,
+  summary = null,
+  selectorHealth = null,
+  verificationReport = null,
+  trace = [],
+  error = null,
+  pageUrl = null
+} = {}) {
+  const nav = typeof navigator !== 'undefined' ? navigator : {};
+  const report = {
+    extensionVersion: version,
+    browser: nav.userAgent || 'unknown',
+    os: nav.platform || 'unknown',
+    provider: providerId,
+    destinationProvider: destination,
+    pageHash: pageUrl ? hashUrlSafe(pageUrl) : null,
+    selectorHealth: selectorHealth || null,
+    traceLast50: Array.isArray(trace) ? trace.slice(-50) : (Array.isArray(verificationReport?.trace) ? verificationReport.trace.slice(-50) : []),
+    verificationReport: verificationReport || summary?.verificationReport || null,
+    handoff: {
+      deliveryMode,
+      partCount: summary?.partCount ?? null,
+      totalBytes: summary?.totalBytes ?? null
+    },
+    lastErrorCode: error?.code || null,
+    timestamp: new Date().toISOString()
+  };
+  return JSON.stringify(report, null, 2);
+}

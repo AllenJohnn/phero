@@ -31,7 +31,9 @@ function runBackgroundSelectorHealth(providerId) {
   const cfg = PROVIDER_CONFIGS[providerId];
   if (!cfg || typeof document === 'undefined') return null;
   try {
+    const debugParam = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('phero_debug') === '1';
     const health = checkDriftSelectorHealth(document, cfg);
+    health.verboseDebug = Boolean(debugParam);
     if (typeof window !== 'undefined') {
       window.__PHERO_SELECTOR_HEALTH__ = health;
     }

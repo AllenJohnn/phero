@@ -18,9 +18,11 @@ export const OptionsPanel = ({
   settings,
   onUpdateSettings,
   onClearAllData,
+  onCopyFullTestReport,
   onClose,
-  version = '0.4.0'
+  version = '0.5.0'
 }) => {
+  const [copiedReport, setCopiedReport] = React.useState(false);
   const handleExportSettings = () => {
     try {
       const blob = new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json' });
@@ -203,6 +205,33 @@ export const OptionsPanel = ({
               <span className="block text-[10px] text-[#9494A3]">Off by default; safe diagnostic logs only</span>
             </span>
           </label>
+
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.verboseDiagnostics)}
+              onChange={e => onUpdateSettings({ verboseDiagnostics: e.target.checked })}
+              className="mt-0.5 accent-[#3B82F6] focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+            />
+            <span>
+              <span className="block text-[11px] font-medium text-[#F4F4F6]">Verbose diagnostics</span>
+              <span className="block text-[10px] text-[#9494A3]">Also enabled by ?phero_debug=1 (timings &amp; selectors only)</span>
+            </span>
+          </label>
+
+          {onCopyFullTestReport && (
+            <button
+              type="button"
+              onClick={async () => {
+                await onCopyFullTestReport();
+                setCopiedReport(true);
+                setTimeout(() => setCopiedReport(false), 2000);
+              }}
+              className="w-full py-1.5 rounded bg-[#3B82F6]/15 hover:bg-[#3B82F6]/25 border border-[#3B82F6]/40 text-[11px] font-medium text-[#93C5FD] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+            >
+              {copiedReport ? 'Copied full test report' : 'Copy full test report'}
+            </button>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
             <button
