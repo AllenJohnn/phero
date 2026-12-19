@@ -1,6 +1,7 @@
 import { detectClaudeState } from './detector.js';
 import { Logger } from '../../shared/logger.js';
 import { extractOrderedContentBlocks } from '../../shared/dom-utils.js';
+import { verifyClaudeCapture } from '../../core/capture/provider-verifier.js';
 
 const CLAUDE_THINKING_SELECTOR = [
   'details',
@@ -118,6 +119,11 @@ export async function extractClaudeConversation(doc, options = {}) {
           totalMessages: networkResult.messages.length,
           captureMethod: 'API'
         });
+        const verification = verifyClaudeCapture({
+          messages: networkResult.messages,
+          paginationEnd: networkResult.completeness === COMPLETENESS.COMPLETE ? true : (networkResult.completeness === COMPLETENESS.PARTIAL ? false : undefined),
+          method: 'API'
+        });
         return buildExtractionResult({
           conversation: {
             id: state.conversationId || networkResult.conversationId,
@@ -133,11 +139,14 @@ export async function extractClaudeConversation(doc, options = {}) {
               ...(networkResult.branchInfo ? { branchInfo: networkResult.branchInfo } : {})
             }
           },
-          completeness: networkResult.completeness || COMPLETENESS.COMPLETE,
+          completeness: networkResult.completeness || verification.status,
+          reasonCode: verification.reasonCode,
           method: CAPTURE_METHOD.API,
           warnings: networkResult.warnings || [],
           branches: networkResult.branchCount || 1,
           branchInfo: networkResult.branchInfo || null,
+          roleCounts: verification.stats.roleCounts,
+          verification,
           totalTurnsDetected: networkResult.totalMessages
         });
       }
@@ -179,11 +188,21 @@ export async function extractClaudeConversation(doc, options = {}) {
     domWarnings.push(w);
   }
 
+  const domVerification = verifyClaudeCapture({
+    messages: captureResult.conversation?.messages || [],
+    reachedTop: captureResult.isComplete,
+    hasLoadMore: Boolean(captureResult.warning?.includes('earlier messages')),
+    method: 'DOM'
+  });
+
   return buildExtractionResult({
     conversation: captureResult.conversation,
     completeness: captureResult.completeness || (captureResult.isComplete ? COMPLETENESS.COMPLETE : COMPLETENESS.PARTIAL),
+    reasonCode: domVerification.reasonCode,
     method: CAPTURE_METHOD.DOM,
     warnings: domWarnings,
+    roleCounts: domVerification.stats.roleCounts,
+    verification: domVerification,
     totalTurnsDetected: captureResult.totalCaptured
   });
 }

@@ -29,6 +29,7 @@ import { GeminiCaptureStrategy } from './capture.js';
 import { CaptureOrchestrator } from '../../core/capture/orchestrator.js';
 import { attemptGeminiRpcCapture } from './rpc-capture.js';
 import { buildExtractionResult, CAPTURE_METHOD, COMPLETENESS } from '../../core/capture/result-contract.js';
+import { verifyGeminiCapture } from '../../core/capture/provider-verifier.js';
 
 export async function extractGeminiConversation(doc, options = {}) {
   const state = detectGeminiState(doc);
@@ -41,6 +42,10 @@ export async function extractGeminiConversation(doc, options = {}) {
     try {
       const rpcResult = await attemptGeminiRpcCapture(doc, state.conversationId, options);
       if (rpcResult && rpcResult.messages.length > 0) {
+        const rpcVerification = verifyGeminiCapture({
+          messages: rpcResult.messages,
+          method: 'RPC'
+        });
         return buildExtractionResult({
           conversation: {
             id: state.conversationId,
@@ -55,9 +60,12 @@ export async function extractGeminiConversation(doc, options = {}) {
               isTruncated: false
             }
           },
-          completeness: rpcResult.completeness || COMPLETENESS.UNKNOWN,
+          completeness: rpcResult.completeness || rpcVerification.status,
+          reasonCode: rpcVerification.reasonCode,
           method: CAPTURE_METHOD.API,
           warnings: rpcResult.warnings || [],
+          roleCounts: rpcVerification.stats.roleCounts,
+          verification: rpcVerification,
           totalTurnsDetected: rpcResult.messages.length
         });
       }
@@ -97,11 +105,22 @@ export async function extractGeminiConversation(doc, options = {}) {
     domWarnings.push(w);
   }
 
+  const domVerification = verifyGeminiCapture({
+    messages: captureResult.conversation?.messages || [],
+    method: 'DOM',
+    reachedTop: Boolean(captureResult.isComplete),
+    quietPeriodProven: Boolean(captureResult.isComplete),
+    hasLoadMore: Boolean(typeof strategy.hasLoadMoreControl === 'function' && strategy.hasLoadMoreControl(doc))
+  });
+
   return buildExtractionResult({
     conversation: captureResult.conversation,
     completeness: captureResult.completeness || (captureResult.isComplete ? COMPLETENESS.COMPLETE : COMPLETENESS.PARTIAL),
+    reasonCode: domVerification.reasonCode,
     method: CAPTURE_METHOD.DOM,
     warnings: domWarnings,
+    roleCounts: domVerification.stats.roleCounts,
+    verification: domVerification,
     totalTurnsDetected: captureResult.totalCaptured
   });
 }

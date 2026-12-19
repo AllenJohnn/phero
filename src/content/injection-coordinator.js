@@ -212,10 +212,11 @@ export class InjectionCoordinator {
         const isPartialHandoff = (handoff.completeness && handoff.completeness !== 'COMPLETE')
           || handoff.isCompletenessVerified === false;
         const partialCount = handoff.totalMessagesExtracted || 0;
+        const partLabel = fetchedParts.length > 1 ? ` (${fetchedParts.length} parts)` : '';
         const successText = isPartialHandoff
-          ? `Partial history: ${partialCount} messages (oldest part missing) · Review & Send`
+          ? `Partial history: ${partialCount} messages (oldest part missing)${partLabel} · Review & Send`
           : attachResult?.attached
-            ? 'Conversation file attached · Review & Send'
+            ? `Conversation file attached${partLabel} · Review the attached file, then press Send`
             : 'Conversation ready · Review & Send';
         this.showStatusBanner(successText, isPartialHandoff ? 'warning' : 'success', doc, { persistent: isPartialHandoff });
         await chrome.runtime.sendMessage({
