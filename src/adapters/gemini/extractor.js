@@ -29,7 +29,7 @@ import { GeminiCaptureStrategy } from './capture.js';
 import { CaptureOrchestrator } from '../../core/capture/orchestrator.js';
 import { attemptGeminiRpcCapture } from './rpc-capture.js';
 import { buildExtractionResult, CAPTURE_METHOD, COMPLETENESS } from '../../core/capture/result-contract.js';
-import { verifyGeminiCapture } from '../../core/capture/provider-verifier.js';
+import { verifyGeminiCaptureAsync } from '../../core/capture/verifier-client.js';
 
 export async function extractGeminiConversation(doc, options = {}) {
   const state = detectGeminiState(doc);
@@ -42,7 +42,7 @@ export async function extractGeminiConversation(doc, options = {}) {
     try {
       const rpcResult = await attemptGeminiRpcCapture(doc, state.conversationId, options);
       if (rpcResult && rpcResult.messages.length > 0) {
-        const rpcVerification = verifyGeminiCapture({
+        const rpcVerification = await verifyGeminiCaptureAsync({
           messages: rpcResult.messages,
           method: 'RPC'
         });
@@ -105,7 +105,7 @@ export async function extractGeminiConversation(doc, options = {}) {
     domWarnings.push(w);
   }
 
-  const domVerification = verifyGeminiCapture({
+  const domVerification = await verifyGeminiCaptureAsync({
     messages: captureResult.conversation?.messages || [],
     method: 'DOM',
     reachedTop: Boolean(captureResult.isComplete),

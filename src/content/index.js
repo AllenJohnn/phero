@@ -11,11 +11,11 @@ import {
   sanitizeDomTurnMarkup
 } from '../shared/sample-sanitizer.js';
 import {
-  launchPreparedHandoff,
-  prepareHandoffPreview,
-  downloadConversationAsMarkdown,
-  downloadConversationAsJson
-} from './handoff-launcher.js';
+  launchPreparedHandoffViaBg,
+  prepareHandoffPreviewViaBg,
+  downloadConversationAsMarkdownViaBg,
+  downloadConversationAsJsonLocal
+} from './handoff-bg-client.js';
 
 function hasExtensionRuntimeId() {
   try {
@@ -197,7 +197,7 @@ async function executeHandoff(currentAdapter, destination, options = {}) {
   activeHandoffController?.abort();
   activeHandoffController = new AbortController();
   try {
-    return await launchPreparedHandoff({
+    return await launchPreparedHandoffViaBg({
       extraction,
       sourceProvider: currentAdapter.id,
       destinationProvider: destination,
@@ -380,7 +380,7 @@ function attachMessageListener() {
             return;
           }
           const settings = await getSettings().catch(() => ({}));
-          const preview = prepareHandoffPreview(extraction, message.destinationProvider || 'claude', {
+          const preview = await prepareHandoffPreviewViaBg(extraction, message.destinationProvider || 'claude', {
             deliveryMode: message.deliveryMode || settings.defaultDeliveryMode || 'auto',
             partSizeBytes: settings.partSizeBytes,
             largeChatThresholdBytes: settings.largeChatThresholdBytes,
@@ -474,7 +474,7 @@ function attachMessageListener() {
             ? lastCapturedExtraction
             : await runCaptureWithProgress(adapter);
           const settings = await getSettings().catch(() => ({}));
-          const filenames = downloadConversationAsMarkdown(document, extraction, settings.partSizeBytes);
+          const filenames = await downloadConversationAsMarkdownViaBg(document, extraction, settings.partSizeBytes);
           sendResponse({ success: true, filenames });
         } catch (err) {
           Logger.error('Markdown export failed', err);
@@ -489,7 +489,7 @@ function attachMessageListener() {
           const extraction = (message.useCached && lastCapturedExtraction)
             ? lastCapturedExtraction
             : await runCaptureWithProgress(adapter);
-          const filename = downloadConversationAsJson(document, extraction);
+          const filename = downloadConversationAsJsonLocal(document, extraction);
           sendResponse({ success: true, filename });
         } catch (err) {
           Logger.error('Export failed', err);

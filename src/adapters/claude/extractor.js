@@ -1,7 +1,7 @@
 import { detectClaudeState } from './detector.js';
 import { Logger } from '../../shared/logger.js';
 import { extractOrderedContentBlocks } from '../../shared/dom-utils.js';
-import { verifyClaudeCapture } from '../../core/capture/provider-verifier.js';
+import { verifyClaudeCaptureAsync } from '../../core/capture/verifier-client.js';
 
 const CLAUDE_THINKING_SELECTOR = [
   'details',
@@ -119,7 +119,7 @@ export async function extractClaudeConversation(doc, options = {}) {
           totalMessages: networkResult.messages.length,
           captureMethod: 'API'
         });
-        const verification = verifyClaudeCapture({
+        const verification = await verifyClaudeCaptureAsync({
           messages: networkResult.messages,
           paginationEnd: networkResult.completeness === COMPLETENESS.COMPLETE ? true : (networkResult.completeness === COMPLETENESS.PARTIAL ? false : undefined),
           method: 'API'
@@ -188,7 +188,7 @@ export async function extractClaudeConversation(doc, options = {}) {
     domWarnings.push(w);
   }
 
-  const domVerification = verifyClaudeCapture({
+  const domVerification = await verifyClaudeCaptureAsync({
     messages: captureResult.conversation?.messages || [],
     reachedTop: captureResult.isComplete,
     hasLoadMore: Boolean(captureResult.warning?.includes('earlier messages')),

@@ -1,18 +1,31 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import * as promptBuilder from '@/core/context/prompt-builder.js';
 import { AdapterRegistry } from '@/adapters/registry.js';
 import { FloatingPill } from '@/ui/floating-action/FloatingPill.jsx';
 
 describe('FloatingPill', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    chrome.runtime.sendMessage.mockResolvedValue({ success: true, tabId: 42 });
+    chrome.runtime.sendMessage.mockImplementation(async msg => {
+      if (msg?.type === 'PHERO_PREPARE_PREVIEW') {
+        return {
+          success: true,
+          preview: {
+            deliveryMode: 'file',
+            partCount: 1,
+            filenames: ['test.md'],
+            totalBytes: 120,
+            shortPrompt: 'Continue',
+            inlinePrompt: 'Continue inline'
+          }
+        };
+      }
+      return { success: true, tabId: 42 };
+    });
   });
 
-  it('passes destinationProvider to buildContinuationPrompt when starting handoff', async () => {
-    const spy = vi.spyOn(promptBuilder, 'buildContinuationPrompt');
+  it('sends destinationProvider via background handoff IPC when starting handoff', async () => {
     const mockAdapter = {
       id: 'chatgpt',
       name: 'ChatGPT',
@@ -48,13 +61,16 @@ describe('FloatingPill', () => {
     fireEvent.click(screen.getByText('Claude'));
 
     await waitFor(() => {
-      expect(spy).toHaveBeenCalled();
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'PHERO_LAUNCH_HANDOFF',
+          payload: expect.objectContaining({
+            sourceProvider: 'chatgpt',
+            destinationProvider: 'claude'
+          })
+        })
+      );
     });
-
-    expect(spy).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'conv-1' }),
-      expect.objectContaining({ destinationProvider: 'claude' })
-    );
   });
 
   it('shows live capture progress and supports Cancel via AbortController', async () => {

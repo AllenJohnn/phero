@@ -107,8 +107,8 @@ import { attemptNetworkCapture } from './network-capture.js';
 import { extractChatGPTConversationId } from './api-constants.js';
 import { computeContentFingerprint, reindexMessages } from '../../core/capture/deduplication.js';
 import { buildExtractionResult, COMPLETENESS, CAPTURE_METHOD } from '../../core/capture/result-contract.js';
-import { verifyCapture, computeRoleCounts } from './completeness.js';
-import { buildVerificationReport } from './verification-report.js';
+import { computeRoleCounts } from '../../core/capture/role-counts.js';
+import { verifyChatGPTCaptureAsync, buildChatGPTReportAsync } from '../../core/capture/verifier-client.js';
 import { CHATGPT_TURN_SELECTORS } from './selectors.js';
 
 function createConversationChangedError() {
@@ -381,7 +381,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
       const apiHeadParent = partialApiResult.rawChain?.[0]?.parent ?? null;
       const hasOverlapWithApi = domMessages.some(m => m?.id && apiIdSet.has(m.id));
       const domCoveredMissingHead = domComplete && domOnlyCount > 0 && hasOverlapWithApi;
-      const mergedVerification = verifyCapture({
+      const mergedVerification = await verifyChatGPTCaptureAsync({
         rawChain: mergedMessages.map((m, i) => ({
           id: m.id,
           parent: i === 0
@@ -397,7 +397,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
       });
       // Never upgrade a partial API capture to COMPLETE unless verification passes on the merged chain
       const completeness = mergedVerification.status;
-      const mergedVerificationReport = buildVerificationReport({
+      const mergedVerificationReport = await buildChatGPTReportAsync({
         verification: mergedVerification,
         messages: mergedMessages,
         roleCounts,
@@ -457,7 +457,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
     const warnings = [captureResult.warning, apiFallbackWarning].filter(Boolean);
     const completeness = captureResult.completeness || (captureResult.isComplete ? COMPLETENESS.COMPLETE : COMPLETENESS.PARTIAL);
     const domMessages = captureResult.conversation?.messages || [];
-    const domVerification = verifyCapture({
+    const domVerification = await verifyChatGPTCaptureAsync({
       rawChain: domMessages.map((m, i) => ({
         id: m.id,
         parent: i === 0 ? null : domMessages[i - 1].id,
@@ -469,7 +469,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
       currentNode: domMessages.at(-1)?.id || null,
       domTurnCount
     });
-    const domReport = buildVerificationReport({
+    const domReport = await buildChatGPTReportAsync({
       verification: { ...domVerification, status: completeness },
       messages: domMessages,
       roleCounts: domRoleCounts,

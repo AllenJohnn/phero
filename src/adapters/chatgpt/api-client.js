@@ -8,8 +8,8 @@ import {
 import { fetchWithRetry, ChatGPTApiError } from './api-backoff.js';
 import { parseLegacyMappingPayload, parseFlatMessagesPayload } from './api-parsers.js';
 import { validateChatGPTApiResponse } from './schema-guard.js';
-import { verifyCapture, REASON_CODES } from './completeness.js';
-import { buildVerificationReport } from './verification-report.js';
+import { REASON_CODES } from '../../core/capture/role-counts.js';
+import { verifyChatGPTCaptureAsync, buildChatGPTReportAsync } from '../../core/capture/verifier-client.js';
 import {
   savePartialCaptureResume,
   loadPartialCaptureResume,
@@ -232,7 +232,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       const parsed = parseLegacyMappingPayload(legacyData, { includeToolAndSystem });
       const elapsedMs = Date.now() - startTime;
       const byteSize = estimateByteLength(legacyData);
-      const verification = verifyCapture({
+      const verification = await verifyChatGPTCaptureAsync({
         rawChain: parsed.rawChain,
         rawMessages: parsed.rawMessages,
         messages: parsed.messages,
@@ -247,7 +247,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         maxBytes
       });
       const methodRanges = [{ method: 'API_LEGACY', startIndex: 0, endIndex: Math.max(0, parsed.messages.length - 1), count: parsed.messages.length }];
-      const verificationReport = buildVerificationReport({
+      const verificationReport = await buildChatGPTReportAsync({
         verification,
         messages: parsed.messages,
         rawMessages: parsed.rawMessages,
@@ -337,7 +337,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       const parsed = parseLegacyMappingPayload(firstData, { includeToolAndSystem });
       const elapsedMs = Date.now() - startTime;
       const byteSize = estimateByteLength(firstData);
-      const verification = verifyCapture({
+      const verification = await verifyChatGPTCaptureAsync({
         rawChain: parsed.rawChain,
         rawMessages: parsed.rawMessages,
         messages: parsed.messages,
@@ -352,7 +352,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         maxBytes
       });
       const methodRanges = [{ method: 'API_LEGACY', startIndex: 0, endIndex: Math.max(0, parsed.messages.length - 1), count: parsed.messages.length }];
-      const verificationReport = buildVerificationReport({
+      const verificationReport = await buildChatGPTReportAsync({
         verification,
         messages: parsed.messages,
         rawMessages: parsed.rawMessages,
@@ -728,7 +728,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       });
 
       const effectiveStopCode = stopReasonCode || (conversationModified ? REASON_CODES.CONVERSATION_MODIFIED : null);
-      const verification = verifyCapture({
+      const verification = await verifyChatGPTCaptureAsync({
         rawChain: parsed.rawChain,
         rawMessages: parsed.rawMessages,
         messages: parsed.messages,
@@ -751,7 +751,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
 
       const elapsedMs = Date.now() - startTime;
       const methodRanges = [{ method: 'API_V2', startIndex: 0, endIndex: Math.max(0, parsed.messages.length - 1), count: parsed.messages.length }];
-      const verificationReport = buildVerificationReport({
+      const verificationReport = await buildChatGPTReportAsync({
         verification,
         messages: parsed.messages,
         rawMessages: parsed.rawMessages,

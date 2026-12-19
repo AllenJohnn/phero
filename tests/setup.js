@@ -1,4 +1,15 @@
 import '@testing-library/jest-dom';
+import { registerLocalVerifiers } from '../src/core/capture/verifier-client.js';
+import { verifyCapture } from '../src/adapters/chatgpt/completeness.js';
+import { buildVerificationReport } from '../src/adapters/chatgpt/verification-report.js';
+import { verifyClaudeCapture, verifyGeminiCapture } from '../src/core/capture/provider-verifier.js';
+
+registerLocalVerifiers({
+  verifyCapture,
+  buildVerificationReport,
+  verifyClaudeCapture,
+  verifyGeminiCapture
+});
 
 // JSDOM scroll polyfills
 if (typeof window !== 'undefined') {

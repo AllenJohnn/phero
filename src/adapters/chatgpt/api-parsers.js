@@ -1,4 +1,4 @@
-import { computeRoleCounts } from './completeness.js';
+import { computeRoleCounts } from '../../core/capture/role-counts.js';
 
 /**
  * Splits fenced markdown blocks inside a text string into ordered text + code blocks.

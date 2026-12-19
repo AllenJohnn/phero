@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AdapterRegistry } from '../../adapters/registry.js';
-import { prepareHandoffArtifacts, launchPreparedHandoff } from '../../content/handoff-launcher.js';
+import { prepareHandoffPreviewViaBg, launchPreparedHandoffViaBg } from '../../content/handoff-bg-client.js';
 import { getSettings, getDeliveryModePreference } from '../../core/storage/settings.js';
 import { QuickSwitcher } from './QuickSwitcher.jsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
@@ -181,32 +181,31 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
       setStatusText('Preparing handoff…');
 
       const deliveryMode = savedMode || settings.defaultDeliveryMode || 'auto';
-      const artifacts = prepareHandoffArtifacts(extraction, destination, {
+      const preview = await prepareHandoffPreviewViaBg(extraction, destination, {
         deliveryMode,
         partSizeBytes: settings.partSizeBytes
       });
-      setPreparedArtifacts(artifacts);
+      setPreparedArtifacts(preview);
 
       setStatus('opening_destination');
       const destAdapter = registry.getAdapter(destination);
       const destName = destAdapter ? destAdapter.name : 'destination';
       setStatusText(`Opening ${destName}…`);
 
-      const response = await launchPreparedHandoff({
+      const response = await launchPreparedHandoffViaBg({
         extraction,
         sourceProvider,
         destinationProvider: destination,
-        deliveryMode: artifacts.deliveryMode,
+        deliveryMode: preview.deliveryMode,
         partSizeBytes: settings.partSizeBytes,
-        artifacts,
         signal: controller.signal
       });
 
       if (response && response.success) {
         setStatus('ready');
         setStatusText(
-          artifacts.deliveryMode === 'file'
-            ? `Ready (${artifacts.parts.length} .md)`
+          preview.deliveryMode === 'file'
+            ? `Ready (${preview.partCount} .md)`
             : 'Conversation ready'
         );
         setTimeout(() => {

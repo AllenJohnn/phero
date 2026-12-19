@@ -2,28 +2,64 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Current dist/content.js baseline recorded after Task 6 (Round 2 start baseline was 259,334 bytes).
+// Baseline recorded after Task 6 (Round 2 start baseline was 259,334 bytes).
 export const CONTENT_JS_BASELINE_BYTES = 288069;
-export const MAX_GROWTH_MULTIPLIER = 1.20;
+export const MAX_GROWTH_MULTIPLIER = 1.10;
 export const MAX_ALLOWED_BYTES = Math.floor(CONTENT_JS_BASELINE_BYTES * MAX_GROWTH_MULTIPLIER);
 
+export const BUNDLE_BUDGETS = [
+  {
+    name: 'dist/content.js',
+    find: distDir => path.join(distDir, 'content.js'),
+    baseline: CONTENT_JS_BASELINE_BYTES,
+    maxBytes: MAX_ALLOWED_BYTES
+  },
+  {
+    name: 'dist/background.js',
+    find: distDir => path.join(distDir, 'background.js'),
+    baseline: 172800,
+    maxBytes: 260000
+  },
+  {
+    name: 'dist/assets/popup-*.js',
+    find: distDir => {
+      const assetsDir = path.join(distDir, 'assets');
+      if (!fs.existsSync(assetsDir)) return null;
+      const match = fs.readdirSync(assetsDir).find(f => /^popup-.*\.js$/.test(f));
+      return match ? path.join(assetsDir, match) : null;
+    },
+    baseline: 341820,
+    maxBytes: 420000
+  }
+];
+
 function main() {
-  const targetPath = path.resolve(process.cwd(), 'dist', 'content.js');
-  if (!fs.existsSync(targetPath)) {
-    console.error('dist/content.js not found. Run `npm run build` first.');
-    process.exit(1);
+  const distDir = path.resolve(process.cwd(), 'dist');
+  let failed = false;
+
+  for (const budget of BUNDLE_BUDGETS) {
+    const targetPath = budget.find(distDir);
+    if (!targetPath || !fs.existsSync(targetPath)) {
+      console.error(`${budget.name} not found. Run \`npm run build\` first.`);
+      failed = true;
+      continue;
+    }
+
+    const size = fs.statSync(targetPath).size;
+    const pct = (((size - budget.baseline) / budget.baseline) * 100).toFixed(2);
+    console.log(
+      `${budget.name} size: ${size} bytes (baseline: ${budget.baseline} bytes, max: ${budget.maxBytes} bytes, diff: ${pct}%)`
+    );
+
+    if (size > budget.maxBytes) {
+      console.error(
+        `Bundle size check FAILED: ${budget.name} (${size} bytes) exceeds budget (${budget.maxBytes} bytes).`
+      );
+      failed = true;
+    }
   }
 
-  const size = fs.statSync(targetPath).size;
-  const pct = (((size - CONTENT_JS_BASELINE_BYTES) / CONTENT_JS_BASELINE_BYTES) * 100).toFixed(2);
-  console.log(
-    `dist/content.js size: ${size} bytes (baseline: ${CONTENT_JS_BASELINE_BYTES} bytes, max +20%: ${MAX_ALLOWED_BYTES} bytes, diff: ${pct}%)`
-  );
-
-  if (size > MAX_ALLOWED_BYTES) {
-    console.error(
-      `Bundle size check FAILED: dist/content.js (${size} bytes) exceeds +20% ceiling (${MAX_ALLOWED_BYTES} bytes).`
-    );
+  if (failed) {
     process.exit(1);
   }
 }
