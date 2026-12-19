@@ -19,6 +19,7 @@ function createLargeConversationPayload(targetBytes = 12 * 1024 * 1024) {
     messages.push({
       id: `big-${i}`,
       parent: i === 0 ? null : `big-${i - 1}`,
+      create_time: 1730000000 + i * 5,
       author: { role: i % 2 === 0 ? 'user' : 'assistant' },
       content: {
         content_type: 'text',

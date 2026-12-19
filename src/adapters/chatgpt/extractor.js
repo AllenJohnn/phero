@@ -357,21 +357,27 @@ export async function extractChatGPTConversation(doc, options = {}) {
 
       const roleCounts = computeRoleCounts([], mergedMessages);
       const domComplete = domMessages.length > 0 && (captureResult.completeness === COMPLETENESS.COMPLETE || captureResult.isComplete);
+      const apiHeadParent = partialApiResult.rawChain?.[0]?.parent ?? null;
+      const hasOverlapWithApi = domMessages.some(m => m?.id && apiIdSet.has(m.id));
+      const domCoveredMissingHead = domComplete && domOnlyCount > 0 && hasOverlapWithApi;
       const mergedVerification = verifyCapture({
         rawChain: mergedMessages.map((m, i) => ({
           id: m.id,
-          parent: i === 0 ? null : mergedMessages[i - 1].id,
+          parent: i === 0
+            ? (domCoveredMissingHead ? null : apiHeadParent)
+            : mergedMessages[i - 1].id,
           create_time: m.timestamp
         })),
         messages: mergedMessages,
         roleCounts,
-        hasPreviousPage: domComplete ? false : true,
-        currentNode: mergedMessages.at(-1)?.id || null,
+        hasPreviousPage: domCoveredMissingHead ? false : true,
+        currentNode: partialApiResult.rawChain?.at(-1)?.id || mergedMessages.at(-1)?.id || null,
         domTurnCount
       });
-      const completeness = domComplete ? COMPLETENESS.COMPLETE : mergedVerification.status;
+      // Never upgrade a partial API capture to COMPLETE unless verification passes on the merged chain
+      const completeness = mergedVerification.status;
       const verificationReport = buildVerificationReport({
-        verification: { ...mergedVerification, status: completeness },
+        verification: mergedVerification,
         messages: mergedMessages,
         roleCounts,
         pageCount: partialApiResult.pageCount ?? 1,
@@ -383,9 +389,9 @@ export async function extractChatGPTConversation(doc, options = {}) {
         methodRanges,
         method: domMessages.length > 0 ? 'merged' : CAPTURE_METHOD.API
       });
-      const warnings = domComplete
+      const warnings = completeness === COMPLETENESS.COMPLETE
         ? []
-        : [captureResult.warning, ...(partialApiResult.warnings || [])].filter(Boolean);
+        : [captureResult.warning, ...(partialApiResult.warnings || []), ...mergedVerification.checks.filter(c => c.status === 'fail').map(c => c.detail)].filter(Boolean);
 
       return buildExtractionResult({
         conversation: {
@@ -405,14 +411,14 @@ export async function extractChatGPTConversation(doc, options = {}) {
           }
         },
         completeness,
-        reasonCode: domComplete ? 'OK' : mergedVerification.reasonCode,
+        reasonCode: completeness === COMPLETENESS.COMPLETE ? 'OK' : mergedVerification.reasonCode,
         method: domMessages.length > 0 ? 'merged' : CAPTURE_METHOD.API,
         warnings,
         branches: partialApiResult.branchCount || 0,
         branch: partialApiResult.branch || 'active',
         alternateVersionsCount: partialApiResult.alternateVersionsCount ?? partialApiResult.branchCount ?? 0,
         roleCounts,
-        verification: { ...mergedVerification, status: completeness },
+        verification: mergedVerification,
         verificationReport,
         methodRanges,
         pageCount: partialApiResult.pageCount ?? null,

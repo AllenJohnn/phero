@@ -15,6 +15,7 @@ export async function attemptNetworkCapture(url, options = {}) {
     return {
       ok: true,
       messages: apiResult.messages,
+      ...(apiResult.rawChain ? { rawChain: apiResult.rawChain } : {}),
       conversationId: apiResult.conversationId,
       title: apiResult.title,
       totalMessages: apiResult.messages.length,

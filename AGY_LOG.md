@@ -100,6 +100,25 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
   - `npm test`: 47/49 test files passed (210/211 tests in full run); after replacing `vi.restoreAllMocks()` with `warnSpy.mockRestore()` in `tests/core/handoff.test.js`, all 50/50 tests across the 5 handoff/injection/adapter test files passed (`handoff.test.js`, `injection-coordinator-attach.test.js`, `handoff-transport.test.js`, `claude.test.js`, `gemini.test.js`). Only pre-existing `tests/shared/packaging.test.js` fails on Windows.
   - `npm run test:e2e`: 12/12 Playwright extension E2E tests passed (`56.1s`), including the new stuck-banner repro test.
 
+## Part 1 — Completeness Proof (2026-12-19, Branch `main`)
+- **Commits**:
+  - `55d48cd` (`feat(chatgpt): add independent verifyCapture completeness engine`): Added `src/adapters/chatgpt/completeness.js` (`PAGINATION_END`, `HEAD_IS_ROOT`, `TAIL_IS_CURRENT`, `CHAIN_INTEGRITY`, `NO_DUPLICATES`, `ORDER`, `CURSOR_PROGRESS`, `COUNT_CONSISTENCY`, `computeRoleCounts`) + 9 unit tests.
+  - `e483dd6` (`feat(chatgpt): add role counts, alternate branch count, and tool/system toggle`): Added `includeToolAndSystem: false` default, `branch: 'active'`, `alternateVersionsCount`, `roleCounts`, regenerated-answer fixture + tests.
+  - `62c8609` (`feat(chatgpt): add SHA-256 verification report generator`): Added `src/adapters/chatgpt/verification-report.js` (sync + WebCrypto SHA-256, zero raw IDs or text) + tests.
+  - `aa231d7` (`feat(chatgpt): add 10-minute tab-session resume cache for partial captures`): Added `src/adapters/chatgpt/capture-resume.js` + test.
+  - `301ae98` (`feat(chatgpt): wire verifyCapture, report, resume, and legacy-to-DOM fallback`): Wired verification, report, resume, per-page telemetry, `CONVERSATION_MODIFIED`, `AUTH_EXPIRED`, and `v2 -> legacy mapping -> DOM merge` chain with `methodRanges`.
+  - `4e3dfc4` (`feat(verify): add streaming export comparison CLI and tests`): Added `scripts/verify-against-export.mjs` (`npm run verify:export`), streaming JSON parser, ZIP extraction using built-in `node:zlib`, + 6 fixture tests.
+  - `966468a` (`docs(verify): add step-by-step completeness verification guide`): Added `docs/VERIFY-COMPLETENESS.md`.
+  - `51989d8` (`test(chatgpt): add completeness stress matrix and fix resume cursor tracking`): Added unit stress matrix (100/500/2000/5000 msgs, page sizes 10/50/100, repeated cursor, empty page, 429/500/401/network drop/modified mid-capture) and fixed `seenCursors` keeping failed cursor across resume.
+  - Follow-up fix: Prevented DOM fallback on a partial API capture from falsely upgrading to `COMPLETE` unless the DOM overlaps and extends the API head (`extractor.js`, `network-capture.js`), and added `create_time` timestamps in `handoff-delivery.spec.js`.
+- **Verification**:
+  - `npm run lint`: passed (0 errors, 0 warnings).
+  - `npm run build`: passed (`dist/content.js` = `316927` bytes, `dist/background.js` = `155690` bytes).
+  - `npm run check:size`: passed (`+10.02%` over baseline `288069` bytes, limit `+20%`).
+  - `npm test`: 53/54 files passed (243/243 tests); only pre-existing `tests/shared/packaging.test.js` fails on Windows (`SyntaxError` on `scripts/package-extension.js` shebang).
+  - `npm run test:e2e`: `chatgpt-capture.spec.js` (6/6), `handoff-delivery.spec.js` (6/6), and `chatgpt-stress.spec.js` (2/2) all passed after the extractor false-COMPLETE fix.
+- **Unverified without live browser**: Live ChatGPT API endpoint variations and official `.zip` export comparison against a real user conversation (procedure documented in `docs/VERIFY-COMPLETENESS.md`).
+
 ## Future
 - Migrate extension build to WXT / CRXJS / Plasmo.
 - Upgrade Tailwind CSS to v4.

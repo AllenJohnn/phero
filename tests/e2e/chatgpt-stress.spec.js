@@ -65,7 +65,7 @@ test.describe('ChatGPT completeness stress E2E', () => {
 
       const page = await context.newPage();
       await page.goto('https://chatgpt.com/c/stress-2000');
-      await page.waitForSelector('#phero-floating-host', { timeout: 10000 });
+      await page.waitForSelector('#phero-floating-host', { state: 'attached', timeout: 10000 });
 
       const res = await captureViaPopup(context, serviceWorker, 'stress-2000');
       expect(res.success).toBe(true);
@@ -104,7 +104,7 @@ test.describe('ChatGPT completeness stress E2E', () => {
 
       const page = await context.newPage();
       await page.goto('https://chatgpt.com/c/stress-repeat');
-      await page.waitForSelector('#phero-floating-host', { timeout: 10000 });
+      await page.waitForSelector('#phero-floating-host', { state: 'attached', timeout: 10000 });
 
       const res = await captureViaPopup(context, serviceWorker, 'stress-repeat');
       expect(res.success).toBe(true);
