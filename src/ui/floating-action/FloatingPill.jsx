@@ -32,7 +32,89 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
   const [pendingDestination, setPendingDestination] = useState(null);
   const [preparedArtifacts, setPreparedArtifacts] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [pillPos, setPillPos] = useState(null);
+  const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, origRight: 20, origBottom: 20 });
   const abortControllerRef = useRef(null);
+  const posStorageKey = `phero_pill_pos_${sourceProvider || 'default'}`;
+  const collapsedStorageKey = `phero_pill_collapsed_${sourceProvider || 'default'}`;
+
+  useEffect(() => {
+    try {
+      chrome?.storage?.local?.get?.([posStorageKey, collapsedStorageKey]).then?.(res => {
+        if (res?.[posStorageKey] && typeof res[posStorageKey].right === 'number') {
+          setPillPos(res[posStorageKey]);
+        }
+        if (typeof res?.[collapsedStorageKey] === 'boolean') {
+          setCollapsed(res[collapsedStorageKey]);
+        }
+      });
+    } catch {}
+  }, [posStorageKey, collapsedStorageKey]);
+
+  const clampPos = (right, bottom) => {
+    const w = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const h = typeof window !== 'undefined' ? window.innerHeight : 800;
+    return {
+      right: Math.max(8, Math.min(Math.max(8, w - 56), Math.round(right))),
+      bottom: Math.max(8, Math.min(Math.max(8, h - 44), Math.round(bottom)))
+    };
+  };
+
+  const defaultBottom = typeof window !== 'undefined' && window.innerWidth <= 480 ? 84 : 20;
+  const activePos = pillPos ? clampPos(pillPos.right, pillPos.bottom) : { right: 20, bottom: defaultBottom };
+
+  const handlePointerDown = e => {
+    if (e.button !== 0) return;
+    dragRef.current = {
+      active: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      origRight: activePos.right,
+      origBottom: activePos.bottom
+    };
+  };
+
+  useEffect(() => {
+    const onMove = e => {
+      if (!dragRef.current.active) return;
+      const dx = e.clientX - dragRef.current.startX;
+      const dy = e.clientY - dragRef.current.startY;
+      if (Math.abs(dx) > 5 || Math.abs(dy) > 5) dragRef.current.moved = true;
+      if (dragRef.current.moved) {
+        setPillPos(clampPos(dragRef.current.origRight - dx, dragRef.current.origBottom - dy));
+      }
+    };
+    const onUp = () => {
+      if (!dragRef.current.active) return;
+      const moved = dragRef.current.moved;
+      dragRef.current.active = false;
+      if (moved) {
+        setPillPos(curr => {
+          if (curr) {
+            try { chrome?.storage?.local?.set?.({ [posStorageKey]: curr }); } catch {}
+          }
+          return curr;
+        });
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [posStorageKey]);
+
+  const toggleCollapsed = () => {
+    setCollapsed(prev => {
+      const next = !prev;
+      setIsOpen(false);
+      try { chrome?.storage?.local?.set?.({ [collapsedStorageKey]: next }); } catch {}
+      return next;
+    });
+  };
 
   useEffect(() => {
     const handleKeyDown = e => {
@@ -257,7 +339,12 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
   const isBusy = status === 'extracting' || status === 'building_context' || status === 'opening_destination';
 
   return (
-    <div className="fixed bottom-5 right-5 z-[999999] font-sans antialiased select-none" aria-live="polite">
+    <div
+      className="fixed z-[999999] font-sans antialiased select-none"
+      style={{ right: `${activePos.right}px`, bottom: `${activePos.bottom}px` }}
+      aria-live="polite"
+      onPointerDown={handlePointerDown}
+    >
       {status === 'extracting' && captureProgress && (
         <div className="mb-2 w-64 rounded-xl border border-[#232326] bg-[#09090B]/95 p-2.5 text-[#F4F4F6] shadow-2xl backdrop-blur-md flex items-center justify-between gap-2 text-[11px]">
           <div className="min-w-0">
@@ -338,6 +425,14 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
         <button
           type="button"
           onClick={() => {
+            if (dragRef.current.moved) {
+              dragRef.current.moved = false;
+              return;
+            }
+            if (collapsed && status === 'idle') {
+              toggleCollapsed();
+              return;
+            }
             if (status === 'orphaned') {
               handleReloadClick();
             } else if (status === 'idle') {
@@ -347,13 +442,15 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
             }
           }}
           disabled={isBusy}
-          aria-expanded={status === 'idle' ? isOpen : undefined}
+          aria-expanded={status === 'idle' && !collapsed ? isOpen : undefined}
           aria-label={
             status === 'orphaned'
               ? 'Extension updated. Reload this tab'
+              : collapsed
+              ? 'Expand PHERO pill'
               : 'PHERO Continue conversation in another AI provider'
           }
-          className={`group flex items-center gap-2 px-3 py-1.5 rounded-full border shadow-lg transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+          className={`group flex items-center gap-2 ${collapsed && status === 'idle' ? 'p-2' : 'px-3 py-1.5'} rounded-full border shadow-lg transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
             status === 'idle'
               ? 'bg-[#09090B]/90 hover:bg-[#111113] border-[#232326] hover:border-[#36363A] text-[#EDEDEF] hover:text-white'
               : status === 'ready'
@@ -373,16 +470,30 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
             {status === 'failed' && <AlertIcon size={13} className="text-[#E11D48]" />}
           </div>
 
-          <span className="text-xs font-medium tracking-tight">
-            {status === 'idle' ? 'Continue in…' : statusText}
-          </span>
+          {!(collapsed && status === 'idle') && (
+            <span className="text-xs font-medium tracking-tight">
+              {status === 'idle' ? 'Continue in…' : statusText}
+            </span>
+          )}
 
-          {status === 'idle' && (
+          {status === 'idle' && !collapsed && (
             <span className="text-[11px] text-[#A1A1AA] group-hover:text-white transition-colors" aria-hidden="true">
               ↗
             </span>
           )}
         </button>
+
+        {status === 'idle' && !collapsed && (
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-label="Collapse PHERO pill"
+            title="Collapse"
+            className="w-6 h-6 flex items-center justify-center rounded-full bg-[#09090B]/90 border border-[#232326] text-[#A1A1AA] hover:text-white hover:border-[#36363A] text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+          >
+            –
+          </button>
+        )}
 
         {status === 'failed' && preparedArtifacts && (
           <button
