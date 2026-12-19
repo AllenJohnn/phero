@@ -87,4 +87,43 @@ describe('ChatGPT API Backoff & Retry', () => {
     expect(computeBackoffDelayMs(0, { baseDelayMs: 500, maxDelayMs: 5000, randomFn: () => 0.5 })).toBe(625);
     expect(computeBackoffDelayMs(10, { baseDelayMs: 500, maxDelayMs: 5000, randomFn: () => 0.5 })).toBe(5000);
   });
+
+  it('survives a 429 burst using default maxRetries=8 capped at 30s and fires onRateLimited', async () => {
+    const sleepCalls = [];
+    const onRateLimited = vi.fn();
+    const fetchImpl = vi.fn();
+    for (let i = 0; i < 7; i++) {
+      fetchImpl.mockResolvedValueOnce(makeResponse(429));
+    }
+    fetchImpl.mockResolvedValueOnce(makeResponse(200, { ok: true }));
+
+    const res = await fetchWithRetry('https://chatgpt.com/test', () => ({}), {
+      fetchImpl,
+      randomFn: () => 0,
+      onRateLimited,
+      sleepFn: async ms => { sleepCalls.push(ms); }
+    });
+
+    expect(res.status).toBe(200);
+    expect(fetchImpl).toHaveBeenCalledTimes(8);
+    expect(onRateLimited).toHaveBeenCalledTimes(7);
+    expect(sleepCalls).toEqual([500, 1000, 2000, 4000, 8000, 16000, 30000]);
+  });
+
+  it('refreshes token once on 403 and fails with AUTH_EXPIRED if 403 persists', async () => {
+    const onUnauthorized = vi.fn().mockResolvedValue(true);
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(makeResponse(403))
+      .mockResolvedValueOnce(makeResponse(403));
+
+    await expect(
+      fetchWithRetry('https://chatgpt.com/test', () => ({}), {
+        fetchImpl,
+        onUnauthorized,
+        sleepFn: async () => {}
+      })
+    ).rejects.toMatchObject({ status: 403, code: 'AUTH_EXPIRED' });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
 });

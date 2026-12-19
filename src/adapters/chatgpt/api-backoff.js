@@ -89,21 +89,26 @@ export async function fetchWithRetry(url, initFactory, options = {}) {
     const init = typeof initFactory === 'function' ? await initFactory() : initFactory;
     const response = await fetchImpl(url, { ...init, signal });
 
-    if (response.status === 401) {
+    if (response.status === 401 || response.status === 403) {
       if (!refreshedTokenOnce && typeof onUnauthorized === 'function') {
         refreshedTokenOnce = true;
-        const refreshed = await onUnauthorized();
+        const refreshed = await onUnauthorized(response.status);
         if (refreshed) {
           continue;
         }
       }
       throw new ChatGPTApiError(
-        `${providerName} session unauthorized (401). Please make sure you are logged in and refresh the page.`,
-        { status: 401, code: 'UNAUTHORIZED', retryable: false }
+        `${providerName} session unauthorized (${response.status}). Please make sure you are logged in and refresh the page.`,
+        { status: response.status, code: 'AUTH_EXPIRED', retryable: false }
       );
     }
 
     if (response.status === 429 || (response.status >= 500 && response.status < 600)) {
+      if (response.status === 429 && typeof options.onRateLimited === 'function') {
+        try {
+          options.onRateLimited({ attempt, status: 429 });
+        } catch {}
+      }
       if (attempt < maxRetries) {
         const retryAfterHeader = response.headers?.get?.('Retry-After') ?? null;
         const delayMs = computeBackoffDelayMs(attempt, {
@@ -113,6 +118,11 @@ export async function fetchWithRetry(url, initFactory, options = {}) {
           randomFn
         });
         attempt++;
+        if (typeof options.onRetry === 'function') {
+          try {
+            options.onRetry({ attempt, maxRetries, status: response.status, delayMs });
+          } catch {}
+        }
         await sleepFn(delayMs, signal);
         continue;
       }

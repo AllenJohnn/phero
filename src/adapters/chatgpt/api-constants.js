@@ -21,9 +21,13 @@ export const CHATGPT_PAGE_INFO_FIELDS = {
 export const CHATGPT_MAX_PAGES = 2000;
 
 export const CHATGPT_BACKOFF_DEFAULTS = {
-  maxRetries: 4,
+  maxRetries: 8,
   baseDelayMs: 500,
-  maxDelayMs: 30000
+  maxDelayMs: 30000,
+  interPageDelayMs: 120,
+  maxInterPageDelayMs: 4000,
+  cooldownMs: 60000,
+  maxCooldownRounds: 3
 };
 
 /**
