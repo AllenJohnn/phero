@@ -21,7 +21,15 @@ PHERO follows the principle of least privilege under Chrome Manifest V3:
 | `https://claude.ai/*` | Read and inject conversations on Claude tabs. |
 | `https://gemini.google.com/*` | Read and inject conversations on Gemini tabs. |
 
-### Permissions Explicitly Excluded
+## Dependency Hygiene & `npm audit`
+
+All runtime dependencies (`react`, `react-dom`) report **0 vulnerabilities**.
+
+Development-only advisories reported by `npm audit` (never bundled into `dist/` or shipped in the Chrome extension):
+- `vitest` / `@vitest/mocker` / `tinypool`: 3 test-runner advisories requiring a breaking major upgrade (`vitest@5.x`), intentionally held at `3.x` to avoid breaking the jsdom/test harness.
+- `@vitejs/plugin-react` / `@babel/*` / `semver`: transitive build-time dev dependencies.
+
+## Permissions Explicitly Excluded
 
 - **No `cookies` permission**: Removed after moving Claude capture into same-origin content-script `fetch` (`credentials: 'include'`).
 - **No `<all_urls>`**: PHERO runs only on the supported AI provider origins.
