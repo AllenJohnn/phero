@@ -149,6 +149,11 @@ export class CaptureOrchestrator {
           break;
         }
 
+        if (sameStateCount >= 3 && typeof strategy.hasLoadMoreControl === 'function' && strategy.hasLoadMoreControl(doc)) {
+          completenessState = COMPLETENESS.PARTIAL;
+          customWarning = 'Load-more control remained visible without loading additional messages; capture may be partial.';
+          break;
+        }
         if (Date.now() - lastProgressAt >= maxNoProgressMs) {
           completenessState = COMPLETENESS.PARTIAL;
           customWarning = `Capture timed out after ${Math.round(maxNoProgressMs / 60000)} minutes with no progress.`;
