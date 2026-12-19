@@ -1,12 +1,19 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildZipBuffer } from '../../scripts/package-extension.js';
+import { buildZipBuffer, listZipEntries } from '../../scripts/package-extension.js';
 import { CONTENT_JS_BASELINE_BYTES, MAX_ALLOWED_BYTES } from '../../scripts/check-bundle-size.js';
 
 describe('Quality Gates: Packaging & Bundle Size Check', () => {
+  beforeAll(() => {
+    const contentJsPath = path.resolve(process.cwd(), 'dist', 'content.js');
+    if (!fs.existsSync(contentJsPath)) {
+      const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+      execFileSync(npmBin, ['run', 'build'], { encoding: 'utf8', shell: process.platform === 'win32' });
+    }
+  });
   it('buildZipBuffer produces valid ZIP with PK header and excludes tests, maps, and .git', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phero-zip-test-'));
     fs.writeFileSync(path.join(tmpDir, 'manifest.json'), '{"name":"phero"}');
@@ -40,12 +47,15 @@ describe('Quality Gates: Packaging & Bundle Size Check', () => {
     expect(fs.existsSync(zipPath)).toBe(true);
     const zipBuf = fs.readFileSync(zipPath);
     expect(zipBuf.readUInt32LE(0)).toBe(0x04034b50);
-    expect(zipBuf.includes(Buffer.from('manifest.json'))).toBe(true);
-    expect(zipBuf.includes(Buffer.from('content.js'))).toBe(true);
-    expect(zipBuf.includes(Buffer.from('background.js'))).toBe(true);
-    expect(zipBuf.includes(Buffer.from('.js.map'))).toBe(false);
-    expect(zipBuf.includes(Buffer.from('.git/'))).toBe(false);
-    expect(zipBuf.includes(Buffer.from('tests/'))).toBe(false);
+    const entries = listZipEntries(zipBuf);
+    expect(entries).toContain('manifest.json');
+    expect(entries).toContain('content.js');
+    expect(entries).toContain('background.js');
+    expect(entries.some(e => e.endsWith('.map'))).toBe(false);
+    expect(entries.some(e => e.startsWith('.git') || e.includes('/.git'))).toBe(false);
+    expect(entries.some(e => e.startsWith('tests/') || e.includes('/tests/'))).toBe(false);
+    expect(entries.some(e => e.startsWith('node_modules/') || e.includes('vitest') || e.includes('playwright'))).toBe(false);
+    expect(entries.some(e => e.endsWith('.md') || e.endsWith('.log'))).toBe(false);
   });
 
   it('bundle-size check enforces +20% ceiling over baseline', () => {

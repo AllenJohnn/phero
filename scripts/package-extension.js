@@ -1,11 +1,34 @@
-#!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-const EXCLUDED_EXT = /\.(map)$/i;
-const EXCLUDED_DIRS = new Set(['.git', 'tests', 'test', 'node_modules']);
+const EXCLUDED_EXT = /\.(map|log|tmp)$/i;
+const EXCLUDED_DIRS = new Set(['.git', 'tests', 'test', 'node_modules', 'test-results', 'playwright-report', 'scripts']);
+const EXCLUDED_FILES = new Set(['.DS_Store', 'Thumbs.db', '.gitignore', 'package.json', 'package-lock.json']);
+
+export function listZipEntries(zipBuf) {
+  let eocdOffset = -1;
+  for (let i = zipBuf.length - 22; i >= Math.max(0, zipBuf.length - 65557); i--) {
+    if (zipBuf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) return [];
+  const count = zipBuf.readUInt16LE(eocdOffset + 10);
+  let offset = zipBuf.readUInt32LE(eocdOffset + 16);
+  const names = [];
+  for (let i = 0; i < count; i++) {
+    if (zipBuf.readUInt32LE(offset) !== 0x02014b50) break;
+    const nameLen = zipBuf.readUInt16LE(offset + 28);
+    const extraLen = zipBuf.readUInt16LE(offset + 30);
+    const commentLen = zipBuf.readUInt16LE(offset + 32);
+    names.push(zipBuf.subarray(offset + 46, offset + 46 + nameLen).toString('utf8'));
+    offset += 46 + nameLen + extraLen + commentLen;
+  }
+  return names;
+}
 
 function crc32(buf) {
   let crc = 0xffffffff;
@@ -27,7 +50,7 @@ function collectFiles(rootDir, currentDir = rootDir, list = []) {
     if (entry.isDirectory()) {
       collectFiles(rootDir, fullPath, list);
     } else if (entry.isFile()) {
-      if (EXCLUDED_EXT.test(entry.name)) continue;
+      if (EXCLUDED_EXT.test(entry.name) || EXCLUDED_FILES.has(entry.name) || entry.name.startsWith('.env')) continue;
       const relPath = path.relative(rootDir, fullPath).split(path.sep).join('/');
       if (relPath.startsWith('tests/') || relPath.includes('/tests/')) continue;
       list.push({ fullPath, relPath });
