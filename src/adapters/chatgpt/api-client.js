@@ -208,6 +208,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
     fetchImpl,
     signal,
     sleepFn,
+    refreshOn403: true,
     onUnauthorized: refreshToken,
     onRateLimited: () => {
       // Adaptive slowdown: double inter-page delay after any 429 up to maxInterPageDelayMs

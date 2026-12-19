@@ -119,6 +119,7 @@ describe('ChatGPT API Backoff & Retry', () => {
     await expect(
       fetchWithRetry('https://chatgpt.com/test', () => ({}), {
         fetchImpl,
+        refreshOn403: true,
         onUnauthorized,
         sleepFn: async () => {}
       })

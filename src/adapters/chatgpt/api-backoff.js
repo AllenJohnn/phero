@@ -74,6 +74,7 @@ export async function fetchWithRetry(url, initFactory, options = {}) {
     sleepFn = defaultSleep,
     randomFn = Math.random,
     onUnauthorized = null,
+    refreshOn403 = false,
     providerName = 'ChatGPT',
     signal
   } = options;
@@ -89,7 +90,7 @@ export async function fetchWithRetry(url, initFactory, options = {}) {
     const init = typeof initFactory === 'function' ? await initFactory() : initFactory;
     const response = await fetchImpl(url, { ...init, signal });
 
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401 || (refreshOn403 && response.status === 403)) {
       if (!refreshedTokenOnce && typeof onUnauthorized === 'function') {
         refreshedTokenOnce = true;
         const refreshed = await onUnauthorized(response.status);

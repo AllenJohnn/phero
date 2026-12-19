@@ -157,6 +157,21 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
   - `npm run test:e2e`: **15/15 passed** (`1.1m`).
 - **Unverified without live browser**: Real-account ChatGPT 100/500/1000+ message captures vs official `.zip` export (template provided in `docs/EVALUATION.md`), OS shortcut registration for `Alt+Shift+P`, and visual verification on live provider DOMs.
 
+## Resilient API Retry, Cooldown Resume & Incremental DOM Fallback (2026-12-19, Branch `main`)
+- **Problem**: Long real ChatGPT chat (~600 messages via API) switched prematurely to slow DOM scroll fallback showing `"DOM · 131 msgs"` instead of resuming API or incrementally continuing from held API messages.
+- **Commits**:
+  - `d4d9b69` (`feat(chatgpt): harden backoff (8 retries, 401/403 refresh, rate-limit hook)`): Raised `maxRetries` from 4 to 8 (`500ms -> 30s` with jitter, honors `Retry-After`), added `onRateLimited` hook, and added `refreshOn403` token refresh option (7/7 backoff tests).
+  - `53ad0ec` (`feat(chatgpt): add stop trace, adaptive delay, 60s cooldown resume, and legacy fallback`): Added non-sensitive `trace[]` and `apiStopInfo` (`code`, `httpStatus`, `page`, `cursorState`) to logs, progress UI, and `verificationReport`; added adaptive inter-page delay (`120ms`, doubling up to `4s` on `429`); implemented 3 cancellable `60s` cooldown resume rounds from the last good cursor before falling back to legacy `/backend-api/conversation/{id}` (full tree in one request).
+  - `87579f9` (`feat(dom): make fallback incremental, stop at oldest API id, jump-scroll fast`): Seeded `CaptureOrchestrator` with held API messages (`initialMessages`, `apiCount`, `stopAtMessageId`), stopped early on reaching the oldest captured API ID, reported total merged progress (`"612 msgs: 600 API + 12 DOM"`), jumped straight to `minScrollTop` in `executeScrollUp`, and verified `MutationObserver` early wake-up on a 45s lazy-load mock.
+  - `25ae744` (`feat(ui): show method, stop reason, pages, merged count, and ETA in progress UI`): Displayed method (`API` / `legacy` / `DOM`), `statusText`, `pagesFetched`, merged `progressLabel`, ETA after 3 samples, and cross-listener Cancel (`phero:cancel-capture`) in every stage.
+  - Follow-up fix: Scoped `refreshOn403` default to `false` in shared `api-backoff.js` and enabled it in ChatGPT `api-client.js` so Claude's multi-org `403` personal→team fallback remains preserved (14/14 passed across `chatgpt-backoff.test.js` and `claude-api-client.test.js`).
+- **Verification**:
+  - `npm run lint`: passed (0 errors, 0 warnings).
+  - `npm run build`: passed (`dist/content.js` = `328205` bytes, `dist/background.js` = `165630` bytes).
+  - `npm run check:size`: passed (`+13.93%` over baseline `288069` bytes, limit `+20%`).
+  - `npm test`: 56/58 passed in full run (255/256 tests); fixed the 1 `claude-api-client.test.js` failure via `refreshOn403` scoping (re-verified 14/14 passed). Only pre-existing `tests/shared/packaging.test.js` fails on Windows.
+  - `npm run test:e2e`: **15/15 passed** (`54.6s`).
+
 ## Future
 - Migrate extension build to WXT / CRXJS / Plasmo.
 - Upgrade Tailwind CSS to v4.
