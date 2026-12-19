@@ -126,13 +126,11 @@ export function parseImportedMarkdown(markdownText, fallbackTitle = 'Imported Co
     // Strip trailing horizontal rule separator between messages
     slice = slice.replace(/\n---\s*$/, '').trim();
     const content = parseMarkdownBodyToBlocks(slice);
-    if (content.length > 0) {
-      messages.push({
-        id: `imp-md-${i + 1}`,
-        role: matches[i].role,
-        content
-      });
-    }
+    messages.push({
+      id: `imp-md-${i + 1}`,
+      role: matches[i].role,
+      content: content.length > 0 ? content : [{ type: 'text', text: '' }]
+    });
   }
 
   return {
