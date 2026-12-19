@@ -54,7 +54,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             const chunkData = await handoffManager.getMarkdownChunk(
               message.handoffId,
               { partIndex: message.partIndex, offset: message.offset },
-              sender?.tab?.id ?? null
+              sender?.tab?.id ?? null,
+              message.destinationProvider ?? null
             );
             if (!chunkData) {
               sendResponse({ success: false, error: 'Handoff markdown chunk not found or expired' });

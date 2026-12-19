@@ -74,7 +74,7 @@ describe('Handoff Ephemeral Storage & Lifecycle', () => {
     expect(await SessionStorageManager.getPendingHandoff('claude')).toBeNull();
     expect(await SessionStorageManager.getHandoffById(mockPayload.handoffId)).toBeNull();
   });
-  it('keys pending handoff by destination tab id so unrelated tabs cannot consume it', async () => {
+  it('allows matching destination tab on targetTabId mismatch when unexpired, isolates other destinations, and clears after consume', async () => {
     await import('@/background/index.js');
     const listener = chrome.runtime.onMessage.addListener.mock.calls.at(-1)?.[0];
     expect(typeof listener).toBe('function');
@@ -92,10 +92,16 @@ describe('Handoff Ephemeral Storage & Lifecycle', () => {
     expect(startRes.success).toBe(true);
     expect(startRes.tabId).toBe(202);
 
-    const wrongTabRes = await new Promise(resolve => {
+    const wrongDestRes = await new Promise(resolve => {
+      listener({ type: 'PHERO_GET_PENDING_HANDOFF', destinationProvider: 'gemini' }, { tab: { id: 303 } }, resolve);
+    });
+    expect(wrongDestRes.handoff).toBeNull();
+
+    const mismatchedTabRes = await new Promise(resolve => {
       listener({ type: 'PHERO_GET_PENDING_HANDOFF', destinationProvider: 'claude' }, { tab: { id: 303 } }, resolve);
     });
-    expect(wrongTabRes.handoff).toBeNull();
+    expect(mismatchedTabRes.handoff).not.toBeNull();
+    expect(mismatchedTabRes.handoff.handoffId).toBe('tab-isolated-handoff');
 
     const rightTabRes = await new Promise(resolve => {
       listener({ type: 'PHERO_GET_PENDING_HANDOFF', destinationProvider: 'claude' }, { tab: { id: 202 } }, resolve);

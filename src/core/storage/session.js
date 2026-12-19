@@ -19,13 +19,14 @@ export class SessionStorageManager {
   static async saveHandoff(payload) {
     const storage = this.getStorageArea();
     const directKey = `${SESSION_STORAGE_KEY_PREFIX}id_${payload.handoffId}`;
-    const targetKey = payload.targetTabId != null
-      ? `${SESSION_STORAGE_KEY_PREFIX}tab_${payload.targetTabId}`
-      : `${SESSION_STORAGE_KEY_PREFIX}${payload.destinationProvider}`;
+    const destKey = `${SESSION_STORAGE_KEY_PREFIX}${payload.destinationProvider}`;
     const data = {
-      [targetKey]: payload,
-      [directKey]: payload
+      [directKey]: payload,
+      [destKey]: payload
     };
+    if (payload.targetTabId != null) {
+      data[`${SESSION_STORAGE_KEY_PREFIX}tab_${payload.targetTabId}`] = payload;
+    }
     await storage.set(data);
     Logger.info('Saved handoff to ephemeral session storage', {
       handoffId: payload.handoffId,
@@ -35,38 +36,95 @@ export class SessionStorageManager {
   }
   static async getPendingHandoff(destination, tabId = null) {
     const storage = this.getStorageArea();
-    const key = tabId != null
-      ? `${SESSION_STORAGE_KEY_PREFIX}tab_${tabId}`
-      : `${SESSION_STORAGE_KEY_PREFIX}${destination}`;
-    const result = await storage.get(key);
-    const payload = result[key];
-    if (!payload) return null;
+    let payload = null;
+    let matchedVia = null;
+
+    if (tabId != null) {
+      const tabKey = `${SESSION_STORAGE_KEY_PREFIX}tab_${tabId}`;
+      const tabResult = await storage.get(tabKey);
+      if (tabResult?.[tabKey]) {
+        payload = tabResult[tabKey];
+        matchedVia = 'tab';
+      }
+    }
+
+    if (!payload && destination) {
+      const destKey = `${SESSION_STORAGE_KEY_PREFIX}${destination}`;
+      const destResult = await storage.get(destKey);
+      if (destResult?.[destKey]) {
+        payload = destResult[destKey];
+        matchedVia = 'destination';
+      }
+    }
+
+    if (!payload && destination) {
+      const all = await storage.get(null);
+      const candidates = Object.entries(all || {})
+        .filter(([k, v]) => k.startsWith(`${SESSION_STORAGE_KEY_PREFIX}id_`) && v?.destinationProvider === destination)
+        .map(([, v]) => v)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      if (candidates.length > 0) {
+        payload = candidates[0];
+        matchedVia = 'scan';
+      }
+    }
+
+    if (!payload) {
+      Logger.warn('getPendingHandoff returning null: not found', {
+        destination: destination ?? null,
+        tabId: tabId ?? null
+      });
+      return null;
+    }
     if (Date.now() > payload.expiresAt) {
-      Logger.warn('Pending handoff has expired, purging', {
-        handoffId: payload.handoffId
+      Logger.warn('getPendingHandoff returning null: expired', {
+        handoffId: payload.handoffId,
+        destination: payload.destinationProvider,
+        tabId: tabId ?? null
       });
       await this.clearHandoff(payload.handoffId, payload.destinationProvider, payload.targetTabId);
       return null;
     }
-    if (tabId != null && payload.targetTabId !== tabId) {
+    if (destination && payload.destinationProvider !== destination) {
+      Logger.warn('getPendingHandoff returning null: destination mismatch', {
+        handoffId: payload.handoffId,
+        expectedDestination: payload.destinationProvider,
+        actualDestination: destination,
+        tabId: tabId ?? null
+      });
       return null;
     }
-    if (destination && payload.destinationProvider !== destination) {
-      return null;
+    if (tabId != null && payload.targetTabId != null && payload.targetTabId !== tabId) {
+      Logger.warn('getPendingHandoff targetTabId mismatch; allowing because destination provider matches and handoff is unexpired', {
+        handoffId: payload.handoffId,
+        expectedTabId: payload.targetTabId,
+        actualTabId: tabId,
+        destination,
+        matchedVia
+      });
     }
     return payload;
   }
-  static async getHandoffById(handoffId) {
+  static async getHandoffRecordStatus(handoffId) {
     const storage = this.getStorageArea();
     const key = `${SESSION_STORAGE_KEY_PREFIX}id_${handoffId}`;
     const result = await storage.get(key);
-    const payload = result[key];
-    if (!payload) return null;
+    const payload = result?.[key];
+    if (!payload) {
+      return { handoff: null, reason: 'not found' };
+    }
     if (Date.now() > payload.expiresAt) {
       await this.clearHandoff(handoffId, payload.destinationProvider, payload.targetTabId);
-      return null;
+      return { handoff: null, reason: 'expired' };
     }
-    return payload;
+    return { handoff: payload, reason: null };
+  }
+  static async getHandoffById(handoffId) {
+    const { handoff, reason } = await this.getHandoffRecordStatus(handoffId);
+    if (!handoff) {
+      Logger.warn(`getHandoffById returning null: ${reason}`, { handoffId });
+    }
+    return handoff;
   }
   static async clearHandoff(handoffId, destination, tabId = null) {
     const storage = this.getStorageArea();
