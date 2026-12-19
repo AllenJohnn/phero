@@ -7,7 +7,7 @@ describe('Popup error-helper', () => {
     expect(formatActionableError('HTTP 429 rate limit hit').code).toBe('rate_limited');
     expect(formatActionableError('IndexedDB storage quota exceeded').code).toBe('quota_exceeded');
     expect(formatActionableError('Could not establish connection. Receiving end does not exist').code).toBe('refresh_needed');
-    expect(formatActionableError('Unexpected API 404 endpoint').code).toBe('api_changed');
+    expect(formatActionableError('Unexpected API 404 endpoint').code).toBe('ENDPOINT_CHANGED');
   });
 
   it('builds diagnostic metadata without leaking tokens, cookies, or conversation text', () => {

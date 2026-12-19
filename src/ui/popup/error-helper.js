@@ -63,9 +63,21 @@ export function formatActionableError(rawError, context = {}) {
   }
 
   if (
-    lower.includes('api') ||
+    lower.includes('endpoint changed') ||
+    lower.includes('endpoint_changed') ||
+    lower.includes('import from export') ||
     lower.includes('404') ||
-    lower.includes('405') ||
+    lower.includes('405')
+  ) {
+    return {
+      code: 'ENDPOINT_CHANGED',
+      title: 'Provider API changed',
+      message: 'ChatGPT changed its internal API; use Import from export instead.'
+    };
+  }
+
+  if (
+    lower.includes('api') ||
     lower.includes('unexpected response')
   ) {
     return {

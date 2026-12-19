@@ -6,6 +6,7 @@ import {
 } from './api-constants.js';
 import { fetchWithRetry, ChatGPTApiError } from './api-backoff.js';
 import { parseLegacyMappingPayload, parseFlatMessagesPayload } from './api-parsers.js';
+import { validateChatGPTApiResponse } from './schema-guard.js';
 import { verifyCapture, REASON_CODES } from './completeness.js';
 import { buildVerificationReport } from './verification-report.js';
 import {
@@ -255,6 +256,16 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
     const firstData = await firstRes.json();
     if (process.env.NODE_ENV !== 'production') {
       recordSanitizedApiSample('chatgpt', firstData);
+    }
+
+    const schemaCheck = validateChatGPTApiResponse(firstData);
+    if (!schemaCheck.ok) {
+      return {
+        ok: false,
+        code: REASON_CODES.ENDPOINT_CHANGED,
+        diagnostic: schemaCheck.diagnostic,
+        reason: `ChatGPT changed its internal API; use Import from export instead. (${schemaCheck.diagnostic})`
+      };
     }
 
     // Shape A: Legacy mapping + current_node
