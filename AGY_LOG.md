@@ -119,6 +119,18 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
   - `npm run test:e2e`: `chatgpt-capture.spec.js` (6/6), `handoff-delivery.spec.js` (6/6), and `chatgpt-stress.spec.js` (2/2) all passed after the extractor false-COMPLETE fix.
 - **Unverified without live browser**: Live ChatGPT API endpoint variations and official `.zip` export comparison against a real user conversation (procedure documented in `docs/VERIFY-COMPLETENESS.md`).
 
+## Part 2 — User-Facing Trust UI (2026-12-19, Branch `main`)
+- **Commits**:
+  - `c6f5141` (`feat(handoff): add markdown front matter and partial-history gate notice`): Added YAML front matter (`source`, `captured_at`, `status`, `method`, `phero_version`, `counts` by role) to generated `.md` files, added `"Partial history: n messages (oldest part missing)."` in both file and inline continuation prompts and destination banners, and bumped success toast auto-dismiss to `4s`.
+  - `7f1b8d5` (`feat(ui): add verification checks, role counts, report copy, and live pill progress`): Updated `CaptureSummaryCard` (COMPLETE green / PARTIAL amber / UNKNOWN grey, per-role counts, date range, method, duration, `"Active branch only (n alternate answers skipped)"`, expandable **"How we verified this"** list, **"Copy verification report"** button, plain-English reason, **"Continue anyway (n messages)"** + **"Retry full capture"**), included `verificationReport` in `buildDiagnosticInfo`, added `PHERO_GET_CAPTURE_STATUS` + `phero:capture-progress` / `phero:capture-finished` sync so progress survives popup close, and added pages fetched to `CaptureProgressPanel` and `FloatingPill`.
+- **Verification**:
+  - `npm run lint`: passed (0 errors, 0 warnings).
+  - `npm run build`: passed (`dist/content.js` = `320915` bytes, `dist/background.js` = `155690` bytes).
+  - `npm run check:size`: passed (`+11.40%` over baseline `288069` bytes, limit `+20%`).
+  - `npm test`: 53/54 files passed (244/244 tests); only pre-existing `tests/shared/packaging.test.js` fails on Windows.
+  - `npm run test:e2e`: **14/14 passed** (`59.1s`).
+- **Unverified without live browser**: Visual appearance of dark/light scheme rendering and shadow DOM banner overlap on live ChatGPT/Claude/Gemini layouts.
+
 ## Future
 - Migrate extension build to WXT / CRXJS / Plasmo.
 - Upgrade Tailwind CSS to v4.
