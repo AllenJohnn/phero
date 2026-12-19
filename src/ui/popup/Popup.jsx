@@ -404,16 +404,37 @@ const PopupInner = () => {
           onClose={() => setShowOptions(false)}
         />
       ) : loading ? (
-        <div className="py-4 flex items-center justify-center text-[#A1A1AA] gap-2 text-xs" role="status">
-          <SpinnerIcon size={13} className="text-[#3B82F6]" />
-          <span>Detecting workspace...</span>
+        <div className="space-y-2 py-2" role="status" aria-label="Detecting workspace">
+          <div className="h-10 rounded-lg bg-[#141416] border border-[#1E1E22] animate-pulse motion-reduce:animate-none" />
+          <div className="h-9 rounded-lg bg-[#141416] border border-[#1E1E22] animate-pulse motion-reduce:animate-none" />
+          <div className="h-9 rounded-lg bg-[#141416] border border-[#1E1E22] animate-pulse motion-reduce:animate-none" />
+          <span className="sr-only">Detecting workspace...</span>
         </div>
       ) : !providerId ? (
         <div className="py-3 px-1 text-center text-xs text-[#A1A1AA] leading-relaxed">
-          Open a ChatGPT, Claude, or Gemini tab to carry it forward.
+          Open a ChatGPT, Claude or Gemini conversation to begin.
         </div>
       ) : (
         <div className="space-y-2.5">
+          {settings && !settings.onboardingDismissed && !capturing && !capturedSummary && (
+            <div className="p-2.5 rounded-lg bg-[#141416] border border-[#3B82F6]/30 text-[11px] space-y-1.5" role="region" aria-label="Quick start tips">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-[#F4F4F6]">Quick start</span>
+                <button
+                  type="button"
+                  onClick={() => handleUpdateSettings({ onboardingDismissed: true })}
+                  className="text-[10px] text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded px-1"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <ol className="list-decimal list-inside text-[#D4D4D8] space-y-0.5 text-[10px]">
+                <li>Capture the active conversation</li>
+                <li>Choose destination (Claude, Gemini, ChatGPT)</li>
+                <li>Review the handoff &amp; press Send</li>
+              </ol>
+            </div>
+          )}
           {conversationState && conversationState.isInConversation && !capturing && !capturedSummary && (
             <div className="p-2.5 rounded-lg bg-[#141416] border border-[#232326]">
               <div className="text-[13px] font-medium text-[#F4F4F6] truncate mb-1">
@@ -583,14 +604,25 @@ const PopupInner = () => {
                   <div>{errorInfo.message}</div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleCopyDiagnostics}
-                className="inline-flex items-center gap-1 text-[10px] font-medium text-rose-200 hover:text-white underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
-              >
-                <CopyIcon size={11} />
-                <span>{copiedDiag ? 'Diagnostic info copied' : 'Copy diagnostic info'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {errorInfo.code === 'ENDPOINT_CHANGED' && (
+                  <button
+                    type="button"
+                    onClick={() => handleExport('md')}
+                    className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-200 hover:text-white underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+                  >
+                    <span>Download .md / use export</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyDiagnostics}
+                  className="inline-flex items-center gap-1 text-[10px] font-medium text-rose-200 hover:text-white underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+                >
+                  <CopyIcon size={11} />
+                  <span>{copiedDiag ? 'Diagnostic info copied' : 'Copy diagnostic info'}</span>
+                </button>
+              </div>
             </div>
           )}
 

@@ -124,6 +124,21 @@ describe('Popup sub-panels', () => {
     fireEvent.click(geminiToggle);
     expect(onUpdateSettings).toHaveBeenCalledWith({ experimentalGeminiRpc: true });
 
+    expect(screen.getByText('Capture')).toBeInTheDocument();
+    expect(screen.getByText('Handoff')).toBeInTheDocument();
+    expect(screen.getByText('Privacy')).toBeInTheDocument();
+    expect(screen.getByText('Diagnostics')).toBeInTheDocument();
+    expect(screen.getByText(/Alt\+Shift\+P/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText(/Include tool and system messages/i));
+    expect(onUpdateSettings).toHaveBeenCalledWith({ includeToolAndSystem: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show tips again' }));
+    expect(onUpdateSettings).toHaveBeenCalledWith({ onboardingDismissed: false });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    expect(onUpdateSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultDeliveryMode: 'auto' }));
+
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });

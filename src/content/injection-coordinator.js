@@ -290,6 +290,8 @@ export class InjectionCoordinator {
           display: flex;
           align-items: center;
           gap: 0.5rem;
+          max-width: calc(100vw - 2rem);
+          box-sizing: border-box;
           padding: 0.5rem 0.85rem;
           background: ${bg};
           border: 1px solid ${border};
@@ -354,7 +356,8 @@ export class InjectionCoordinator {
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
         .modal {
-          width: 340px;
+          width: min(340px, calc(100vw - 2rem));
+          box-sizing: border-box;
           padding: 0.85rem;
           background: ${bg};
           border: 1px solid ${border};
