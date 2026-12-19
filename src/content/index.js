@@ -60,6 +60,7 @@ if (adapter && adapter.startDiagnostics) {
 let activeCaptureController = null;
 let activeHandoffController = null;
 let lastCapturedExtraction = null;
+let liveCaptureState = { capturing: false, progress: null, status: null };
 let lifecycleIntervalId = null;
 let isOrphaned = false;
 let currentUnmount = null;
@@ -122,12 +123,17 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
   activeCaptureController = new AbortController();
   const signal = activeCaptureController.signal;
   const settings = await getSettings().catch(() => ({}));
+  liveCaptureState = { capturing: true, progress: { method: currentAdapter.id === 'chatgpt' ? 'API' : 'DOM', messagesCaptured: 0, pagesFetched: 0, elapsed: 0 }, status: 'capturing' };
 
   const onProgress = progress => {
     if (isExtensionOrphaned()) {
       handleOrphanedContext();
       return;
     }
+    liveCaptureState = { capturing: true, progress, status: 'capturing' };
+    try {
+      window.dispatchEvent(new CustomEvent('phero:capture-progress', { detail: progress }));
+    } catch {}
     try {
       chrome.runtime.sendMessage({
         type: 'PHERO_CAPTURE_PROGRESS',
@@ -146,13 +152,26 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
       ...options,
       signal,
       includeThinkingAndTools: settings.includeThinkingAndTools,
+      includeToolAndSystem: settings.includeToolAndSystem,
       experimentalGeminiRpc: settings.experimentalGeminiRpc,
+      resumeFromCache: Boolean(options.resumeFromCache),
       onProgress
     });
     if (extraction?.conversation?.messages?.length > 0) {
       lastCapturedExtraction = extraction;
     }
+    liveCaptureState = {
+      capturing: false,
+      progress: liveCaptureState.progress,
+      status: extraction?.completeness || 'UNKNOWN'
+    };
+    try {
+      window.dispatchEvent(new CustomEvent('phero:capture-finished', { detail: { completeness: extraction?.completeness || 'UNKNOWN' } }));
+    } catch {}
     return extraction;
+  } catch (err) {
+    liveCaptureState = { capturing: false, progress: liveCaptureState.progress, status: err?.name === 'AbortError' ? 'cancelled' : 'error' };
+    throw err;
   } finally {
     activeCaptureController = null;
   }
@@ -336,6 +355,10 @@ function attachMessageListener() {
       })();
       return true;
     }
+    if (message.type === 'PHERO_GET_CAPTURE_STATUS') {
+      sendResponse({ success: true, ...liveCaptureState });
+      return false;
+    }
     if (message.type === 'PHERO_CANCEL_CAPTURE') {
       if (activeCaptureController || activeHandoffController) {
         activeCaptureController?.abort();
@@ -349,7 +372,9 @@ function attachMessageListener() {
     if (message.type === 'PHERO_CAPTURE_CONVERSATION') {
       (async () => {
         try {
-          const extraction = await runCaptureWithProgress(adapter);
+          const extraction = await runCaptureWithProgress(adapter, {
+            resumeFromCache: Boolean(message.resumeFromCache)
+          });
           if (!extraction || extraction.conversation.messages.length === 0) {
             sendResponse({ success: false, error: 'No conversation messages detected on page.' });
             return;
@@ -362,22 +387,39 @@ function attachMessageListener() {
             largeChatMaxParts: settings.largeChatMaxParts,
             largeChatRecentCount: settings.largeChatRecentCount
           });
+          const msgs = extraction.conversation.messages || [];
+          const timestamps = msgs.map(m => m?.timestamp).filter(t => typeof t === 'number' && Number.isFinite(t) && t > 0);
+          const dateRange = timestamps.length > 0
+            ? { start: Math.min(...timestamps), end: Math.max(...timestamps) }
+            : null;
           sendResponse({
             success: true,
             summary: {
               title: extraction.conversation.title,
               completeness: extraction.completeness || (extraction.isComplete ? 'COMPLETE' : 'PARTIAL'),
+              reasonCode: extraction.reasonCode || null,
               isComplete: extraction.isComplete,
               method: extraction.method || 'DOM',
               warnings: extraction.warnings || (extraction.warning ? [extraction.warning] : []),
               warning: extraction.warning,
               stats: extraction.stats || {
-                messages: extraction.conversation.messages.length,
+                messages: msgs.length,
                 codeBlocks: 0,
                 images: 0,
                 files: 0,
                 branches: 0
               },
+              roleCounts: extraction.roleCounts || extraction.stats?.roleCounts || null,
+              branch: extraction.branch || 'active',
+              alternateVersionsCount: extraction.alternateVersionsCount ?? 0,
+              verification: extraction.verification || null,
+              verificationReport: extraction.verificationReport || null,
+              methodRanges: extraction.methodRanges || null,
+              endpointVariant: extraction.endpointVariant || null,
+              pageCount: extraction.pageCount ?? null,
+              pageSizes: extraction.pageSizes || null,
+              elapsedMs: extraction.elapsedMs ?? null,
+              dateRange,
               ...(extraction.branchInfo ? { branchInfo: extraction.branchInfo } : {}),
               totalBytes: preview.totalBytes,
               partCount: preview.partCount,

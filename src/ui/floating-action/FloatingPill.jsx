@@ -51,11 +51,39 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
       setStatus('orphaned');
       setStatusText('Reload this tab');
     };
+    const handleExternalProgress = e => {
+      const p = e?.detail;
+      if (!p) return;
+      setCaptureProgress(p);
+      setStatus('extracting');
+      const pagesText = p.pagesFetched ? `${p.pagesFetched}p · ` : '';
+      setStatusText(`Capturing (${pagesText}${p.messagesCaptured ?? 0})…`);
+    };
+    const handleExternalDone = e => {
+      const completeness = e?.detail?.completeness;
+      if (completeness === 'COMPLETE') {
+        setStatus('ready');
+        setStatusText('COMPLETE');
+        setCaptureProgress(null);
+        setTimeout(() => { setStatus('idle'); setStatusText(''); }, 4000);
+      } else if (completeness === 'PARTIAL' || completeness === 'UNKNOWN') {
+        setStatus('completeness_warning');
+        setStatusText(completeness);
+        setCaptureProgress(null);
+      } else {
+        setStatus('idle');
+        setCaptureProgress(null);
+      }
+    };
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('phero:orphaned', handleOrphaned);
+    window.addEventListener('phero:capture-progress', handleExternalProgress);
+    window.addEventListener('phero:capture-finished', handleExternalDone);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('phero:orphaned', handleOrphaned);
+      window.removeEventListener('phero:capture-progress', handleExternalProgress);
+      window.removeEventListener('phero:capture-finished', handleExternalDone);
     };
   }, [status]);
 
@@ -232,7 +260,7 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
         <div className="mb-2 w-60 rounded-xl border border-[#232326] bg-[#09090B]/95 p-2.5 text-[#F4F4F6] shadow-2xl backdrop-blur-md flex items-center justify-between gap-2 text-[11px]">
           <div className="min-w-0">
             <div className="font-medium text-[#F4F4F6] truncate">
-              {captureProgress.method || 'API'} · {captureProgress.messagesCaptured ?? 0} msgs
+              {captureProgress.method || 'API'} · {captureProgress.pagesFetched ? `${captureProgress.pagesFetched}p · ` : ''}{captureProgress.messagesCaptured ?? 0} msgs
             </div>
             <div className="text-[#A1A1AA]">
               Elapsed {formatElapsedShort(captureProgress.elapsed)}

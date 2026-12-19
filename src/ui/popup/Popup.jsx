@@ -99,6 +99,13 @@ const PopupInner = () => {
           if (response && response.state) {
             setConversationState(response.state);
           }
+          const statusRes = await chrome.tabs.sendMessage(tab.id, {
+            type: 'PHERO_GET_CAPTURE_STATUS'
+          });
+          if (statusRes?.capturing) {
+            setCapturing(true);
+            setCaptureProgress(statusRes.progress || { method: 'API', messagesCaptured: 0, elapsed: 0 });
+          }
         } catch {}
       } catch (err) {
         Logger.error('Failed to query tab in popup', err);
@@ -140,10 +147,10 @@ const PopupInner = () => {
     }
   };
 
-  const handleSelectDestination = async dest => {
+  const handleSelectDestination = async (dest, { resumeFromCache = false } = {}) => {
     try {
       setCapturing(true);
-      setCaptureProgress({ method: providerId === 'chatgpt' ? 'API' : 'DOM', messagesCaptured: 0, elapsed: 0 });
+      setCaptureProgress({ method: providerId === 'chatgpt' ? 'API' : 'DOM', messagesCaptured: 0, pagesFetched: 0, elapsed: 0 });
       setPendingDest(dest);
       setCapturedSummary(null);
       setLargeChatStrategy('all');
@@ -157,7 +164,8 @@ const PopupInner = () => {
       const response = await sendTabMessageWithInject(tab.id, {
         type: 'PHERO_CAPTURE_CONVERSATION',
         destinationProvider: dest,
-        deliveryMode: settings?.defaultDeliveryMode || 'auto'
+        deliveryMode: settings?.defaultDeliveryMode || 'auto',
+        resumeFromCache
       });
 
       if (response?.cancelled) {
@@ -438,6 +446,7 @@ const PopupInner = () => {
               largeChatStrategy={largeChatStrategy}
               onChangeLargeChatStrategy={setLargeChatStrategy}
               onConfirmSend={handleConfirmSend}
+              onRetryCapture={() => handleSelectDestination(pendingDest, { resumeFromCache: true })}
               onCancel={() => {
                 setCapturedSummary(null);
                 setPendingDest(null);

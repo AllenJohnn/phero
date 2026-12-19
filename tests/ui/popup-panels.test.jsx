@@ -28,6 +28,7 @@ describe('Popup sub-panels', () => {
     const onConfirmSend = vi.fn();
     const onChangeDeliveryMode = vi.fn();
     const onChangeLargeChatStrategy = vi.fn();
+    const onRetryCapture = vi.fn();
     render(
       <CaptureSummaryCard
         destinationName="Gemini"
@@ -36,13 +37,26 @@ describe('Popup sub-panels', () => {
         largeChatStrategy="all"
         onChangeLargeChatStrategy={onChangeLargeChatStrategy}
         onConfirmSend={onConfirmSend}
+        onRetryCapture={onRetryCapture}
         onCancel={vi.fn()}
         summary={{
           title: 'Architecture Discussion',
           completeness: 'PARTIAL',
+          reasonCode: 'PAGE_LIMIT_EXCEEDED',
           warnings: ['API pagination hit page cap'],
           totalBytes: 9800000,
           partCount: 7,
+          elapsedMs: 1250,
+          method: 'API',
+          alternateVersionsCount: 3,
+          roleCounts: { user: 400, assistant: 400, system: 2, tool: 5, hidden: 1 },
+          verification: {
+            checks: [
+              { id: 'PAGINATION_END', status: 'fail', detail: 'Hit cap' },
+              { id: 'TAIL_IS_CURRENT', status: 'pass', detail: 'Matches tip' }
+            ]
+          },
+          verificationReport: { reportVersion: 1, status: 'PARTIAL', messageIdHashes: [] },
           isVeryLarge: true,
           recentMessagesCount: 20,
           canInlineText: false,
@@ -59,6 +73,7 @@ describe('Popup sub-panels', () => {
 
     expect(screen.getByText('PARTIAL')).toBeInTheDocument();
     expect(screen.getByText('API pagination hit page cap')).toBeInTheDocument();
+    expect(screen.getByText(/Active branch only \(3 alternate answers skipped\)/)).toBeInTheDocument();
     expect(screen.getByText('800')).toBeInTheDocument();
     expect(screen.getByText(/Branch 2\/3 \(2 alternates\)/)).toBeInTheDocument();
     expect(screen.getByText(/9\.35 MB \(7 parts\)/)).toBeInTheDocument();
@@ -68,7 +83,15 @@ describe('Popup sub-panels', () => {
     expect(onChangeLargeChatStrategy).toHaveBeenCalledWith('outline');
     expect(screen.getByRole('radio', { name: 'Paste as text' })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole('button', { name: /Send anyway/i }));
+    fireEvent.click(screen.getByRole('button', { name: /How we verified this/i }));
+    expect(screen.getByText(/PAGINATION_END/)).toBeInTheDocument();
+    expect(screen.getByText(/TAIL_IS_CURRENT/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy verification report/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry full capture' }));
+    expect(onRetryCapture).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /Continue anyway \(800 messages\)/i }));
     expect(onConfirmSend).toHaveBeenCalledTimes(1);
   });
 

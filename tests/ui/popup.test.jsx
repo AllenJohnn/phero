@@ -56,7 +56,7 @@ describe('Popup', () => {
 
     vi.useFakeTimers();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Send anyway/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Continue anyway \(12 messages\)/i }));
       await Promise.resolve();
       await Promise.resolve();
     });

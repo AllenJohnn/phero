@@ -1,10 +1,26 @@
-import React from 'react';
-import { AlertIcon, CheckIcon, SpinnerIcon, TransitArrow } from '../icons/index.jsx';
+import React, { useState } from 'react';
+import { AlertIcon, CheckIcon, SpinnerIcon, TransitArrow, CopyIcon } from '../icons/index.jsx';
+import { formatReasonCodePlainEnglish } from './error-helper.js';
 
 function formatBytes(bytes = 0) {
   if (!bytes || bytes < 1024) return `${bytes || 0} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatDuration(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+function formatShortDate(ms) {
+  if (!ms) return null;
+  try {
+    return new Date(ms).toISOString().slice(0, 10);
+  } catch {
+    return null;
+  }
 }
 
 export const CaptureSummaryCard = ({
@@ -15,17 +31,48 @@ export const CaptureSummaryCard = ({
   largeChatStrategy = 'all',
   onChangeLargeChatStrategy,
   onConfirmSend,
+  onRetryCapture,
   onCancel,
   sending = false
 }) => {
+  const [showChecks, setShowChecks] = useState(false);
+  const [copiedReport, setCopiedReport] = useState(false);
+
   const completeness = summary?.completeness || (summary?.isComplete ? 'COMPLETE' : 'PARTIAL');
-  const isPartial = completeness !== 'COMPLETE';
+  const isComplete = completeness === 'COMPLETE';
+  const isUnknown = completeness === 'UNKNOWN';
+  const isPartial = !isComplete;
   const stats = summary?.stats || {};
+  const roleCounts = summary?.roleCounts || stats.roleCounts || null;
+  const checks = Array.isArray(summary?.verification?.checks) ? summary.verification.checks : [];
+  const altVersions = summary?.alternateVersionsCount ?? 0;
+  const reasonText = isPartial && summary?.reasonCode ? formatReasonCodePlainEnglish(summary.reasonCode) : null;
+  const durationLabel = formatDuration(summary?.elapsedMs);
+  const startDate = formatShortDate(summary?.dateRange?.start);
+  const endDate = formatShortDate(summary?.dateRange?.end);
+  const dateRangeLabel = startDate && endDate ? (startDate === endDate ? startDate : `${startDate} – ${endDate}`) : null;
+  const totalMsgCount = stats.messages ?? 0;
+
   const warnings = Array.isArray(summary?.warnings) && summary.warnings.length > 0
     ? summary.warnings
     : summary?.warning
     ? [summary.warning]
     : [];
+
+  const handleCopyReport = async () => {
+    if (!summary?.verificationReport) return;
+    try {
+      await navigator.clipboard?.writeText(JSON.stringify(summary.verificationReport, null, 2));
+      setCopiedReport(true);
+      setTimeout(() => setCopiedReport(false), 2000);
+    } catch {}
+  };
+
+  const badgeClasses = isComplete
+    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+    : isUnknown
+    ? 'bg-zinc-500/20 text-zinc-200 border border-zinc-500/40'
+    : 'bg-amber-500/15 text-amber-300 border border-amber-500/30';
 
   return (
     <div className="p-3 rounded-lg bg-[#141416] border border-[#232326] space-y-2.5" aria-live="polite">
@@ -36,16 +83,15 @@ export const CaptureSummaryCard = ({
           </div>
           <div className="text-[11px] text-[#A1A1AA] mt-0.5">
             Ready to transfer to {destinationName}
+            {summary?.method ? ` · ${summary.method}` : ''}
+            {durationLabel ? ` · ${durationLabel}` : ''}
           </div>
+          {dateRangeLabel && (
+            <div className="text-[10px] text-[#9494A3] mt-0.5">{dateRangeLabel}</div>
+          )}
         </div>
-        <span
-          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold shrink-0 ${
-            isPartial
-              ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-              : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-          }`}
-        >
-          {isPartial ? <AlertIcon size={11} /> : <CheckIcon size={11} />}
+        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold shrink-0 ${badgeClasses}`}>
+          {isComplete ? <CheckIcon size={11} /> : <AlertIcon size={11} />}
           <span>{completeness}</span>
         </span>
       </div>
@@ -53,7 +99,7 @@ export const CaptureSummaryCard = ({
       <dl className="grid grid-cols-2 gap-1.5 text-[11px]">
         <div className="px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22]">
           <dt className="text-[#9494A3]">Messages</dt>
-          <dd className="text-[#F4F4F6] font-medium">{stats.messages ?? 0}</dd>
+          <dd className="text-[#F4F4F6] font-medium">{totalMsgCount}</dd>
         </div>
         <div className="px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22]">
           <dt className="text-[#9494A3]">Code blocks</dt>
@@ -78,8 +124,73 @@ export const CaptureSummaryCard = ({
         </div>
       </dl>
 
-      {warnings.length > 0 && (
+      {roleCounts && (
+        <div className="px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22] text-[10px] text-[#A1A1AA] flex flex-wrap gap-x-2 gap-y-0.5">
+          <span>User: <strong className="text-[#F4F4F6]">{roleCounts.user ?? 0}</strong></span>
+          <span>Assistant: <strong className="text-[#F4F4F6]">{roleCounts.assistant ?? 0}</strong></span>
+          <span>System: <strong className="text-[#F4F4F6]">{roleCounts.system ?? 0}</strong></span>
+          <span>Tool: <strong className="text-[#F4F4F6]">{roleCounts.tool ?? 0}</strong></span>
+          {(roleCounts.hidden ?? 0) > 0 && (
+            <span>Hidden: <strong className="text-[#F4F4F6]">{roleCounts.hidden}</strong></span>
+          )}
+        </div>
+      )}
+
+      {altVersions > 0 && (
+        <div className="text-[10px] text-[#A1A1AA] px-0.5">
+          Active branch only ({altVersions} alternate {altVersions === 1 ? 'answer' : 'answers'} skipped)
+        </div>
+      )}
+
+      {(checks.length > 0 || summary?.verificationReport) && (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            {checks.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowChecks(prev => !prev)}
+                aria-expanded={showChecks}
+                className="text-[11px] font-medium text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded px-0.5"
+              >
+                {showChecks ? '▾ How we verified this' : '▸ How we verified this'}
+              </button>
+            )}
+            {summary?.verificationReport && (
+              <button
+                type="button"
+                onClick={handleCopyReport}
+                className="inline-flex items-center gap-1 text-[10px] font-medium text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded px-1 py-0.5"
+              >
+                <CopyIcon size={10} />
+                <span>{copiedReport ? 'Report copied' : 'Copy verification report'}</span>
+              </button>
+            )}
+          </div>
+          {showChecks && (
+            <ul className="p-2 rounded bg-[#09090B] border border-[#1E1E22] space-y-1 text-[10px]">
+              {checks.map(chk => (
+                <li key={chk.id} className="flex items-start gap-1.5">
+                  <span className={chk.status === 'pass' ? 'text-emerald-400' : chk.status === 'fail' ? 'text-amber-400' : 'text-zinc-400'}>
+                    {chk.status === 'pass' ? '✓' : chk.status === 'fail' ? '✕' : '?'}
+                  </span>
+                  <span className="text-[#D4D4D8]">
+                    <strong>{chk.id}</strong>: {chk.detail}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {(reasonText || warnings.length > 0) && (
         <div className="p-2 rounded bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300 space-y-1">
+          {reasonText && (
+            <div className="flex items-start gap-1.5 font-medium">
+              <AlertIcon size={12} className="shrink-0 mt-0.5" />
+              <span>{reasonText}</span>
+            </div>
+          )}
           {warnings.map((w, idx) => (
             <div key={idx} className="flex items-start gap-1.5">
               <AlertIcon size={12} className="shrink-0 mt-0.5" />
@@ -160,7 +271,7 @@ export const CaptureSummaryCard = ({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#1E1E22]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1E1E22]">
         <button
           type="button"
           onClick={onCancel}
@@ -169,6 +280,16 @@ export const CaptureSummaryCard = ({
         >
           Back
         </button>
+        {isPartial && onRetryCapture && (
+          <button
+            type="button"
+            onClick={onRetryCapture}
+            disabled={sending}
+            className="px-2.5 py-1.5 rounded-md text-xs font-medium text-[#F4F4F6] bg-[#18181B] hover:bg-[#27272A] border border-[#36363A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer disabled:opacity-50"
+          >
+            Retry full capture
+          </button>
+        )}
         <button
           type="button"
           onClick={onConfirmSend}
@@ -186,7 +307,7 @@ export const CaptureSummaryCard = ({
             </>
           ) : (
             <>
-              <span>{isPartial ? 'Send anyway' : `Continue in ${destinationName}`}</span>
+              <span>{isPartial ? `Continue anyway (${totalMsgCount} messages)` : `Continue in ${destinationName}`}</span>
               <TransitArrow size={13} />
             </>
           )}

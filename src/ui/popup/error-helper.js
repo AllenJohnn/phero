@@ -106,6 +106,38 @@ export function formatActionableError(rawError, context = {}) {
   };
 }
 
+const REASON_MESSAGES = {
+  OK: 'All completeness checks passed.',
+  PAGINATION_NOT_ENDED: 'Earlier pages may still exist (API did not reach has_previous_page = false).',
+  PAGINATION_UNKNOWN: 'Endpoint did not report whether earlier pages exist.',
+  HEAD_PARENT_UNLOADED: 'The oldest captured message still references an older unloaded message.',
+  HEAD_UNKNOWN: 'Oldest message parent link was not available to verify.',
+  TAIL_MISMATCH: 'The latest captured message does not match the active tip of the chat.',
+  TAIL_UNKNOWN: 'Active tip (current_node) was not provided by the endpoint.',
+  CHAIN_BROKEN: 'A parent link broke inside the captured sequence (a middle page may be missing).',
+  CHAIN_UNKNOWN: 'Parent links were missing so chain continuity could not be proven.',
+  DUPLICATE_IDS: 'Duplicate message IDs were detected in the capture.',
+  TIMESTAMP_DECREASING: 'Message timestamps went backward, indicating an ordering mismatch.',
+  ORDER_UNKNOWN: 'Not enough timestamps were provided to verify message order.',
+  CURSOR_REPEATED: 'Pagination cursor repeated before reaching the start of the conversation.',
+  CURSOR_NO_PROGRESS: 'Pagination returned a page with zero new messages.',
+  CURSOR_MISSING: 'API reported earlier messages without providing a usable cursor.',
+  CURSOR_UNRESOLVED: 'Could not paginate further because the cursor parameter was unresolved.',
+  PAGE_LIMIT_EXCEEDED: 'Capture hit the maximum page safety limit before reaching the start.',
+  BYTE_LIMIT_EXCEEDED: 'Capture hit the maximum byte safety limit before reaching the start.',
+  DOM_COUNT_HIGHER: 'The visible page shows more turns than the capture retrieved.',
+  DOM_COUNT_DIFFERS: 'Captured turn count differs from currently mounted DOM turns (often due to virtualization).',
+  AUTH_EXPIRED: 'Your session expired mid-capture. Refresh/sign in and retry to resume.',
+  NETWORK_ERROR: 'A network interruption stopped capture mid-way. Retry to resume from the last good page.',
+  ENDPOINT_CHANGED: 'ChatGPT changed its internal API; use Import from export instead.',
+  CONVERSATION_MODIFIED: 'A new message arrived while capturing. Retry for a fresh snapshot.'
+};
+
+export function formatReasonCodePlainEnglish(code) {
+  if (!code) return null;
+  return REASON_MESSAGES[code] || `Capture could not be fully verified (${code}).`;
+}
+
 /**
  * Builds non-sensitive technical diagnostics. Never includes conversation text,
  * auth tokens, cookies, or query parameters.
@@ -117,7 +149,8 @@ export function buildDiagnosticInfo({
   summary = null,
   selectorHealth = null,
   error = null,
-  version = '0.1.0'
+  verificationReport = null,
+  version = '0.3.0'
 } = {}) {
   const payload = {
     extensionVersion: version,
@@ -125,12 +158,15 @@ export function buildDiagnosticInfo({
     destinationProvider: destination,
     deliveryMode,
     completeness: summary?.completeness || null,
+    reasonCode: summary?.reasonCode || null,
     captureMethod: summary?.method || null,
     messageCount: summary?.stats?.messages ?? null,
+    roleCounts: summary?.roleCounts || summary?.stats?.roleCounts || null,
     totalBytes: summary?.totalBytes ?? null,
     partCount: summary?.partCount ?? null,
     warnings: Array.isArray(summary?.warnings) ? summary.warnings : [],
     selectorHealth: Array.isArray(selectorHealth?.lines) ? selectorHealth.lines : null,
+    verificationReport: verificationReport || summary?.verificationReport || null,
     errorCode: error?.code || null,
     errorTitle: error?.title || null,
     timestamp: new Date().toISOString()

@@ -49,6 +49,12 @@ export const CaptureProgressPanel = ({ progress = {}, destinationName = 'destina
           <div className="text-[10px] text-[#9494A3]">Elapsed</div>
           <div className="text-xs font-semibold text-[#F4F4F6]">{elapsed}</div>
         </div>
+        {typeof progress.pagesFetched === 'number' && progress.pagesFetched > 0 && (
+          <div className="col-span-2 px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22] flex items-center justify-between">
+            <span className="text-[10px] text-[#9494A3]">Pages fetched</span>
+            <span className="text-[11px] font-semibold text-[#F4F4F6]">{progress.pagesFetched}</span>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center justify-between pt-1">
