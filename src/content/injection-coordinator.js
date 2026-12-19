@@ -1,9 +1,54 @@
 import { AdapterRegistry } from '../adapters/registry.js';
 import { Logger } from '../shared/logger.js';
-import { fetchChunkedMarkdownParts } from '../core/storage/handoff-transport.js';
-import { attachMarkdownFiles } from '../shared/file-attach.js';
+import { fetchChunkedMarkdownParts, HANDOFF_FETCH_TIMEOUT_MS } from '../core/storage/handoff-transport.js';
+import { attachMarkdownFiles, triggerMarkdownDownloads } from '../shared/file-attach.js';
 
 const INJECTION_BANNER_ID = 'phero-injection-banner-host';
+export const DEFAULT_INJECTION_STEP_TIMEOUT_MS = HANDOFF_FETCH_TIMEOUT_MS;
+
+function withTimeout(promise, timeoutMs, message, onTimeout) {
+  if (!timeoutMs || timeoutMs <= 0) return promise;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try {
+        onTimeout?.();
+      } catch {}
+      const err = new Error(message);
+      err.name = 'TimeoutError';
+      reject(err);
+    }, timeoutMs);
+
+    Promise.resolve(promise).then(
+      val => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(val);
+      },
+      err => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function safeDownloadMarkdown(doc, parts) {
+  if (!parts || parts.length === 0) return false;
+  try {
+    triggerMarkdownDownloads(doc, parts);
+    return true;
+  } catch (err) {
+    Logger.error('Failed to trigger markdown download fallback', err);
+    return false;
+  }
+}
+
 export class InjectionCoordinator {
   static async checkAndPerformInjection(destinationProvider, doc = document, options = {}) {
     const localController = new AbortController();
@@ -21,6 +66,12 @@ export class InjectionCoordinator {
     }
     win?.addEventListener?.('pagehide', onPageHide, { once: true });
 
+    const fetchTimeoutMs = options.fetchTimeoutMs ?? DEFAULT_INJECTION_STEP_TIMEOUT_MS;
+    const attachTimeoutMs = options.attachTimeoutMs ?? DEFAULT_INJECTION_STEP_TIMEOUT_MS;
+    let handoff = null;
+    let promptToInsert = '';
+    let fetchedParts = [];
+
     try {
       if (localController.signal.aborted) return;
       Logger.info('Checking for pending handoff', {
@@ -30,7 +81,7 @@ export class InjectionCoordinator {
         type: 'PHERO_GET_PENDING_HANDOFF',
         destinationProvider
       });
-      const handoff = response?.handoff || null;
+      handoff = response?.handoff || null;
       if (!handoff || localController.signal.aborted) {
         if (!handoff) Logger.info('No pending handoff found for this tab');
         return;
@@ -47,21 +98,70 @@ export class InjectionCoordinator {
 
       const useFileMode = Boolean(handoff.hasIdbMarkdown && handoff.deliveryMode !== 'text');
       let attachResult = null;
-      let promptToInsert = handoff.continuationPrompt;
+      promptToInsert = handoff.continuationPrompt || handoff.shortPrompt || '';
 
       if (useFileMode) {
         try {
           await adapter.waitForInputReady(doc, options.inputTimeoutMs ?? 12000);
         } catch {}
-        const parts = await fetchChunkedMarkdownParts(handoff, undefined, { signal: localController.signal });
-        if (localController.signal.aborted) return;
-        if (parts.length > 0) {
-          attachResult = await attachMarkdownFiles(
-            doc,
-            parts,
-            adapter.getAttachmentSelectors?.() || {},
-            options.attachOptions
+
+        const fetchController = new AbortController();
+        const onLocalAbortForFetch = () => fetchController.abort();
+        localController.signal.addEventListener('abort', onLocalAbortForFetch, { once: true });
+        try {
+          fetchedParts = await withTimeout(
+            fetchChunkedMarkdownParts(handoff, undefined, {
+              signal: fetchController.signal,
+              timeoutMs: fetchTimeoutMs
+            }),
+            fetchTimeoutMs,
+            'Timed out retrieving conversation markdown file.',
+            () => fetchController.abort()
           );
+        } catch (fetchErr) {
+          if (localController.signal.aborted) return;
+          Logger.error('Failed to fetch chunked markdown parts', fetchErr);
+          const warningText = fetchErr?.name === 'TimeoutError'
+            ? `Retrieving the conversation file timed out for ${adapter.name}. Use Download .md or Copy continuation below.`
+            : `Couldn't retrieve the conversation file for ${adapter.name} (${fetchErr?.message || 'unknown error'}). Use Download .md or Copy continuation below.`;
+          safeDownloadMarkdown(doc, fetchedParts);
+          this.showFallbackBanner(
+            { ...handoff, destinationProvider: handoff.destinationProvider || destinationProvider, continuationPrompt: promptToInsert },
+            doc,
+            { warningText, parts: fetchedParts, variant: 'warning' }
+          );
+          return;
+        } finally {
+          localController.signal.removeEventListener('abort', onLocalAbortForFetch);
+        }
+
+        if (localController.signal.aborted) return;
+        if (fetchedParts.length > 0) {
+          try {
+            attachResult = await withTimeout(
+              attachMarkdownFiles(
+                doc,
+                fetchedParts,
+                adapter.getAttachmentSelectors?.() || {},
+                options.attachOptions
+              ),
+              attachTimeoutMs,
+              'Timed out attaching conversation markdown file.'
+            );
+          } catch (attachErr) {
+            if (localController.signal.aborted) return;
+            Logger.error('Failed to attach markdown files', attachErr);
+            const downloaded = safeDownloadMarkdown(doc, fetchedParts);
+            const warningText = attachErr?.name === 'TimeoutError'
+              ? `Attaching the file timed out for ${adapter.name}. ${downloaded ? 'The .md file was downloaded — attach it manually' : 'Use Download .md below'} and copy the continuation prompt.`
+              : `Couldn't attach the file in ${adapter.name}. ${downloaded ? 'The .md file was downloaded — attach it manually' : 'Use Download .md below'} and copy the continuation prompt.`;
+            this.showFallbackBanner(
+              { ...handoff, destinationProvider: handoff.destinationProvider || destinationProvider, continuationPrompt: promptToInsert },
+              doc,
+              { warningText, parts: fetchedParts, variant: 'warning' }
+            );
+            return;
+          }
           promptToInsert = handoff.shortPrompt || handoff.continuationPrompt;
         }
       }
@@ -125,11 +225,32 @@ export class InjectionCoordinator {
         Logger.warn('Injection failed verification, presenting fallback copy', {
           error: result.error ?? 'Unknown error'
         });
-        this.showFallbackBanner({ ...handoff, continuationPrompt: promptToInsert }, doc);
+        this.showFallbackBanner(
+          { ...handoff, continuationPrompt: promptToInsert },
+          doc,
+          { parts: fetchedParts, variant: 'warning' }
+        );
       }
     } catch (err) {
-      if (err?.name === 'AbortError') return;
+      if (err?.name === 'AbortError' && localController.signal.aborted) {
+        return;
+      }
       Logger.error('Error during injection coordination', err);
+      const downloaded = safeDownloadMarkdown(doc, fetchedParts);
+      const fallbackHandoff = handoff
+        ? { ...handoff, destinationProvider: handoff.destinationProvider || destinationProvider, continuationPrompt: promptToInsert || handoff.continuationPrompt || handoff.shortPrompt || '' }
+        : { destinationProvider, continuationPrompt: promptToInsert || '' };
+      const destAdapter = AdapterRegistry.getInstance().getAdapter(destinationProvider);
+      const destName = destAdapter ? destAdapter.name : destinationProvider;
+      const errDetail = err instanceof Error ? err.message : String(err || 'Unknown error');
+      const warningText = downloaded
+        ? `PHERO hit an error while preparing ${destName} (${errDetail}). Your .md file was downloaded — attach it manually or copy the continuation below.`
+        : `PHERO hit an error while preparing ${destName} (${errDetail}). Use Download .md or Copy continuation below.`;
+      this.showFallbackBanner(fallbackHandoff, doc, {
+        warningText,
+        parts: fetchedParts,
+        variant: 'warning'
+      });
     } finally {
       win?.removeEventListener?.('pagehide', onPageHide);
       if (externalSignal) {
@@ -193,8 +314,13 @@ export class InjectionCoordinator {
       shadow.querySelector('.dismiss')?.addEventListener('click', () => this.removeBanner(doc));
     }
   }
-  static showFallbackBanner(handoff, doc = document) {
+  static showFallbackBanner(handoff, doc = document, options = {}) {
     this.removeBanner(doc);
+    const {
+      warningText,
+      parts = [],
+      variant = 'warning'
+    } = options;
     const host = doc.createElement('div');
     host.id = INJECTION_BANNER_ID;
     doc.body.appendChild(host);
@@ -203,6 +329,13 @@ export class InjectionCoordinator {
     });
     const destAdapter = AdapterRegistry.getInstance().getAdapter(handoff.destinationProvider);
     const destName = destAdapter ? destAdapter.name : handoff.destinationProvider;
+    const isWarning = variant === 'warning';
+    const bg = isWarning ? '#451A03' : '#09090B';
+    const border = isWarning ? '#D97706' : '#7F1D1D';
+    const titleColor = isWarning ? '#FDE68A' : '#FDA4AF';
+    const descColor = isWarning ? '#FEF3C7' : '#A1A1AA';
+    const canDownload = parts.length > 0 || Boolean(handoff?.handoffId && handoff?.hasIdbMarkdown);
+    const canCopy = Boolean(handoff?.continuationPrompt);
     shadow.innerHTML = `
       <style>
         :host {
@@ -214,10 +347,10 @@ export class InjectionCoordinator {
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
         .modal {
-          width: 320px;
+          width: 340px;
           padding: 0.85rem;
-          background: #09090B;
-          border: 1px solid #7F1D1D;
+          background: ${bg};
+          border: 1px solid ${border};
           color: #F4F4F5;
           border-radius: 0.75rem;
           font-size: 12px;
@@ -225,19 +358,20 @@ export class InjectionCoordinator {
         }
         .title {
           font-weight: 600;
-          color: #FDA4AF;
+          color: ${titleColor};
           margin-bottom: 0.25rem;
         }
         .desc {
-          color: #A1A1AA;
+          color: ${descColor};
           font-size: 11px;
           line-height: 1.4;
           margin-bottom: 0.75rem;
         }
         .actions {
           display: flex;
+          flex-wrap: wrap;
           justify-content: flex-end;
-          gap: 0.5rem;
+          gap: 0.4rem;
         }
         button {
           padding: 0.35rem 0.65rem;
@@ -247,36 +381,69 @@ export class InjectionCoordinator {
           cursor: pointer;
           border: 1px solid transparent;
         }
+        button:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
         .btn-dismiss {
           background: transparent;
-          color: #71717A;
+          color: #D4D4D8;
         }
+        .btn-download,
         .btn-copy {
           background: #27272A;
           color: #F4F4F5;
-          border-color: #3F3F46;
+          border-color: #52525B;
         }
         .btn-retry {
-          background: #2563EB;
-          color: white;
+          background: #D97706;
+          color: #18181B;
+          font-weight: 600;
         }
       </style>
-      <div class="modal">
+      <div class="modal" role="alert" aria-live="assertive" data-banner-type="warning">
         <div class="title">Automatic Placement Incomplete</div>
         <div class="desc"></div>
         <div class="actions">
           <button class="btn-dismiss" id="btn-dismiss">Dismiss</button>
           <button class="btn-retry" id="btn-retry">Retry</button>
-          <button class="btn-copy" id="btn-copy">Copy continuation</button>
+          ${canDownload ? '<button class="btn-download" id="btn-download">Download .md</button>' : ''}
+          ${canCopy ? '<button class="btn-copy" id="btn-copy">Copy continuation</button>' : ''}
         </div>
       </div>
     `;
-    shadow.querySelector('.desc').textContent = `PHERO prepared the context but couldn't place it into ${destName}'s editor. You can copy the continuation prompt below.`;
+    shadow.querySelector('.desc').textContent = warningText || `PHERO prepared the context but couldn't place it into ${destName}'s editor. You can download the .md file or copy the continuation prompt below.`;
     shadow.getElementById('btn-dismiss')?.addEventListener('click', () => {
       this.removeBanner(doc);
     });
     shadow.getElementById('btn-retry')?.addEventListener('click', () => {
       this.checkAndPerformInjection(handoff.destinationProvider, doc);
+    });
+    shadow.getElementById('btn-download')?.addEventListener('click', async () => {
+      const btn = shadow.getElementById('btn-download');
+      if (parts.length > 0) {
+        const ok = safeDownloadMarkdown(doc, parts);
+        if (btn) btn.textContent = ok ? 'Downloaded!' : 'Download failed';
+        return;
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Downloading…';
+      }
+      try {
+        const fetched = await withTimeout(
+          fetchChunkedMarkdownParts(handoff, undefined, { timeoutMs: DEFAULT_INJECTION_STEP_TIMEOUT_MS }),
+          DEFAULT_INJECTION_STEP_TIMEOUT_MS,
+          'Timed out downloading conversation markdown.'
+        );
+        const ok = safeDownloadMarkdown(doc, fetched);
+        if (btn) btn.textContent = ok ? 'Downloaded!' : 'Unavailable';
+      } catch (err) {
+        Logger.error('Fallback markdown download failed', err);
+        if (btn) btn.textContent = 'Unavailable';
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     });
     shadow.getElementById('btn-copy')?.addEventListener('click', async () => {
       try {

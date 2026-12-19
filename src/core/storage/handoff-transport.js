@@ -109,6 +109,8 @@ export async function sendChunkedHandoff({
   });
 }
 
+export const HANDOFF_FETCH_TIMEOUT_MS = 30000;
+
 /**
  * Fetches markdown parts for a pending handoff from background IndexedDB in chunks.
  */
@@ -116,6 +118,61 @@ export async function fetchChunkedMarkdownParts(handoff, sendMessageFn = (msg) =
   const partCount = handoff?.partCount || 0;
   if (partCount <= 0) return [];
   const signal = options.signal || null;
+  const timeoutMs = options.timeoutMs ?? HANDOFF_FETCH_TIMEOUT_MS;
+  const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : Infinity;
+
+  const sendWithDeadline = (msg) => {
+    if (signal?.aborted) {
+      return Promise.reject(new DOMException('Aborted', 'AbortError'));
+    }
+    const remaining = deadline === Infinity ? 0 : deadline - Date.now();
+    if (deadline !== Infinity && remaining <= 0) {
+      const err = new Error('Timed out fetching handoff markdown chunks');
+      err.name = 'TimeoutError';
+      return Promise.reject(err);
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let timer = null;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      if (deadline !== Infinity) {
+        timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          signal?.removeEventListener?.('abort', onAbort);
+          const err = new Error('Timed out fetching handoff markdown chunks');
+          err.name = 'TimeoutError';
+          reject(err);
+        }, remaining);
+      }
+      Promise.resolve()
+        .then(() => sendMessageFn(msg))
+        .then(
+          (val) => {
+            if (settled) return;
+            settled = true;
+            if (timer) clearTimeout(timer);
+            signal?.removeEventListener?.('abort', onAbort);
+            resolve(val);
+          },
+          (err) => {
+            if (settled) return;
+            settled = true;
+            if (timer) clearTimeout(timer);
+            signal?.removeEventListener?.('abort', onAbort);
+            reject(err);
+          }
+        );
+    });
+  };
 
   const parts = [];
   for (let partIndex = 1; partIndex <= partCount; partIndex++) {
@@ -127,9 +184,10 @@ export async function fetchChunkedMarkdownParts(handoff, sendMessageFn = (msg) =
       if (signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
       }
-      const res = await sendMessageFn({
+      const res = await sendWithDeadline({
         type: 'PHERO_GET_HANDOFF_CHUNK',
         handoffId: handoff.handoffId,
+        destinationProvider: handoff.destinationProvider,
         partIndex,
         offset
       });
