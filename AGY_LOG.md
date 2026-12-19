@@ -131,6 +131,19 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
   - `npm run test:e2e`: **14/14 passed** (`59.1s`).
 - **Unverified without live browser**: Visual appearance of dark/light scheme rendering and shadow DOM banner overlap on live ChatGPT/Claude/Gemini layouts.
 
+## Part 3 — Polish, Error Taxonomy, Schema Guard, Perf & Privacy (2026-12-19, Branch `main`)
+- **Commits**:
+  - `8437776` (`feat(errors): add PheroError taxonomy and ChatGPT API schema guard`): Added `src/shared/errors.js` (`PheroError`, `PHERO_ERROR_CODES`, `toPheroError`) and `src/adapters/chatgpt/schema-guard.js` (`validateChatGPTApiResponse`), wired into `api-client.js` and `error-helper.js` (`ENDPOINT_CHANGED` message `"ChatGPT changed its internal API; use Import from export instead."`).
+  - `a3d38d5` (`feat(ui): add onboarding, grouped options, skeleton, shortcut, and narrow banners`): Added loading skeleton (`motion-reduce:animate-none`), exact empty state copy, 3-step dismissible onboarding card (`onboardingDismissed`), grouped `OptionsPanel` (**Capture**, **Handoff**, **Privacy**, **Diagnostics**) with `Include tool and system messages`, `Show tips again`, `Reset to defaults`, version `v0.3.0`, shortcut `Alt+Shift+P` in `manifest.json` (no new permissions), and `max-width: calc(100vw - 2rem)` on banners.
+  - `027ddd6` (`test(perf,privacy): add 5000-msg streaming benchmark and zero-telemetry E2E`): Added `tests/core/perf-5000.test.js` (48–73ms to plan, stream, and chunk-upload 5,000 messages) and `tests/e2e/privacy-telemetry.spec.js` (asserts zero third-party requests during full handoff).
+- **Verification**:
+  - `npm run lint`: passed (0 errors, 0 warnings).
+  - `npm run build`: passed (`dist/content.js` = `322357` bytes, `dist/background.js` = `157410` bytes).
+  - `npm run check:size`: passed (`+11.90%` over baseline `288069` bytes, limit `+20%`).
+  - `npm test`: 55/56 files passed (247/247 tests); only pre-existing `tests/shared/packaging.test.js` fails on Windows.
+  - `npm run test:e2e`: **15/15 passed** (`1.1m`).
+- **Unverified without live browser**: System `prefers-color-scheme` and `prefers-reduced-motion` visual rendering, real `Alt+Shift+P` OS shortcut registration, and live provider UI overlap.
+
 ## Future
 - Migrate extension build to WXT / CRXJS / Plasmo.
 - Upgrade Tailwind CSS to v4.
