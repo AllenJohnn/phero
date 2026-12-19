@@ -24,7 +24,7 @@ describe('PheroError taxonomy & ChatGPT schema guard', () => {
   });
 
   it('validates v2 and legacy ChatGPT API shapes and flags unexpected shapes as ENDPOINT_CHANGED', () => {
-    expect(validateChatGPTApiResponse({ messages: [{ id: 'm1' }] })).toEqual({ ok: true, shape: 'v2_messages' });
+    expect(validateChatGPTApiResponse({ messages: [{ id: 'm1', author: { role: 'user' }, create_time: 1700000000 }] })).toEqual({ ok: true, shape: 'v2_messages' });
     expect(validateChatGPTApiResponse({ mapping: { n1: {} }, current_node: 'n1' })).toEqual({ ok: true, shape: 'legacy_mapping' });
 
     const badEmpty = validateChatGPTApiResponse({ unexpected: true });

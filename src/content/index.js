@@ -16,6 +16,33 @@ import {
   downloadConversationAsMarkdownViaBg,
   downloadConversationAsJsonLocal
 } from './handoff-bg-client.js';
+import { checkSelectorHealth as checkDriftSelectorHealth } from '../core/drift/selector-health.js';
+import { CHATGPT_CONFIG } from '../adapters/chatgpt/config.js';
+import { CLAUDE_CONFIG } from '../adapters/claude/config.js';
+import { GEMINI_CONFIG } from '../adapters/gemini/config.js';
+
+const PROVIDER_CONFIGS = {
+  chatgpt: CHATGPT_CONFIG,
+  claude: CLAUDE_CONFIG,
+  gemini: GEMINI_CONFIG
+};
+
+function runBackgroundSelectorHealth(providerId) {
+  const cfg = PROVIDER_CONFIGS[providerId];
+  if (!cfg || typeof document === 'undefined') return null;
+  try {
+    const health = checkDriftSelectorHealth(document, cfg);
+    if (typeof window !== 'undefined') {
+      window.__PHERO_SELECTOR_HEALTH__ = health;
+    }
+    try {
+      chrome?.storage?.local?.set?.({ phero_selector_health: health });
+    } catch {}
+    return health;
+  } catch {
+    return null;
+  }
+}
 
 function hasExtensionRuntimeId() {
   try {
@@ -55,6 +82,9 @@ const registry = AdapterRegistry.getInstance();
 const adapter = registry.findAdapterByUrl(currentUrl);
 if (adapter && adapter.startDiagnostics) {
   adapter.startDiagnostics(document);
+}
+if (adapter?.id) {
+  setTimeout(() => runBackgroundSelectorHealth(adapter.id), 400);
 }
 
 let activeCaptureController = null;

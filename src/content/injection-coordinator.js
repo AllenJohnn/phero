@@ -2,6 +2,7 @@ import { AdapterRegistry } from '../adapters/registry.js';
 import { Logger } from '../shared/logger.js';
 import { fetchChunkedMarkdownParts, HANDOFF_FETCH_TIMEOUT_MS } from '../core/storage/handoff-transport.js';
 import { attachMarkdownFiles, triggerMarkdownDownloads } from '../shared/file-attach.js';
+import { formatMissingSelectorBanner } from '../core/drift/selector-health.js';
 
 const INJECTION_BANNER_ID = 'phero-injection-banner-host';
 export const DEFAULT_INJECTION_STEP_TIMEOUT_MS = HANDOFF_FETCH_TIMEOUT_MS;
@@ -193,8 +194,12 @@ export class InjectionCoordinator {
       if (localController.signal.aborted) return;
 
       if (useFileMode && attachResult && !attachResult.attached) {
+        const missing = attachResult.missingSelectors || [];
+        const fallbackBannerText = missing.length > 0
+          ? formatMissingSelectorBanner(adapter.name, missing)
+          : (attachResult.bannerText || `Couldn't find the attach button on ${adapter.name}. Downloaded the file instead.`);
         this.showStatusBanner(
-          attachResult.bannerText || 'Attach the downloaded file, then press send',
+          fallbackBannerText,
           'warning',
           doc,
           { persistent: true }

@@ -1,4 +1,5 @@
 import { DEFAULT_MARKDOWN_PART_BYTES } from '../context/markdown-renderer.js';
+import { migrateSettings, CURRENT_SCHEMA_VERSION } from './migrations.js';
 
 export const SETTINGS_STORAGE_KEY = 'phero_settings';
 export const DELIVERY_PREFERENCE_KEY = 'phero_delivery_mode';
@@ -17,7 +18,9 @@ export const DEFAULT_SETTINGS = {
   includeToolAndSystem: false,
   debugLogging: false,
   experimentalGeminiRpc: false,
-  onboardingDismissed: false
+  onboardingDismissed: false,
+  verboseDiagnostics: false,
+  schemaVersion: CURRENT_SCHEMA_VERSION
 };
 
 function getLocalStorage() {
@@ -34,11 +37,10 @@ export async function getSettings() {
     const res = await storage.get([SETTINGS_STORAGE_KEY, DELIVERY_PREFERENCE_KEY]);
     const saved = res?.[SETTINGS_STORAGE_KEY] || {};
     const legacyDelivery = res?.[DELIVERY_PREFERENCE_KEY];
-    return {
-      ...DEFAULT_SETTINGS,
+    return migrateSettings({
       ...saved,
       ...(legacyDelivery && !saved.defaultDeliveryMode ? { defaultDeliveryMode: legacyDelivery } : {})
-    };
+    }, DEFAULT_SETTINGS);
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -47,10 +49,11 @@ export async function getSettings() {
 export async function saveSettings(partial) {
   const storage = getLocalStorage();
   const current = await getSettings();
-  const next = {
+  const next = migrateSettings({
     ...current,
-    ...partial
-  };
+    ...partial,
+    schemaVersion: CURRENT_SCHEMA_VERSION
+  }, DEFAULT_SETTINGS);
   if (storage) {
     await storage.set({
       [SETTINGS_STORAGE_KEY]: next,
