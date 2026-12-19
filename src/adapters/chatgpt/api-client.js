@@ -2,6 +2,7 @@ import {
   CHATGPT_API_ENDPOINTS,
   CHATGPT_API_QUERY_PARAMS,
   CHATGPT_MAX_PAGES,
+  CHATGPT_BACKOFF_DEFAULTS,
   extractChatGPTConversationId
 } from './api-constants.js';
 import { fetchWithRetry, ChatGPTApiError } from './api-backoff.js';
@@ -89,10 +90,37 @@ function estimateByteLength(obj) {
 
 function normalizeStopReasonCode(err) {
   if (!err) return REASON_CODES.NETWORK_ERROR;
-  if (err.code === 'UNAUTHORIZED' || err.status === 401) return REASON_CODES.AUTH_EXPIRED;
+  if (err.code === 'AUTH_EXPIRED' || err.code === 'UNAUTHORIZED' || err.status === 401 || err.status === 403) return REASON_CODES.AUTH_EXPIRED;
   if (err.code === 'RATE_LIMITED' || err.status === 429) return 'RATE_LIMITED';
   if (err.code === 'SERVER_ERROR' || (err.status >= 500 && err.status < 600)) return 'SERVER_ERROR';
   return REASON_CODES.NETWORK_ERROR;
+}
+
+function defaultAbortableSleep(ms, signal) {
+  if (!ms || ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function getCursorState({ cursor, cursorUrl, repeatedCursor, unresolvedCursor }) {
+  if (repeatedCursor) return 'repeated';
+  if (unresolvedCursor) return 'missing';
+  if (cursorUrl) return 'url_cursor';
+  if (cursor) return 'has_cursor';
+  return 'none';
 }
 
 export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
@@ -107,8 +135,36 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
     includeToolAndSystem = false,
     domTurnCount = null,
     resumeFromCache = false,
-    skipLegacyFallback = false
+    skipLegacyFallback = false,
+    cooldownMs = CHATGPT_BACKOFF_DEFAULTS.cooldownMs,
+    maxCooldownRounds = CHATGPT_BACKOFF_DEFAULTS.maxCooldownRounds,
+    interPageDelayMs = CHATGPT_BACKOFF_DEFAULTS.interPageDelayMs,
+    maxInterPageDelayMs = CHATGPT_BACKOFF_DEFAULTS.maxInterPageDelayMs
   } = options;
+
+  const sleep = sleepFn || defaultAbortableSleep;
+  let currentInterPageDelayMs = interPageDelayMs;
+  const trace = [];
+  const pushTrace = entry => {
+    const record = {
+      at: Date.now() - startTime,
+      stage: entry.stage || 'api',
+      page: entry.page ?? null,
+      status: entry.status ?? null,
+      code: entry.code || null,
+      cursorState: entry.cursorState || null,
+      message: entry.message || ''
+    };
+    trace.push(record);
+    Logger.warn(`ChatGPT capture trace: ${record.message}`, {
+      stage: record.stage,
+      page: record.page,
+      status: record.status,
+      code: record.code,
+      cursorState: record.cursorState
+    });
+    return record;
+  };
 
   const conversationId = extractChatGPTConversationId(pageUrl);
   if (!conversationId) {
@@ -152,7 +208,14 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
     fetchImpl,
     signal,
     sleepFn,
-    onUnauthorized: refreshToken
+    onUnauthorized: refreshToken,
+    onRateLimited: () => {
+      // Adaptive slowdown: double inter-page delay after any 429 up to maxInterPageDelayMs
+      currentInterPageDelayMs = Math.min(
+        maxInterPageDelayMs,
+        Math.max(250, currentInterPageDelayMs * 2)
+      );
+    }
   };
 
   const tryLegacyMapping = async () => {
@@ -375,8 +438,11 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       let repeatedCursor = false;
       let unresolvedCursor = false;
       let stopReasonCode = null;
+      let stopHttpStatus = null;
       let unresolvedReason = null;
       let conversationModified = false;
+      let apiStopInfo = null;
+      let cooldownRoundsUsed = 0;
       const extraWarnings = [];
 
       const countPageProgress = data => {
@@ -391,10 +457,14 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         return { newIdsAdded, overlapCount, total: list.length };
       };
 
+      const isCooldownRetryable = code =>
+        code === 'RATE_LIMITED' || code === 'SERVER_ERROR' || code === REASON_CODES.NETWORK_ERROR;
+
       onProgress?.({
         messagesCaptured: seenMessageIds.size,
         pagesFetched: pageCount,
         method: 'API',
+        stage: 'api',
         elapsed: Date.now() - startTime
       });
 
@@ -415,18 +485,42 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
           unresolvedCursor = true;
           unresolvedReason = 'cursor_unresolved';
           stopReasonCode = REASON_CODES.CURSOR_MISSING;
+          apiStopInfo = {
+            code: stopReasonCode,
+            httpStatus: null,
+            page: pageCount,
+            cursorState: 'missing',
+            message: `API stopped at page ${pageCount}: ${stopReasonCode} (no cursor)`
+          };
+          pushTrace({ stage: 'api', page: pageCount, status: null, code: stopReasonCode, cursorState: 'missing', message: apiStopInfo.message });
           extraWarnings.push('API indicated previous page without a pagination cursor (cursor_unresolved).');
           break;
         }
         if (pageCount >= maxPages) {
           hitPageCap = true;
           stopReasonCode = REASON_CODES.PAGE_LIMIT_EXCEEDED;
+          apiStopInfo = {
+            code: stopReasonCode,
+            httpStatus: null,
+            page: pageCount,
+            cursorState: getCursorState({ cursor, cursorUrl }),
+            message: `API stopped at page ${pageCount}: ${stopReasonCode}`
+          };
+          pushTrace({ stage: 'api', page: pageCount, code: stopReasonCode, cursorState: apiStopInfo.cursorState, message: apiStopInfo.message });
           extraWarnings.push(`Reached maximum pagination cap (${maxPages} pages).`);
           break;
         }
         if (totalBytes >= maxBytes) {
           hitByteCap = true;
           stopReasonCode = REASON_CODES.BYTE_LIMIT_EXCEEDED;
+          apiStopInfo = {
+            code: stopReasonCode,
+            httpStatus: null,
+            page: pageCount,
+            cursorState: getCursorState({ cursor, cursorUrl }),
+            message: `API stopped at page ${pageCount}: ${stopReasonCode}`
+          };
+          pushTrace({ stage: 'api', page: pageCount, code: stopReasonCode, cursorState: apiStopInfo.cursorState, message: apiStopInfo.message });
           extraWarnings.push(`Reached max byte limit (${maxBytes} bytes).`);
           break;
         }
@@ -435,14 +529,28 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
           repeatedCursor = true;
           unresolvedReason = 'cursor_unresolved';
           stopReasonCode = REASON_CODES.CURSOR_REPEATED;
+          apiStopInfo = {
+            code: stopReasonCode,
+            httpStatus: null,
+            page: pageCount,
+            cursorState: 'repeated',
+            message: `API stopped at page ${pageCount}: ${stopReasonCode}`
+          };
+          pushTrace({ stage: 'api', page: pageCount, code: stopReasonCode, cursorState: 'repeated', message: apiStopInfo.message });
           extraWarnings.push('Pagination cursor repeated without yielding older messages (cursor_unresolved).');
           break;
         }
         seenCursors.add(cursorKey);
 
+        // Small adaptive inter-page delay (slows down automatically after any 429)
+        if (pageCount > 0 && currentInterPageDelayMs > 0) {
+          await sleep(currentInterPageDelayMs, signal);
+        }
+
         let acceptedData = null;
         let acceptedStats = null;
         let stopWithHttpError = false;
+        stopHttpStatus = null;
 
         try {
           if (cursorUrl) {
@@ -455,7 +563,8 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
                 acceptedStats = stats;
               }
             } else if (!cursor && nextRes.status !== 400 && nextRes.status !== 404 && nextRes.status !== 422) {
-              stopReasonCode = nextRes.status === 401 ? REASON_CODES.AUTH_EXPIRED : `HTTP_${nextRes.status}`;
+              stopHttpStatus = nextRes.status;
+              stopReasonCode = (nextRes.status === 401 || nextRes.status === 403) ? REASON_CODES.AUTH_EXPIRED : `HTTP_${nextRes.status}`;
               extraWarnings.push(`Pagination stopped at HTTP ${nextRes.status}.`);
               stopWithHttpError = true;
             }
@@ -478,7 +587,8 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
               }
 
               if (!nextRes.ok) {
-                stopReasonCode = nextRes.status === 401 ? REASON_CODES.AUTH_EXPIRED : `HTTP_${nextRes.status}`;
+                stopHttpStatus = nextRes.status;
+                stopReasonCode = (nextRes.status === 401 || nextRes.status === 403) ? REASON_CODES.AUTH_EXPIRED : `HTTP_${nextRes.status}`;
                 extraWarnings.push(`Pagination stopped at HTTP ${nextRes.status}.`);
                 stopWithHttpError = true;
                 break;
@@ -503,8 +613,9 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
           }
         } catch (pageErr) {
           if (pageErr?.name === 'AbortError') throw pageErr;
-          // Allow resuming this exact cursor on a later retry
+          // Allow resuming this exact cursor on a later retry or cool-down round
           seenCursors.delete(cursorKey);
+          stopHttpStatus = pageErr?.status ?? null;
           stopReasonCode = normalizeStopReasonCode(pageErr);
           if (pageErr instanceof ChatGPTApiError) {
             extraWarnings.push(pageErr.message);
@@ -516,6 +627,35 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         }
 
         if (!acceptedData) {
+          // Step (a): cool-down resume from the exact last good cursor up to maxCooldownRounds
+          if (stopWithHttpError && isCooldownRetryable(stopReasonCode) && cooldownRoundsUsed < maxCooldownRounds) {
+            cooldownRoundsUsed++;
+            const cursorState = getCursorState({ cursor, cursorUrl });
+            const statusText = `API stopped at page ${pageCount}: ${stopReasonCode}${stopHttpStatus ? ` (HTTP ${stopHttpStatus})` : ''}, cooling down (${cooldownRoundsUsed}/${maxCooldownRounds})…`;
+            pushTrace({
+              stage: 'cooldown',
+              page: pageCount,
+              status: stopHttpStatus,
+              code: stopReasonCode,
+              cursorState,
+              message: statusText
+            });
+            onProgress?.({
+              messagesCaptured: seenMessageIds.size,
+              pagesFetched: pageCount,
+              method: 'API',
+              stage: 'cooldown',
+              statusText,
+              apiStopInfo: { code: stopReasonCode, httpStatus: stopHttpStatus, page: pageCount, cursorState, message: statusText },
+              elapsed: Date.now() - startTime
+            });
+            await sleep(cooldownMs, signal);
+            // Reset transient flag and retry this exact cursor
+            stopReasonCode = null;
+            stopHttpStatus = null;
+            continue;
+          }
+
           if (cachedParam && !lockedParam) {
             await clearCachedCursorParam();
           }
@@ -525,6 +665,22 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
             stopReasonCode = REASON_CODES.CURSOR_NO_PROGRESS;
             extraWarnings.push('ChatGPT pagination returned no older messages across cursor parameters (cursor_unresolved).');
           }
+          const cursorState = getCursorState({ cursor, cursorUrl, unresolvedCursor });
+          apiStopInfo = {
+            code: stopReasonCode,
+            httpStatus: stopHttpStatus,
+            page: pageCount,
+            cursorState,
+            message: `API stopped at page ${pageCount}: ${stopReasonCode}${stopHttpStatus ? ` (HTTP ${stopHttpStatus})` : ''}`
+          };
+          pushTrace({
+            stage: 'api',
+            page: pageCount,
+            status: stopHttpStatus,
+            code: stopReasonCode,
+            cursorState,
+            message: apiStopInfo.message
+          });
           break;
         }
 
@@ -556,6 +712,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
           messagesCaptured: seenMessageIds.size,
           pagesFetched: pageCount,
           method: 'API',
+          stage: 'api',
           elapsed: Date.now() - startTime
         });
       }
@@ -605,7 +762,9 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         branch: parsed.branch,
         alternateVersionsCount: parsed.alternateVersionsCount,
         methodRanges,
-        method: 'API'
+        method: 'API',
+        apiStopInfo,
+        trace
       });
 
       const failDetails = verification.checks.filter(c => c.status === 'fail').map(c => c.detail);
@@ -630,12 +789,48 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         });
       }
 
-      // Fallback correctness (1.9): if v2 API ended PARTIAL, try legacy mapping endpoint
+      // Step (b): if v2 API ended PARTIAL after cool-down rounds, try legacy mapping endpoint
       if (completeness === 'PARTIAL' && !skipLegacyFallback && effectiveStopCode !== REASON_CODES.AUTH_EXPIRED) {
+        const stopCode = apiStopInfo?.code || effectiveStopCode || 'PARTIAL';
+        const switchMsg = `API stopped at page ${pageCount}: ${stopCode}, switching to legacy`;
+        pushTrace({
+          stage: 'legacy',
+          page: pageCount,
+          status: apiStopInfo?.httpStatus ?? null,
+          code: stopCode,
+          cursorState: apiStopInfo?.cursorState || null,
+          message: switchMsg
+        });
+        onProgress?.({
+          messagesCaptured: seenMessageIds.size,
+          pagesFetched: pageCount,
+          method: 'legacy',
+          stage: 'legacy',
+          statusText: switchMsg,
+          apiStopInfo,
+          elapsed: Date.now() - startTime
+        });
         const legacyResult = await tryLegacyMapping();
         if (legacyResult && (legacyResult.completeness === 'COMPLETE' || legacyResult.messages.length > parsed.messages.length)) {
-          return legacyResult;
+          return {
+            ...legacyResult,
+            apiStopInfo,
+            trace,
+            verificationReport: {
+              ...legacyResult.verificationReport,
+              ...(apiStopInfo ? { apiStopInfo } : {}),
+              trace
+            }
+          };
         }
+        pushTrace({
+          stage: 'legacy',
+          page: pageCount,
+          status: null,
+          code: 'LEGACY_UNAVAILABLE',
+          cursorState: null,
+          message: 'Legacy mapping endpoint unavailable or incomplete'
+        });
       }
 
       return {
@@ -648,6 +843,8 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         completeness,
         reasonCode: effectiveStopCode || verification.reasonCode,
         ...(unresolvedReason ? { reason: unresolvedReason } : {}),
+        ...(apiStopInfo ? { apiStopInfo } : {}),
+        trace,
         warnings: allWarnings,
         branch: parsed.branch,
         branchCount: parsed.branchCount,

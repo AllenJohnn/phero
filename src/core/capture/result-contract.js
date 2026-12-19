@@ -50,6 +50,8 @@ export function buildExtractionResult({
   pageCount = null,
   pageSizes = null,
   elapsedMs = null,
+  apiStopInfo = null,
+  trace = null,
   totalTurnsDetected
 }) {
   const cleanWarnings = (warnings || []).filter(Boolean);
@@ -78,6 +80,8 @@ export function buildExtractionResult({
     ...(pageCount !== null ? { pageCount } : {}),
     ...(pageSizes ? { pageSizes } : {}),
     ...(elapsedMs !== null ? { elapsedMs } : {}),
+    ...(apiStopInfo ? { apiStopInfo } : {}),
+    ...(Array.isArray(trace) && trace.length > 0 ? { trace } : {}),
     ...(branchInfo ? { branchInfo } : {}),
     // Compatibility fields for existing callers
     isComplete,

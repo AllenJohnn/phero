@@ -254,7 +254,8 @@ describe('ChatGPT API Client', () => {
     expect(res.completeness).toBe('COMPLETE');
     expect(res.messages.length).toBe(6);
     expect(page2Attempts).toBe(2);
-    expect(sleepCalls).toEqual([1000]);
+    // 120ms inter-page delay -> 1000ms Retry-After -> slowed down to 250ms after 429
+    expect(sleepCalls).toEqual([120, 1000, 250]);
   });
 
   it('refreshes token on 401 in the middle of pagination and retries with new Bearer token', async () => {

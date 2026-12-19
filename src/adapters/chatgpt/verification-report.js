@@ -112,7 +112,9 @@ export function buildVerificationReport({
   alternateVersionsCount = 0,
   methodRanges = [],
   method = 'API',
-  pheroVersion = '0.3.0'
+  pheroVersion = '0.3.0',
+  apiStopInfo = null,
+  trace = []
 } = {}) {
   const idSource = Array.isArray(rawMessages) && rawMessages.length > 0 ? rawMessages : messages;
   const messageIdHashes = idSource
@@ -156,6 +158,8 @@ export function buildVerificationReport({
     pageSizes,
     elapsedMs,
     methodRanges,
+    ...(apiStopInfo ? { apiStopInfo } : {}),
+    ...(Array.isArray(trace) && trace.length > 0 ? { trace } : {}),
     firstMessageIdHash: messageIdHashes[0] || null,
     lastMessageIdHash: messageIdHashes[messageIdHashes.length - 1] || null,
     messageIdHashes

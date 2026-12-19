@@ -34,6 +34,8 @@ export async function attemptNetworkCapture(url, options = {}) {
       pageCount: apiResult.pageCount ?? null,
       pageSizes: apiResult.pageSizes || null,
       elapsedMs: apiResult.elapsedMs ?? null,
+      ...(apiResult.apiStopInfo ? { apiStopInfo: apiResult.apiStopInfo } : {}),
+      ...(Array.isArray(apiResult.trace) ? { trace: apiResult.trace } : {}),
       firstMessageId: apiResult.firstMessageId,
       captureMethod: 'API'
     };
