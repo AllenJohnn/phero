@@ -1,0 +1,90 @@
+{
+  "conversation_id": "conv-regen-001",
+  "title": "Regenerated Answer Fixture",
+  "current_node": "node-a2",
+  "mapping": {
+    "root": {
+      "id": "root",
+      "parent": null,
+      "children": ["node-s1"],
+      "message": null
+    },
+    "node-s1": {
+      "id": "node-s1",
+      "parent": "root",
+      "children": ["node-u1"],
+      "message": {
+        "id": "msg-s1",
+        "author": { "role": "system" },
+        "create_time": 1730000001,
+        "content": { "content_type": "text", "parts": ["System prompt"] }
+      }
+    },
+    "node-u1": {
+      "id": "node-u1",
+      "parent": "node-s1",
+      "children": ["node-a1-v1", "node-a1-v2", "node-a1-v3"],
+      "message": {
+        "id": "msg-u1",
+        "author": { "role": "user" },
+        "create_time": 1730000010,
+        "content": { "content_type": "text", "parts": ["Explain CRDTs briefly"] }
+      }
+    },
+    "node-a1-v1": {
+      "id": "node-a1-v1",
+      "parent": "node-u1",
+      "children": [],
+      "message": {
+        "id": "msg-a1-v1",
+        "author": { "role": "assistant" },
+        "create_time": 1730000012,
+        "content": { "content_type": "text", "parts": ["First draft answer (discarded)"] }
+      }
+    },
+    "node-a1-v2": {
+      "id": "node-a1-v2",
+      "parent": "node-u1",
+      "children": [],
+      "message": {
+        "id": "msg-a1-v2",
+        "author": { "role": "assistant" },
+        "create_time": 1730000015,
+        "content": { "content_type": "text", "parts": ["Second draft answer (discarded)"] }
+      }
+    },
+    "node-a1-v3": {
+      "id": "node-a1-v3",
+      "parent": "node-u1",
+      "children": ["node-t1"],
+      "message": {
+        "id": "msg-a1-v3",
+        "author": { "role": "assistant" },
+        "create_time": 1730000018,
+        "content": { "content_type": "text", "parts": ["Active regenerated answer"] }
+      }
+    },
+    "node-t1": {
+      "id": "node-t1",
+      "parent": "node-a1-v3",
+      "children": ["node-a2"],
+      "message": {
+        "id": "msg-t1",
+        "author": { "role": "tool" },
+        "create_time": 1730000019,
+        "content": { "content_type": "text", "parts": ["tool lookup output"] }
+      }
+    },
+    "node-a2": {
+      "id": "node-a2",
+      "parent": "node-t1",
+      "children": [],
+      "message": {
+        "id": "msg-a2",
+        "author": { "role": "assistant" },
+        "create_time": 1730000025,
+        "content": { "content_type": "text", "parts": ["Follow-up summary on active branch"] }
+      }
+    }
+  }
+}

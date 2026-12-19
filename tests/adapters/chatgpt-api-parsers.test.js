@@ -67,4 +67,28 @@ describe('ChatGPT API Parsers', () => {
     });
     expect(parsed.branchCount).toBe(1);
   });
+
+  it('tracks active branch, alternate regenerated answers, per-role counts, and includeToolAndSystem option', () => {
+    const regen = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, '../fixtures/chatgpt-regenerated.json'), 'utf-8')
+    );
+
+    const defaultParsed = parseLegacyMappingPayload(regen);
+    expect(defaultParsed.branch).toBe('active');
+    expect(defaultParsed.alternateVersionsCount).toBe(2);
+    expect(defaultParsed.messages.map(m => m.id)).toEqual(['msg-u1', 'msg-a1-v3', 'msg-a2']);
+    expect(defaultParsed.roleCounts).toEqual({
+      user: 1,
+      assistant: 2,
+      system: 1,
+      tool: 1,
+      hidden: 0,
+      other: 0,
+      visibleTurns: 3,
+      totalRaw: 5
+    });
+
+    const withTools = parseLegacyMappingPayload(regen, { includeToolAndSystem: true });
+    expect(withTools.messages.map(m => m.id)).toEqual(['msg-s1', 'msg-u1', 'msg-a1-v3', 'msg-t1', 'msg-a2']);
+  });
 });

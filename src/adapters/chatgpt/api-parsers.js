@@ -1,3 +1,5 @@
+import { computeRoleCounts } from './completeness.js';
+
 /**
  * Splits fenced markdown blocks inside a text string into ordered text + code blocks.
  * Preserves surrounding text and handles fence lengths >= 3.
@@ -36,12 +38,14 @@ export function normalizeTimestamp(createTime) {
   return createTime < 1e12 ? Math.round(createTime * 1000) : Math.round(createTime);
 }
 
-export function shouldIncludeRawMessage(msg) {
+export function shouldIncludeRawMessage(msg, options = {}) {
+  const { includeToolAndSystem = false } = options;
   if (!msg || !msg.author) return false;
   if (msg.metadata?.is_visually_hidden_from_conversation) return false;
   const authorRole = msg.author.role;
-  if (authorRole === 'tool') return false;
+  if (authorRole === 'tool') return Boolean(includeToolAndSystem);
   if (authorRole === 'system') {
+    if (includeToolAndSystem) return true;
     return Boolean(
       msg.metadata?.is_user_system_message ||
       msg.content?.content_type === 'user_editable_context'
@@ -111,10 +115,16 @@ export function extractChatGPTMessageBlocks(msg) {
   return blocks;
 }
 
-export function normalizeChatGPTMessage(rawMsg) {
-  if (!shouldIncludeRawMessage(rawMsg)) return null;
+export function normalizeChatGPTMessage(rawMsg, options = {}) {
+  if (!shouldIncludeRawMessage(rawMsg, options)) return null;
   const authorRole = rawMsg.author.role;
-  const role = authorRole === 'user' ? 'user' : authorRole === 'system' ? 'system' : 'assistant';
+  const role = authorRole === 'user'
+    ? 'user'
+    : authorRole === 'system'
+      ? 'system'
+      : authorRole === 'tool'
+        ? 'tool'
+        : 'assistant';
   const content = extractChatGPTMessageBlocks(rawMsg);
   if (content.length === 0) return null;
 
@@ -130,7 +140,7 @@ export function normalizeChatGPTMessage(rawMsg) {
 /**
  * Parses legacy { mapping, current_node } response into ordered raw nodes and normalized messages.
  */
-export function parseLegacyMappingPayload(data) {
+export function parseLegacyMappingPayload(data, options = {}) {
   const mapping = data?.mapping || {};
   const currentNode = data?.current_node || null;
 
@@ -157,18 +167,33 @@ export function parseLegacyMappingPayload(data) {
     .map(node => ({
       id: node.message.id || node.id,
       parent: node.parent && mapping[node.parent]?.message ? (mapping[node.parent].message.id || node.parent) : null,
+      parentIsRoot: Boolean(!node.parent || !mapping[node.parent]?.message),
+      create_time: node.message.create_time,
       raw: node.message
     }));
 
+  const rawMsgObjects = rawMessages.map(entry => entry.raw);
+  const roleCounts = computeRoleCounts(rawMsgObjects);
+
   const messages = rawMessages
-    .map(entry => normalizeChatGPTMessage(entry.raw))
+    .map(entry => normalizeChatGPTMessage(entry.raw, options))
     .filter(Boolean);
 
   return {
     messages,
-    rawChain: rawChain.map(n => ({ id: n.id, parent: n.parent ?? null })),
+    rawMessages: rawMsgObjects,
+    rawChain: rawMessages.map(m => ({
+      id: m.id,
+      parent: m.parent,
+      parentIsRoot: m.parentIsRoot,
+      create_time: m.create_time
+    })),
     currentNode,
+    tailMessageId: rawMessages.at(-1)?.id || null,
+    branch: 'active',
     branchCount,
+    alternateVersionsCount: branchCount,
+    roleCounts,
     title: data?.title || 'ChatGPT Conversation'
   };
 }
@@ -199,15 +224,24 @@ export function parseFlatMessagesPayload(rawMessages = [], meta = {}) {
     branchCount = 1;
   }
 
+  const roleCounts = computeRoleCounts(dedupedRaw);
   const messages = dedupedRaw
-    .map(normalizeChatGPTMessage)
+    .map(m => normalizeChatGPTMessage(m, { includeToolAndSystem: meta.includeToolAndSystem }))
     .filter(Boolean);
 
   return {
     messages,
-    rawChain: dedupedRaw.map(m => ({ id: m.id, parent: m.parent ?? null })),
+    rawMessages: dedupedRaw,
+    rawChain: dedupedRaw.map(m => ({
+      id: m.id,
+      parent: m.parent ?? null,
+      create_time: m.create_time
+    })),
     currentNode: meta.currentNode ?? null,
+    branch: 'active',
     branchCount,
+    alternateVersionsCount: branchCount,
+    roleCounts,
     title: meta.title || 'ChatGPT Conversation'
   };
 }

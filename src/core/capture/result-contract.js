@@ -35,23 +35,49 @@ export function computeConversationStats(messages = [], branches = 0) {
 export function buildExtractionResult({
   conversation,
   completeness = COMPLETENESS.UNKNOWN,
+  reasonCode = null,
   method = CAPTURE_METHOD.DOM,
   warnings = [],
   branches = 0,
+  branch = 'active',
+  alternateVersionsCount,
   branchInfo = null,
+  roleCounts = null,
+  verification = null,
+  verificationReport = null,
+  methodRanges = null,
+  endpointVariant = null,
+  pageCount = null,
+  pageSizes = null,
+  elapsedMs = null,
   totalTurnsDetected
 }) {
   const cleanWarnings = (warnings || []).filter(Boolean);
   const messages = conversation?.messages || [];
   const stats = computeConversationStats(messages, branches);
   const isComplete = completeness === COMPLETENESS.COMPLETE;
+  const altCount = alternateVersionsCount ?? branches ?? 0;
 
   return {
     conversation,
     completeness,
+    ...(reasonCode ? { reasonCode } : {}),
     method,
     warnings: cleanWarnings,
-    stats,
+    stats: {
+      ...stats,
+      ...(roleCounts ? { roleCounts } : {})
+    },
+    branch,
+    alternateVersionsCount: altCount,
+    ...(roleCounts ? { roleCounts } : {}),
+    ...(verification ? { verification } : {}),
+    ...(verificationReport ? { verificationReport } : {}),
+    ...(methodRanges ? { methodRanges } : {}),
+    ...(endpointVariant ? { endpointVariant } : {}),
+    ...(pageCount !== null ? { pageCount } : {}),
+    ...(pageSizes ? { pageSizes } : {}),
+    ...(elapsedMs !== null ? { elapsedMs } : {}),
     ...(branchInfo ? { branchInfo } : {}),
     // Compatibility fields for existing callers
     isComplete,

@@ -14,8 +14,10 @@ export const DEFAULT_SETTINGS = {
   largeChatMaxParts: DEFAULT_LARGE_CHAT_MAX_PARTS,
   largeChatRecentCount: DEFAULT_LARGE_CHAT_RECENT_COUNT,
   includeThinkingAndTools: false,
+  includeToolAndSystem: false,
   debugLogging: false,
-  experimentalGeminiRpc: false
+  experimentalGeminiRpc: false,
+  onboardingDismissed: false
 };
 
 function getLocalStorage() {
