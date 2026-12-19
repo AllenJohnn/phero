@@ -46,3 +46,14 @@ This document records automated offline verification results (Vitest unit stress
 | _TBD_ | Real chat #1 | 100 | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | |
 | _TBD_ | Real chat #2 | 500 | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | |
 | _TBD_ | Real chat #3 | 1,000+ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | |
+
+
+## Latest Automated Eval Matrix (2026-12-19)
+
+| Scenario | Expected | Captured | Completeness | Status | Method | Elapsed (ms) |
+| --- | ---: | ---: | ---: | --- | --- | ---: |
+| 50 msgs (normal) | 50 | 50 | 100.0% | COMPLETE | API | 16 |
+| 200 msgs (normal) | 200 | 200 | 100.0% | COMPLETE | API | 5 |
+| 1000 msgs (normal) | 1000 | 1000 | 100.0% | COMPLETE | API | 18 |
+| 3000 msgs (normal) | 3000 | 3000 | 100.0% | COMPLETE | API | 48 |
+| 200 msgs (flaky 429) | 200 | 200 | 100.0% | COMPLETE | API | 3 |

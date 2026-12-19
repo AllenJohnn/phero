@@ -13,7 +13,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "verify:export": "node scripts/verify-against-export.mjs"
+    "verify:export": "node scripts/verify-against-export.mjs",
+    "demo": "node scripts/demo-server.mjs",
+    "eval": "node scripts/eval-matrix.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
