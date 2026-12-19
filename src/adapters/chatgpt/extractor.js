@@ -107,6 +107,9 @@ import { attemptNetworkCapture } from './network-capture.js';
 import { extractChatGPTConversationId } from './api-constants.js';
 import { computeContentFingerprint, reindexMessages } from '../../core/capture/deduplication.js';
 import { buildExtractionResult, COMPLETENESS, CAPTURE_METHOD } from '../../core/capture/result-contract.js';
+import { verifyCapture, computeRoleCounts } from './completeness.js';
+import { buildVerificationReport } from './verification-report.js';
+import { CHATGPT_TURN_SELECTORS } from './selectors.js';
 
 function createConversationChangedError() {
   const err = new Error('ChatGPT conversation changed mid-capture; capture aborted to prevent mixing conversations.');
@@ -216,6 +219,16 @@ export async function extractChatGPTConversation(doc, options = {}) {
     options.onProgress?.(progress);
   };
 
+  const domTurnCount = (() => {
+    try {
+      for (const sel of CHATGPT_TURN_SELECTORS) {
+        const els = doc.querySelectorAll(sel);
+        if (els && els.length > 0) return els.length;
+      }
+    } catch {}
+    return null;
+  })();
+
   try {
     if (state.conversationId && !options.forceDom) {
       try {
@@ -224,17 +237,26 @@ export async function extractChatGPTConversation(doc, options = {}) {
           onProgress: guardedProgress,
           signal: scopedController.signal,
           maxPages: options.maxPages,
+          maxBytes: options.maxBytes,
           sleepFn: options.sleepFn,
+          includeToolAndSystem: options.includeToolAndSystem,
+          domTurnCount,
+          resumeFromCache: options.resumeFromCache,
+          skipLegacyFallback: options.skipLegacyFallback,
           getCurrentUrl: () => doc.location?.href || ''
         });
         if (conversationChanged) {
           throw createConversationChangedError();
         }
         if (networkResult && networkResult.ok && networkResult.messages.length > 0) {
-          if (networkResult.reason === 'cursor_unresolved' && !options.skipDomFallback) {
-            Logger.info('[PHERO] ChatGPT API cursor unresolved; falling back to DOM engine to capture older turns');
+          const shouldFallbackToDom = networkResult.completeness === COMPLETENESS.PARTIAL
+            && !options.skipDomFallback
+            && networkResult.reasonCode !== 'AUTH_EXPIRED'
+            && domTurnCount !== null;
+          if (shouldFallbackToDom || (networkResult.reason === 'cursor_unresolved' && !options.skipDomFallback)) {
+            Logger.info('[PHERO] ChatGPT API returned PARTIAL; falling back to DOM engine to merge older turns');
             partialApiResult = networkResult;
-            apiFallbackWarning = networkResult.warnings?.[0] || 'ChatGPT API cursor unresolved; fell back to DOM capture.';
+            apiFallbackWarning = networkResult.warnings?.[0] || 'ChatGPT API capture partial; fell back to DOM capture.';
           } else {
             Logger.info('[PHERO] Network capture succeeded', {
               totalMessages: networkResult.messages.length,
@@ -254,13 +276,26 @@ export async function extractChatGPTConversation(doc, options = {}) {
                   totalDetectedTurns: networkResult.totalMessages,
                   extractedTurns: networkResult.messages.length,
                   isTruncated: networkResult.completeness !== COMPLETENESS.COMPLETE,
-                  branches: networkResult.branchCount || 0
+                  branches: networkResult.branchCount || 0,
+                  branch: networkResult.branch || 'active',
+                  alternateVersionsCount: networkResult.alternateVersionsCount ?? networkResult.branchCount ?? 0
                 }
               },
               completeness: networkResult.completeness || COMPLETENESS.COMPLETE,
+              reasonCode: networkResult.reasonCode || null,
               method: CAPTURE_METHOD.API,
               warnings: networkResult.warnings || [],
               branches: networkResult.branchCount || 0,
+              branch: networkResult.branch || 'active',
+              alternateVersionsCount: networkResult.alternateVersionsCount ?? networkResult.branchCount ?? 0,
+              roleCounts: networkResult.roleCounts || null,
+              verification: networkResult.verification || null,
+              verificationReport: networkResult.verificationReport || null,
+              methodRanges: networkResult.methodRanges || null,
+              endpointVariant: networkResult.endpointVariant || null,
+              pageCount: networkResult.pageCount ?? null,
+              pageSizes: networkResult.pageSizes || null,
+              elapsedMs: networkResult.elapsedMs ?? null,
               totalTurnsDetected: networkResult.totalMessages
             });
           }
@@ -305,8 +340,49 @@ export async function extractChatGPTConversation(doc, options = {}) {
     if (partialApiResult) {
       const domMessages = captureResult.conversation?.messages || [];
       const mergedMessages = mergeApiAndDomMessages(partialApiResult.messages, domMessages);
+      const apiIdSet = new Set((partialApiResult.messages || []).map(m => m?.id).filter(Boolean));
+      const domOnlyCount = mergedMessages.filter(m => !apiIdSet.has(m?.id)).length;
+      const methodRanges = [];
+      if (domOnlyCount > 0) {
+        methodRanges.push({ method: 'DOM', startIndex: 0, endIndex: domOnlyCount - 1, count: domOnlyCount });
+      }
+      if (partialApiResult.messages.length > 0) {
+        methodRanges.push({
+          method: partialApiResult.endpointVariant === 'legacy_mapping' ? 'API_LEGACY' : 'API_V2',
+          startIndex: domOnlyCount,
+          endIndex: Math.max(domOnlyCount, mergedMessages.length - 1),
+          count: mergedMessages.length - domOnlyCount
+        });
+      }
+
+      const roleCounts = computeRoleCounts([], mergedMessages);
       const domComplete = domMessages.length > 0 && (captureResult.completeness === COMPLETENESS.COMPLETE || captureResult.isComplete);
-      const completeness = domComplete ? COMPLETENESS.COMPLETE : COMPLETENESS.PARTIAL;
+      const mergedVerification = verifyCapture({
+        rawChain: mergedMessages.map((m, i) => ({
+          id: m.id,
+          parent: i === 0 ? null : mergedMessages[i - 1].id,
+          create_time: m.timestamp
+        })),
+        messages: mergedMessages,
+        roleCounts,
+        hasPreviousPage: domComplete ? false : true,
+        currentNode: mergedMessages.at(-1)?.id || null,
+        domTurnCount
+      });
+      const completeness = domComplete ? COMPLETENESS.COMPLETE : mergedVerification.status;
+      const verificationReport = buildVerificationReport({
+        verification: { ...mergedVerification, status: completeness },
+        messages: mergedMessages,
+        roleCounts,
+        pageCount: partialApiResult.pageCount ?? 1,
+        pageSizes: partialApiResult.pageSizes || [],
+        elapsedMs: partialApiResult.elapsedMs ?? 0,
+        endpointVariant: domMessages.length > 0 ? `${partialApiResult.endpointVariant || 'v2_conversations'}+dom_merge` : (partialApiResult.endpointVariant || 'v2_conversations'),
+        branch: partialApiResult.branch || 'active',
+        alternateVersionsCount: partialApiResult.alternateVersionsCount ?? partialApiResult.branchCount ?? 0,
+        methodRanges,
+        method: domMessages.length > 0 ? 'merged' : CAPTURE_METHOD.API
+      });
       const warnings = domComplete
         ? []
         : [captureResult.warning, ...(partialApiResult.warnings || [])].filter(Boolean);
@@ -323,24 +399,66 @@ export async function extractChatGPTConversation(doc, options = {}) {
             totalDetectedTurns: mergedMessages.length,
             extractedTurns: mergedMessages.length,
             isTruncated: completeness !== COMPLETENESS.COMPLETE,
-            branches: partialApiResult.branchCount || 0
+            branches: partialApiResult.branchCount || 0,
+            branch: partialApiResult.branch || 'active',
+            alternateVersionsCount: partialApiResult.alternateVersionsCount ?? partialApiResult.branchCount ?? 0
           }
         },
         completeness,
-        method: domMessages.length > 0 ? CAPTURE_METHOD.DOM : CAPTURE_METHOD.API,
+        reasonCode: domComplete ? 'OK' : mergedVerification.reasonCode,
+        method: domMessages.length > 0 ? 'merged' : CAPTURE_METHOD.API,
         warnings,
         branches: partialApiResult.branchCount || 0,
+        branch: partialApiResult.branch || 'active',
+        alternateVersionsCount: partialApiResult.alternateVersionsCount ?? partialApiResult.branchCount ?? 0,
+        roleCounts,
+        verification: { ...mergedVerification, status: completeness },
+        verificationReport,
+        methodRanges,
+        pageCount: partialApiResult.pageCount ?? null,
+        pageSizes: partialApiResult.pageSizes || null,
+        elapsedMs: partialApiResult.elapsedMs ?? null,
         totalTurnsDetected: mergedMessages.length
       });
     }
 
+    const domRoleCounts = computeRoleCounts([], captureResult.conversation?.messages || []);
     const warnings = [captureResult.warning, apiFallbackWarning].filter(Boolean);
     const completeness = captureResult.completeness || (captureResult.isComplete ? COMPLETENESS.COMPLETE : COMPLETENESS.PARTIAL);
+    const domMessages = captureResult.conversation?.messages || [];
+    const domVerification = verifyCapture({
+      rawChain: domMessages.map((m, i) => ({
+        id: m.id,
+        parent: i === 0 ? null : domMessages[i - 1].id,
+        create_time: m.timestamp
+      })),
+      messages: domMessages,
+      roleCounts: domRoleCounts,
+      hasPreviousPage: completeness === COMPLETENESS.COMPLETE ? false : undefined,
+      currentNode: domMessages.at(-1)?.id || null,
+      domTurnCount
+    });
+    const domReport = buildVerificationReport({
+      verification: { ...domVerification, status: completeness },
+      messages: domMessages,
+      roleCounts: domRoleCounts,
+      pageCount: 0,
+      pageSizes: [],
+      elapsedMs: 0,
+      endpointVariant: 'dom_scroll',
+      methodRanges: [{ method: 'DOM', startIndex: 0, endIndex: Math.max(0, domMessages.length - 1), count: domMessages.length }],
+      method: CAPTURE_METHOD.DOM
+    });
     return buildExtractionResult({
       conversation: captureResult.conversation,
       completeness,
+      reasonCode: domVerification.reasonCode,
       method: CAPTURE_METHOD.DOM,
       warnings,
+      roleCounts: domRoleCounts,
+      verification: { ...domVerification, status: completeness },
+      verificationReport: domReport,
+      methodRanges: [{ method: 'DOM', startIndex: 0, endIndex: Math.max(0, domMessages.length - 1), count: domMessages.length }],
       totalTurnsDetected: captureResult.totalCaptured
     });
   } finally {

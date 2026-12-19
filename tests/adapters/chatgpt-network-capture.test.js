@@ -56,7 +56,17 @@ describe('ChatGPT Network Capture - Legacy Mapping Parser', () => {
       codeBlocks: 1,
       images: 1,
       files: 1,
-      branches: 1
+      branches: 1,
+      roleCounts: {
+        user: 3,
+        assistant: 3,
+        system: 0,
+        tool: 0,
+        hidden: 0,
+        other: 0,
+        visibleTurns: 6,
+        totalRaw: 6
+      }
     });
     expect(result.conversation.messages[0].content[0].text).toContain('SENTINEL_FIRST_TURN');
   });
