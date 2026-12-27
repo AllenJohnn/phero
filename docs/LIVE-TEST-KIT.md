@@ -1,9 +1,9 @@
-# PHERO Live-Test Kit (`v0.5.0`)
+# PHERO Live-Test Kit (`v0.5.1`)
 
 Use this checklist when testing PHERO on real ChatGPT, Claude, and Gemini accounts. After any failure or partial capture, open **PHERO Popup → Settings → Diagnostics → Copy full test report** (zero message text, tokens, or raw conversation IDs are included).
 
 ## Pre-flight Checklist
-- [ ] Unpacked extension loaded from `dist/` (or `phero-0.5.0.zip`).
+- [ ] Unpacked extension loaded from `dist/` (or `phero-0.5.1.zip`).
 - [ ] Optional: open provider tab with `?phero_debug=1` (or enable **Verbose diagnostics** in Settings) to capture extra step timings and selector match indices.
 - [ ] Signed into ChatGPT, Claude, and Gemini in the same Chrome profile.
 

@@ -2,6 +2,22 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.5.1] — 2026-12-27
+
+### Fixed
+- **ORDER Check & Parent-Chain Ordering (`completeness.js`)**: Ordered messages by parent chain from `current_node` before verification; excluded system, tool, hidden (`is_visually_hidden_from_conversation`), and null/0/missing `create_time` entries; tolerated `<= 2s` decreases. Out-of-order timestamps alone now produce `COMPLETE` with an `ORDER` warning entry (`"Some timestamps are out of order, but the message chain is intact"`), while technical field names, indices, roles, and SHA-256 ID-hash prefixes live in the report.
+- **Top-of-Chat Hang & Seeded DOM Fallback**: Preferred `data-message-id` over `data-turn-id` for API UUID alignment; added FNV-1a `role + text hash + order` overlap fallback; shortened seeded quiet-top wait to `15s` (`60s` pure DOM only) with a `3 min` hard ceiling (`DOM_NO_PROGRESS`); surfaced live countdown (`"Reached the top. Confirming nothing older loads (12s left)"`), API stop reason in pill label, `API_DOM_BOUNDARY` verification check, and **"Finish now with what I have (n messages)"** (`USER_FINISHED_EARLY`).
+- **False `COMPLETE` on Partial API Merge**: Fixed `extractor.js` checking overlap against the already-seeded `captureResult.conversation.messages` instead of raw DOM overlap proof (`captureResult.overlapProven`).
+- **Diagnostics, Shared Trace Store & Selector Health**: Unified `CHATGPT_CONFIG`, `CLAUDE_CONFIG`, and `GEMINI_CONFIG` as single source of truth across selectors, injectors, and health checks; added single-writer `src/background/trace-store.js` in `chrome.storage.session` (`PHERO_TRACE_LOG`, `PHERO_GET_TRACE`, `PHERO_SAVE_TAB_REPORT`, `PHERO_GET_TAB_REPORT`); treated `fileInput` as optional when `attachButton` matches; returned `{ status: 'ok' | 'degraded' | 'broken' }` (`broken` only after 5s settle); re-ran health on first turn mount and at report time; returned `"no capture in this tab yet"` instead of `null`.
+
+### Changed
+- **Minimal Permissions**: Removed `"tabs"` permission from `manifest.json` (explicit `host_permissions` cover `url`/`title` on matching provider tabs). Updated `PRIVACY.md` and `store/PERMISSIONS.md`.
+- **Content Script Timing**: Switched `run_at` from `"document_start"` to `"document_idle"` (`docs/TESTING.md`).
+- **Large-Payload Guard & SW Restart Resilience**: Enforced `1 MB` UTF-8 per-message chunk cap in `handoff-transport.js` with a 20 MB round-trip test and an MV3 service worker restart chaos test.
+- **Maintainability Splits**: Split `api-client.js` (`api-helpers.js`, `api-legacy.js`), `Popup.jsx` (`PopupHeader.jsx`, `PopupDiagnosticsBar.jsx`, `PopupIdleSections.jsx`), and `content/index.js` (`diagnostics-bridge.js`, `message-router.js`).
+- **Continuation Prompt & Front Matter**: Sharpened Claude/Gemini short prompts and compact YAML front matter (`resume: last_assistant`, `code: verbatim`) with inline snapshot tests.
+- **Repo Hygiene & Policy Honesty**: Archived `plan.md` and `PROGRESS.md` to `docs/archive/`, removed `clean-comments.cjs`, added `docs/RESEARCH-2026-12.md`, and updated `docs/LIMITATIONS.md` and `store/LISTING.md` with honest ToS/private-endpoint disclosures and official import/export alternatives.
+
 ## [0.5.0] — 2026-12-19
 
 ### Added

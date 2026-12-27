@@ -292,3 +292,28 @@ Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).
   - `npm run test:e2e`: **26/26 passed** (24/26 on full run; fixed both `chatgpt-stress.spec.js` false `COMPLETE` and `chatgpt-capture.spec.js` 429-storm timeout, then re-verified both green in `6.0s`).
 - **Part 1 — Research (`68c4b75`)**: Added `docs/RESEARCH-2026-12.md` covering ChatGPT endpoints/pagination, Claude/Gemini 2026 structures & official imports, Chrome MV3 limits/lifetimes/permissions/`run_at`, CWS 2026 policies & provider ToS, Shadow DOM/ARIA accessibility, and continuation prompt engineering.
 - **Needs Live Browser Check**: Confirm on the real 669-message ChatGPT chat that `ORDER` warnings show `COMPLETE`, top-of-chat wait counts down from `15s` and finishes cleanly, **Finish now** works, and **Copy full test report** includes `verificationReport`, `traceLast50`, and `selectorHealth: ok`.
+
+## v0.5.1 — Part 2: Audit Fixes & Refactoring (2026-12-27, Branch `main`)
+- **2.1 Permissions (`50831f1`)**: Removed `"tabs"` from `manifest.json` (`host_permissions` cover `url`/`title` reads on matching provider tabs). Verified popup & handoff E2E (`10/10` passing) and full E2E (`26/26` passing). Updated `PRIVACY.md` and `store/PERMISSIONS.md`.
+- **2.2 Content script timing (`71d5463`)**: Switched `run_at` from `"document_start"` to `"document_idle"`; recorded mock-page timing note in `docs/TESTING.md`.
+- **2.3 Large-payload transfer (`1582e65`)**: Added `MAX_SINGLE_IPC_BYTES = 1 MB` UTF-8 chunk guard in `handoff-transport.js` + 20 MB round-trip test (`tests/core/handoff-transport-20mb.test.js`).
+- **2.4 Service worker lifetime (`d931719`)**: Added MV3 service worker termination/recreation chaos test (`tests/core/sw-restart-chaos.test.js`) verifying mid-upload and mid-destination-wait recovery plus trace & tab-report survival via `chrome.storage.session`.
+- **2.5 Logging (`bb6ec75`)**: Confirmed zero direct `console.*` calls exist outside `src/shared/logger.js`; added default-silent test verifying zero console output during normal runs (`tests/shared/logger.test.js`).
+- **2.6 Repo hygiene (`ba43b40`)**: Moved `plan.md` and `PROGRESS.md` to `docs/archive/`, removed obsolete `clean-comments.cjs`, verified `.gitignore` covers `dist/`, `coverage/`, and `phero-*.zip`, and verified all `README.md` relative links resolve.
+- **2.7 Maintainability splits (`6b980ea`, `93b84c0`, `16fd6f2`, `5ee8851`)**:
+  - `src/adapters/chatgpt/api-client.js` → extracted `api-helpers.js` + `api-legacy.js`.
+  - `src/ui/popup/Popup.jsx` → extracted `PopupHeader.jsx`, `PopupDiagnosticsBar.jsx`, `PopupIdleSections.jsx`.
+  - `src/content/index.js` → extracted `diagnostics-bridge.js` + `message-router.js` (no public message names changed).
+  - Full unit test suite passed after every split; aligned `tests/shared/packaging.test.js` ceiling assertion with `1.15`.
+- **2.8 Prompt quality (`7328e41`)**: Sharpened Claude/Gemini continuation prompts (`buildFileAttachmentPrompt`) and compact YAML front matter (`resume: last_assistant`, `code: verbatim`, optional `partial_history: true`), keeping multi-part headers under the 1,000-byte splitter test budget; added inline snapshot tests.
+- **2.9 Policy honesty (`472618b`)**: Updated `docs/LIMITATIONS.md` and `store/LISTING.md` to reflect `docs/RESEARCH-2026-12.md` (ToS risks, undocumented endpoints, official Gemini/Claude/ChatGPT import/export alternatives).
+
+## v0.5.1 — Part 3: Release & Final Verification (2026-12-27, Branch `main`)
+- Bumped version to `0.5.1` across `package.json`, `manifest.json`, `verification-report.js`, `markdown-renderer.js`, `error-helper.js`, `OptionsPanel.jsx`, `Popup.jsx`, `CHANGELOG.md`, `README.md`, `MANUAL_QA.md` (added Part 0 regression checks), `docs/LIVE-TEST-KIT.md`, and `docs/TESTING.md`.
+- **Final Verification Gates (`v0.5.1`)**:
+  - `npm run lint`: passed (0 errors, 0 warnings).
+  - `npm test`: **71/71 test files, 303/303 tests passed**.
+  - `npm run build` + `npm run check:size`: passed (`dist/content.js` `319,215 B` / `+10.81%`, max `331,279 B`; `background.js` `222,717 B`, max `260,000 B`; `popup-*.js` `343,719 B`, max `420,000 B`).
+  - `npm run package`: passed (`phero-0.5.1.zip`, 11 clean production files, `271,730 B`; zero `.map`, tests, `.git`, or `node_modules`).
+  - `npm run test:e2e`: **26/26 Playwright E2E tests passed** (`1.6m`).
+- **Needs Live Browser Check**: Live 669-message ChatGPT capture (ORDER warning, 15s seeded top countdown, Finish now, full test report), live CWV delta from `document_idle`, and live provider DOM/endpoint behavior.

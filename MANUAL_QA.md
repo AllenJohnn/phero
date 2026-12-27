@@ -167,3 +167,17 @@ Run `npm run build` and load `dist/` as an unpacked extension in `chrome://exten
 2. **Max-Chars Preview & Exclude Oldest N**: Open Settings → change **Max characters per part** and verify the live 2,000,000-char part count updates. On `CaptureSummaryCard`, set **Exclude oldest messages** > 0 and verify `Sending M of T messages`.
 3. **Full Test Report & `?phero_debug=1`**: Open a provider tab with `?phero_debug=1` (or enable **Verbose diagnostics**), then open **Settings → Diagnostics → Copy full test report**. Confirm JSON contains `pageHash` (never raw URL/ID), `selectorHealth`, `traceLast50`, and zero message text or tokens.
 4. **Live-Test Matrix**: Follow the 11-row checklist in `docs/LIVE-TEST-KIT.md`.
+
+---
+
+## 8. v0.5.1 Live-Bug Regression Checks (Part 0)
+
+1. **ORDER Timestamp Skew Warning (669-msg ChatGPT scenario)**:
+   - Capture a long ChatGPT conversation that contains hidden system messages, null timestamps, or slight clock skew between turns.
+   - **Expected**: Completeness badge is green **`COMPLETE`** (not `PARTIAL`) when `PAGINATION_END`, `HEAD_IS_ROOT`, `TAIL_IS_CURRENT`, `CHAIN_INTEGRITY`, and `NO_DUPLICATES` pass. Expanding **How we verified this** shows an amber `⚠ ORDER (warning)` entry with `"Some timestamps are out of order, but the message chain is intact"`; field names (`create_time`), indices, roles, and ID-hash prefixes appear only in the copied JSON report.
+2. **Top-of-Chat Countdown & Finish Now (Seeded DOM Fallback)**:
+   - Capture a long chat where API pagination stops early (e.g., 429 rate limit) and falls back to DOM seeded with API messages.
+   - **Expected**: Floating pill shows the API stop reason (e.g., `"API stopped at 662: RATE_LIMITED"`). Once at `scrollTop === 0` with no spinner, status counts down (`"Reached the top. Confirming nothing older loads (12s left)"`) and finishes after `15s` when overlap is proven (never hanging on the 30-min cap). Clicking **Finish now with what I have (n messages)** exits cleanly as `PARTIAL` (`USER_FINISHED_EARLY`) and shows the summary badge and `API_DOM_BOUNDARY` check.
+3. **Full Test Report Populated & Selector Health `ok`**:
+   - On a settled ChatGPT conversation page (including pending **"Continue anyway"** or cancelled captures), open **Settings → Diagnostics → Copy full test report**.
+   - **Expected**: `verificationReport` contains the latest tab capture report (or `"no capture in this tab yet"` if none has run — never `null`), `traceLast50` has `>= 8` entries after capture+handoff, and `selectorHealth.status` is `"ok"` with `composer` and `turnContainers` matched (`fileInput` marked optional when `attachButton` matches).

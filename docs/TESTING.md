@@ -44,8 +44,7 @@ Switched `manifest.json` `content_scripts[0].run_at` from `"document_start"` to 
 - Verified against mock ChatGPT pages (`chatgpt-capture.spec.js`): pill attaches and captures 1,500-message paginated API chat + top-of-chat seeded DOM fallback cleanly in **8.1s** combined (2/2 passing).
 - Full page-load CWV delta on live ChatGPT/Claude/Gemini tabs remains a manual browser check (`MANUAL_QA.md`).
 
-## Current Verified Counts (v0.5.0)
-- `npm test`: **68 test files, 287 tests passing** (100% passing on Windows and Linux).
-- `npm run coverage` (V8): Statements **79.87%**, Branches **68.99%**, Functions **81.70%**, Lines **79.87%**.
-- `npm run test:e2e`: **25/25 Playwright E2E tests passing**.
+## Current Verified Counts (v0.5.1)
+- `npm test`: **71 test files, 303 tests passing** (100% passing on Windows).
+- `npm run test:e2e`: **26/26 Playwright E2E tests passing** (without `"tabs"` permission, `run_at: "document_idle"`).
 - `npm run eval`: 100.0% COMPLETE across 50, 200, 1000, 3000 messages and flaky 429.

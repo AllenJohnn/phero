@@ -6,7 +6,7 @@ PHERO is a Chrome Manifest V3 extension that captures AI conversations from **Ch
 
 - **Six-direction handoff**: ChatGPT ↔ Claude ↔ Gemini via the toolbar popup (`Alt+Shift+P`) or the in-page floating pill.
 - **Proven completeness & role filtering**:
-  - Every ChatGPT capture runs independent checks (`PAGINATION_END`, `HEAD_IS_ROOT`, `TAIL_IS_CURRENT`, `CHAIN_INTEGRITY`, `NO_DUPLICATES`, `ORDER`, `CURSOR_PROGRESS`, `COUNT_CONSISTENCY`), computes per-role counts (`user`, `assistant`, `system`, `tool`, `hidden`, `other`), and produces a SHA-256 **Verification report** (zero raw IDs or text).
+  - Every ChatGPT capture runs independent checks (`PAGINATION_END`, `HEAD_IS_ROOT`, `TAIL_IS_CURRENT`, `CHAIN_INTEGRITY`, `NO_DUPLICATES`, `CURSOR_PROGRESS`, `COUNT_CONSISTENCY`, plus `ORDER` warnings when timestamps skew while the chain is intact), computes per-role counts (`user`, `assistant`, `system`, `tool`, `hidden`, `other`), and produces a SHA-256 **Verification report** (zero raw IDs or text).
   - **Roles included in handoff `.md`**: By default, **user + assistant** visible turns (and user-provided system instructions where present) are included in the exported `.md`; `tool` and `system` messages are excluded from the text body but counted. Toggle **Include tool and system messages** in Settings to include them.
   - Branched/regenerated conversations export the active branch and display `Active branch only (n alternate answers skipped)`.
   - Compare any capture against an official ChatGPT export with `npm run verify:export -- <conversations.json|export.zip> <conversationId-or-title> <phero-verification-report.json>`. See [docs/VERIFY-COMPLETENESS.md](./docs/VERIFY-COMPLETENESS.md), [docs/EVALUATION.md](./docs/EVALUATION.md), and [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
@@ -18,7 +18,7 @@ PHERO is a Chrome Manifest V3 extension that captures AI conversations from **Ch
   - Streams multi-part `.md` files (`1.5 MB` default per part, with Table of Contents and ordered part prompt) via chunked IndexedDB (`<= 512 KB` IPC chunks) so even 40 MB chats stay memory-light.
   - When a chat exceeds the configurable threshold (default `8 MB` or `6 parts`), warns in the summary card and offers **"Send all parts"** or **"Send recent N messages + outline of older ones"** (built 100% locally: first 160 chars per older user turn, code block languages/line counts, and file names).
 - **Local export & diagnostics**: Side-by-side **Download .md** and **Export JSON**, collapsed **Selector health** check (`PASS`/`FAIL` per selector group), non-sensitive **Copy diagnostic info**, **Copy full test report** (hashed URLs, `?phero_debug=1` / Verbose diagnostics toggle), and live-testing checklist in [docs/LIVE-TEST-KIT.md](./docs/LIVE-TEST-KIT.md).
-- **Drift resilience & fuzz verification**: Single ordered selector/API config per provider (`src/adapters/<provider>/config.js`), schema-versioned storage migrations, `fast-check` markdown fuzzing (500 cases + 5 MB single message), 200 MB streaming import fuzz, 200-run capture chaos, `axe-core` WCAG 2A/2AA checks, and `npm run coverage`.
+- **Full-fidelity Markdown & minimal permissions**: Streams multi-part `.md` files with compact YAML front matter (`resume: last_assistant`, `code: verbatim`), dynamic code fences, and a Table of Contents; requests only `storage`, `scripting`, and explicit host permissions for ChatGPT, Claude, and Gemini (`tabs` and `cookies` are not requested). Runs content scripts at `document_idle`.
 
 ## Install
 
