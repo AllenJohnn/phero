@@ -7,13 +7,17 @@ PHERO transfers a user's active AI conversation between ChatGPT, Claude, and Gem
 Carry conversations forward between ChatGPT, Claude & Gemini locally as verified Markdown—no accounts, no servers, no auto-send.
 
 ## Long Description
-Move long AI conversations between ChatGPT, Claude, and Gemini without copy-pasting or losing earlier turns.
+Move a single AI conversation between ChatGPT, Claude, and Gemini locally without copy-pasting or losing code blocks.
 
-- **Verified completeness**: Independent checks (`PAGINATION_END`, `HEAD_IS_ROOT`, `TAIL_IS_CURRENT`, `CHAIN_INTEGRITY`, `NO_DUPLICATES`, `ORDER`) report `COMPLETE`, `PARTIAL`, or `UNKNOWN`.
-- **Resilient capture**: Adaptive backoff with retry, 60-second cooldown resume, legacy tree fallback, and incremental DOM merge.
-- **Full-fidelity Markdown**: Splits large chats into ordered `.md` parts with YAML front matter, code fences, and a table of contents.
+- **Completeness verification**: Independent checks (`PAGINATION_END`, `HEAD_IS_ROOT`, `TAIL_IS_CURRENT`, `CHAIN_INTEGRITY`, `NO_DUPLICATES`, plus `ORDER` warnings for timestamp skew) report `COMPLETE`, `PARTIAL`, or `UNKNOWN`.
+- **Resilient capture**: Adaptive backoff with retry, cooldown resume, legacy tree fallback, incremental DOM merge with 15s seeded top confirmation, and a **Finish now** exit button.
+- **Full-fidelity Markdown**: Splits large chats into ordered `.md` parts with YAML front matter, dynamic code fences, and a table of contents.
 - **Offline import/export**: Import PHERO `.md`/`.json`, ChatGPT exports (`.json`/`.zip`), or Claude exports directly in the popup.
-- **100% local & private**: Zero backend servers, zero analytics, zero telemetry. Never logs tokens or message text. Never auto-sends.
+- **100% local & private**: Zero backend servers, zero analytics, zero telemetry. Requests only `storage`, `scripting`, and explicit host permissions for ChatGPT, Claude, and Gemini (`tabs` and `cookies` are not requested). Never logs tokens or message text. Never auto-sends.
+
+## Important Disclosures
+- PHERO uses undocumented internal web endpoints (with DOM and offline-export fallbacks) that providers may change without notice; using automated extraction tools may be subject to provider Terms of Service.
+- For full-account migrations or memory summaries, consider each provider's official tools (Gemini's `.zip`/memory import, Claude's memory import prompt, and ChatGPT/Claude official data exports).
 
 ## Screenshots Checklist (1280×800)
 - [ ] Popup showing active ChatGPT conversation and destination buttons
