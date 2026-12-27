@@ -5,7 +5,7 @@ import { mountFloatingPill } from '../ui/floating-action/mount.js';
 import { InjectionCoordinator } from './injection-coordinator.js';
 import { Logger } from '../shared/logger.js';
 import { getSettings } from '../core/storage/settings.js';
-import { checkSelectorHealth, getTurnElementsForProvider } from '../shared/selector-health.js';
+import { checkSelectorHealth, getTurnElementsForProvider, PROVIDER_CONFIGS } from '../shared/selector-health.js';
 import {
   getLastSanitizedApiSample,
   sanitizeDomTurnMarkup
@@ -16,23 +16,28 @@ import {
   downloadConversationAsMarkdownViaBg,
   downloadConversationAsJsonLocal
 } from './handoff-bg-client.js';
-import { checkSelectorHealth as checkDriftSelectorHealth } from '../core/drift/selector-health.js';
-import { CHATGPT_CONFIG } from '../adapters/chatgpt/config.js';
-import { CLAUDE_CONFIG } from '../adapters/claude/config.js';
-import { GEMINI_CONFIG } from '../adapters/gemini/config.js';
 
-const PROVIDER_CONFIGS = {
-  chatgpt: CHATGPT_CONFIG,
-  claude: CLAUDE_CONFIG,
-  gemini: GEMINI_CONFIG
-};
+const scriptLoadedAt = Date.now();
+let firstTurnObserver = null;
+
+function sendTraceToBg(entry) {
+  try {
+    chrome?.runtime?.sendMessage?.({ type: 'PHERO_TRACE_LOG', entry })?.catch?.(() => {});
+  } catch {}
+}
+
+function saveTabReportToBg(report) {
+  try {
+    chrome?.runtime?.sendMessage?.({ type: 'PHERO_SAVE_TAB_REPORT', report })?.catch?.(() => {});
+  } catch {}
+}
 
 function runBackgroundSelectorHealth(providerId) {
   const cfg = PROVIDER_CONFIGS[providerId];
   if (!cfg || typeof document === 'undefined') return null;
   try {
     const debugParam = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('phero_debug') === '1';
-    const health = checkDriftSelectorHealth(document, cfg);
+    const health = checkSelectorHealth(document, providerId, { settledMs: Date.now() - scriptLoadedAt });
     health.verboseDebug = Boolean(debugParam);
     if (typeof window !== 'undefined') {
       window.__PHERO_SELECTOR_HEALTH__ = health;
@@ -40,10 +45,51 @@ function runBackgroundSelectorHealth(providerId) {
     try {
       chrome?.storage?.local?.set?.({ phero_selector_health: health });
     } catch {}
+    sendTraceToBg({
+      stage: 'health',
+      event: 'selector_health',
+      provider: providerId,
+      status: health.status,
+      meta: { missing: health.missing || [], reasonCodes: health.reasonCodes || [] }
+    });
     return health;
   } catch {
     return null;
   }
+}
+
+function observeFirstTurnMount(providerId) {
+  if (firstTurnObserver) {
+    firstTurnObserver.disconnect();
+    firstTurnObserver = null;
+  }
+  if (!providerId || typeof document === 'undefined' || !document.body) return;
+  if (getTurnElementsForProvider(document, providerId).length > 0) {
+    runBackgroundSelectorHealth(providerId);
+    return;
+  }
+  const MutationObs = typeof MutationObserver !== 'undefined' ? MutationObserver : null;
+  if (!MutationObs) return;
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    firstTurnObserver?.disconnect();
+    firstTurnObserver = null;
+  };
+  firstTurnObserver = new MutationObs(() => {
+    if (getTurnElementsForProvider(document, providerId).length > 0) {
+      runBackgroundSelectorHealth(providerId);
+      stop();
+    }
+  });
+  firstTurnObserver.observe(document.body, { childList: true, subtree: true });
+  setTimeout(() => {
+    if (!stopped) {
+      runBackgroundSelectorHealth(providerId);
+      stop();
+    }
+  }, 15000);
 }
 
 function hasExtensionRuntimeId() {
@@ -86,7 +132,7 @@ if (adapter && adapter.startDiagnostics) {
   adapter.startDiagnostics(document);
 }
 if (adapter?.id) {
-  setTimeout(() => runBackgroundSelectorHealth(adapter.id), 400);
+  setTimeout(() => observeFirstTurnMount(adapter.id), 400);
 }
 
 let activeCaptureController = null;
@@ -198,17 +244,61 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
     if (extraction?.conversation?.messages?.length > 0) {
       lastCapturedExtraction = extraction;
     }
+    const status = extraction?.completeness || 'UNKNOWN';
     liveCaptureState = {
       capturing: false,
       progress: liveCaptureState.progress,
-      status: extraction?.completeness || 'UNKNOWN'
+      status
     };
+    sendTraceToBg({
+      stage: 'capture',
+      event: 'capture_finished',
+      provider: currentAdapter.id,
+      status,
+      code: extraction?.reasonCode || null,
+      meta: { method: extraction?.method || 'DOM', count: extraction?.conversation?.messages?.length ?? 0 }
+    });
+    saveTabReportToBg({
+      status,
+      reasonCode: extraction?.reasonCode || null,
+      method: extraction?.method || 'DOM',
+      messageCount: extraction?.conversation?.messages?.length ?? 0,
+      pendingDecision: status !== 'COMPLETE',
+      cancelled: false,
+      verificationReport: extraction?.verificationReport || {
+        status,
+        reasonCode: extraction?.reasonCode || null,
+        method: extraction?.method || 'DOM',
+        totalMessages: extraction?.conversation?.messages?.length ?? 0
+      }
+    });
     try {
-      window.dispatchEvent(new CustomEvent('phero:capture-finished', { detail: { completeness: extraction?.completeness || 'UNKNOWN' } }));
+      window.dispatchEvent(new CustomEvent('phero:capture-finished', { detail: { completeness: status } }));
     } catch {}
     return extraction;
   } catch (err) {
-    liveCaptureState = { capturing: false, progress: liveCaptureState.progress, status: err?.name === 'AbortError' ? 'cancelled' : 'error' };
+    const cancelled = err?.name === 'AbortError';
+    liveCaptureState = { capturing: false, progress: liveCaptureState.progress, status: cancelled ? 'cancelled' : 'error' };
+    sendTraceToBg({
+      stage: 'capture',
+      event: cancelled ? 'capture_cancelled' : 'capture_error',
+      provider: currentAdapter.id,
+      status: cancelled ? 'CANCELLED' : 'ERROR',
+      code: err?.code || null
+    });
+    if (cancelled) {
+      saveTabReportToBg({
+        status: 'CANCELLED',
+        reasonCode: 'CANCELLED',
+        cancelled: true,
+        pendingDecision: false,
+        verificationReport: {
+          status: 'CANCELLED',
+          reasonCode: 'CANCELLED',
+          totalMessages: lastCapturedExtraction?.conversation?.messages?.length ?? 0
+        }
+      });
+    }
     throw err;
   } finally {
     activeCaptureController = null;
@@ -360,7 +450,7 @@ function attachMessageListener() {
     }
     if (message.type === 'PHERO_CHECK_SELECTOR_HEALTH') {
       try {
-        const health = checkSelectorHealth(document, adapter.id);
+        const health = runBackgroundSelectorHealth(adapter.id) || checkSelectorHealth(document, adapter.id, { settledMs: Date.now() - scriptLoadedAt });
         sendResponse({ success: true, health });
       } catch (err) {
         sendResponse({
@@ -396,7 +486,11 @@ function attachMessageListener() {
       return true;
     }
     if (message.type === 'PHERO_GET_CAPTURE_STATUS') {
-      sendResponse({ success: true, ...liveCaptureState });
+      sendResponse({
+        success: true,
+        ...liveCaptureState,
+        lastVerificationReport: lastCapturedExtraction?.verificationReport || null
+      });
       return false;
     }
     if (message.type === 'PHERO_FINISH_CAPTURE_EARLY') {

@@ -228,7 +228,7 @@ export function buildFullTestReport({
     pageHash: pageUrl ? hashUrlSafe(pageUrl) : null,
     selectorHealth: selectorHealth || null,
     traceLast50: Array.isArray(trace) ? trace.slice(-50) : (Array.isArray(verificationReport?.trace) ? verificationReport.trace.slice(-50) : []),
-    verificationReport: verificationReport || summary?.verificationReport || null,
+    verificationReport: verificationReport || summary?.verificationReport || 'no capture in this tab yet',
     handoff: {
       deliveryMode,
       partCount: summary?.partCount ?? null,

@@ -1,32 +1,15 @@
-export const CHATGPT_TURN_SELECTORS = [
-  '[data-turn-id]',
-  '[data-turn-id-container]',
-  '[data-turn-key]',
-  '[data-message-author-role]',
-  'article[data-testid^="conversation-turn-"]'
-];
+import { CHATGPT_CONFIG } from './config.js';
+
+export const CHATGPT_TURN_SELECTORS = CHATGPT_CONFIG.selectors.turnContainers;
 
 export const CHATGPT_FALLBACK_TURN_SELECTORS = [
   'div.group\\/conversation-turn',
   'div.w-full.text-token-text-primary'
 ];
 
-export const CHATGPT_LOADING_SELECTORS = [
-  'svg.animate-spin',
-  '[data-testid*="loading"]',
-  '[data-testid*="spinner"]',
-  '[aria-busy="true"]',
-  '[role="progressbar"]'
-];
+export const CHATGPT_LOADING_SELECTORS = CHATGPT_CONFIG.selectors.loading;
 
-export const CHATGPT_LOAD_MORE_SELECTORS = [
-  'button[data-testid="load-more-messages"]',
-  '.load-earlier-messages',
-  'button.load-more',
-  '[data-testid="load-earlier-turns"]',
-  '[aria-label*="earlier messages" i]',
-  '[aria-label*="load more" i]'
-];
+export const CHATGPT_LOAD_MORE_SELECTORS = CHATGPT_CONFIG.selectors.loadMore;
 
 /**
  * Tries CHATGPT_TURN_SELECTORS in order and returns the first non-empty
@@ -34,8 +17,7 @@ export const CHATGPT_LOAD_MORE_SELECTORS = [
  */
 export function selectChatGPTTurnElements(doc) {
   if (!doc) return [];
-  const allGroups = [...CHATGPT_TURN_SELECTORS, ...CHATGPT_FALLBACK_TURN_SELECTORS];
-  for (const selector of allGroups) {
+  for (const selector of CHATGPT_TURN_SELECTORS) {
     try {
       const matched = Array.from(doc.querySelectorAll(selector));
       if (matched.length > 0) {
@@ -67,29 +49,9 @@ export function extractChatGPTTurnId(turnEl) {
 }
 
 export const CHATGPT_ATTACHMENT_CONFIG = {
-  composerSelectors: [
-    '#prompt-textarea',
-    'div[contenteditable="true"][id="prompt-textarea"]',
-    'textarea[data-id="root"]'
-  ],
-  fileInputSelectors: [
-    'input[type="file"][data-testid*="file" i]',
-    'form input[type="file"]',
-    'input[type="file"]'
-  ],
-  attachButtonSelectors: [
-    'button[aria-label*="attach" i]',
-    'button[data-testid*="attach" i]',
-    'button[aria-label*="upload" i]'
-  ],
-  chipSelectors: [
-    '[data-testid^="attachment-"]',
-    '[data-testid="file-thumbnail"]',
-    '[aria-label*="Remove file" i]'
-  ],
-  dropzoneSelectors: [
-    '#prompt-textarea',
-    'form',
-    'main'
-  ]
+  composerSelectors: CHATGPT_CONFIG.selectors.composer,
+  fileInputSelectors: CHATGPT_CONFIG.selectors.fileInput,
+  attachButtonSelectors: CHATGPT_CONFIG.selectors.attachButton,
+  chipSelectors: CHATGPT_CONFIG.selectors.chips,
+  dropzoneSelectors: CHATGPT_CONFIG.selectors.dropzones
 };

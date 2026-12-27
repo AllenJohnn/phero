@@ -70,4 +70,44 @@ describe('Selector drift resilience suite', () => {
       "Couldn't find the composer on ChatGPT. Downloaded the file instead."
     );
   });
+
+  it('reports ok for realistic current ChatGPT DOM even without pre-mounted fileInput when attachButton matches', () => {
+    const doc = makeDoc(`
+      <main>
+        <article data-testid="conversation-turn-1" data-turn-id="t-1">
+          <div data-message-author-role="user">Hello</div>
+        </article>
+        <article data-testid="conversation-turn-2" data-turn-id="t-2">
+          <div data-message-author-role="assistant"><div class="markdown"><p>Hi</p></div></div>
+        </article>
+      </main>
+      <form>
+        <div id="prompt-textarea" class="ProseMirror" contenteditable="true"></div>
+        <button data-testid="composer-plus-btn" aria-label="Attach files" type="button">+</button>
+      </form>
+    `);
+    const health = checkSelectorHealth(doc, CHATGPT_CONFIG, { settledMs: 6000 });
+    expect(health.status).toBe('ok');
+    expect(health.details.fileInput.optional).toBe(true);
+  });
+
+  it('reports degraded with fallback reason code when attributes are renamed, and broken only after 5s settle', () => {
+    const renamed = makeDoc(`
+      <main>
+        <article><p>Fallback article turn</p></article>
+      </main>
+      <form>
+        <div contenteditable="true"></div>
+        <button aria-label="Upload" type="button">+</button>
+      </form>
+    `);
+    const deg = checkSelectorHealth(renamed, CHATGPT_CONFIG, { settledMs: 6000 });
+    expect(deg.status).toBe('degraded');
+    expect(deg.reasonCodes).toContain('SELECTOR_FALLBACK:composer');
+    expect(deg.reasonCodes).toContain('SELECTOR_FALLBACK:turnContainers');
+
+    const empty = makeDoc('<main><p>Still loading</p></main>');
+    expect(checkSelectorHealth(empty, CHATGPT_CONFIG, { settledMs: 1000 }).status).toBe('degraded');
+    expect(checkSelectorHealth(empty, CHATGPT_CONFIG, { settledMs: 6000 }).status).toBe('broken');
+  });
 });

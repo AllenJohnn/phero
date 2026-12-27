@@ -6,6 +6,12 @@ import { buildVerificationReport } from '../adapters/chatgpt/verification-report
 import { verifyClaudeCapture, verifyGeminiCapture } from '../core/capture/provider-verifier.js';
 import { prepareHandoffPreview, launchPreparedHandoff } from '../content/handoff-launcher.js';
 import { streamConversationMarkdownParts, DEFAULT_MARKDOWN_PART_BYTES } from '../core/context/markdown-renderer.js';
+import {
+  appendTraceEntry,
+  getRecentTrace,
+  saveTabReport,
+  getTabReport
+} from './trace-store.js';
 Logger.info('PHERO background service worker initialized');
 const handoffManager = BackgroundHandoffManager.getInstance();
 
@@ -20,6 +26,47 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     try {
       switch (message.type) {
+        case 'PHERO_TRACE_LOG':
+          {
+            const entry = await appendTraceEntry({
+              ...(message.entry || {}),
+              tabId: message.entry?.tabId ?? sender?.tab?.id ?? null
+            });
+            sendResponse({ success: true, entry });
+            break;
+          }
+        case 'PHERO_GET_TRACE':
+          {
+            const trace = await getRecentTrace(message.limit ?? 50, message.tabId ?? null);
+            sendResponse({ success: true, trace });
+            break;
+          }
+        case 'PHERO_SAVE_TAB_REPORT':
+          {
+            const targetTabId = message.tabId ?? sender?.tab?.id ?? null;
+            const saved = await saveTabReport(targetTabId, message.report || {});
+            await appendTraceEntry({
+              stage: 'report',
+              event: 'tab_report_saved',
+              tabId: targetTabId,
+              status: saved.status,
+              code: saved.reasonCode
+            });
+            sendResponse({ success: true, report: saved });
+            break;
+          }
+        case 'PHERO_GET_TAB_REPORT':
+          {
+            const targetTabId = message.tabId ?? sender?.tab?.id ?? null;
+            const stored = await getTabReport(targetTabId);
+            sendResponse({
+              success: true,
+              found: Boolean(stored),
+              report: stored ? stored.verificationReport : 'no capture in this tab yet',
+              meta: stored
+            });
+            break;
+          }
         case 'PHERO_PUT_HANDOFF_CHUNK':
           {
             try {
@@ -42,12 +89,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               destination: message.destinationProvider
             });
             const result = await handoffManager.startHandoff(message.payload);
+            await appendTraceEntry({
+              stage: 'handoff',
+              event: 'start_handoff',
+              tabId: result?.targetTabId ?? sender?.tab?.id ?? null,
+              provider: message.payload?.destinationProvider || message.destinationProvider,
+              status: result?.success ? 'ok' : 'error'
+            });
             sendResponse(result);
             break;
           }
         case 'PHERO_GET_PENDING_HANDOFF':
           {
             const handoff = await handoffManager.getPendingHandoff(message.destinationProvider, sender?.tab?.id ?? null);
+            await appendTraceEntry({
+              stage: 'handoff',
+              event: 'get_pending_handoff',
+              tabId: sender?.tab?.id ?? null,
+              provider: message.destinationProvider,
+              status: handoff ? 'found' : 'empty'
+            });
             sendResponse({
               type: 'PHERO_PENDING_HANDOFF_RESPONSE',
               handoff
@@ -62,6 +123,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               sender?.tab?.id ?? null,
               message.destinationProvider ?? null
             );
+            await appendTraceEntry({
+              stage: 'handoff',
+              event: 'get_handoff_chunk',
+              tabId: sender?.tab?.id ?? null,
+              provider: message.destinationProvider,
+              status: chunkData ? 'ok' : 'missing'
+            });
             if (!chunkData) {
               sendResponse({ success: false, error: 'Handoff markdown chunk not found or expired' });
             } else {
@@ -72,6 +140,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         case 'PHERO_CLEAR_HANDOFF':
           {
             await handoffManager.clearHandoff(message.handoffId, message.destinationProvider, sender?.tab?.id ?? null);
+            await appendTraceEntry({
+              stage: 'handoff',
+              event: 'clear_handoff',
+              tabId: sender?.tab?.id ?? null,
+              provider: message.destinationProvider,
+              status: 'ok'
+            });
             sendResponse({
               success: true
             });
@@ -88,12 +163,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             } else if (provider === 'gemini') {
               verification = verifyGeminiCapture(input || {});
             }
+            await appendTraceEntry({
+              stage: 'verify',
+              event: 'verify_capture',
+              tabId: sender?.tab?.id ?? null,
+              provider,
+              status: verification?.status || 'UNKNOWN',
+              code: verification?.reasonCode || null
+            });
             sendResponse({ success: Boolean(verification), verification });
             break;
           }
         case 'PHERO_BUILD_REPORT':
           {
             const report = buildVerificationReport(message.payload || {});
+            await saveTabReport(sender?.tab?.id ?? null, {
+              status: report.status,
+              reasonCode: report.reasonCode,
+              method: report.method,
+              messageCount: report.totalMessages,
+              verificationReport: report
+            });
+            await appendTraceEntry({
+              stage: 'report',
+              event: 'build_report',
+              tabId: sender?.tab?.id ?? null,
+              status: report.status,
+              code: report.reasonCode
+            });
             sendResponse({ success: true, report });
             break;
           }
@@ -101,6 +198,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           {
             const { extraction, destinationProvider, options } = message.payload || {};
             const preview = prepareHandoffPreview(extraction, destinationProvider, options || {});
+            await appendTraceEntry({
+              stage: 'handoff',
+              event: 'prepare_preview',
+              tabId: sender?.tab?.id ?? null,
+              provider: destinationProvider,
+              status: preview.deliveryMode
+            });
             sendResponse({ success: true, preview });
             break;
           }
@@ -133,6 +237,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             const result = await launchPreparedHandoff({
               ...p,
               sendMessageFn: directSend
+            });
+            await appendTraceEntry({
+              stage: 'handoff',
+              event: 'launch_handoff',
+              tabId: result?.targetTabId ?? sender?.tab?.id ?? null,
+              provider: p.destinationProvider,
+              status: result?.success ? 'ok' : 'error',
+              meta: { partCount: preview.partCount, deliveryMode: preview.deliveryMode }
             });
             sendResponse({
               ...result,

@@ -478,11 +478,29 @@ const PopupInner = () => {
           onCopyFullTestReport={async () => {
             let storedHealth = selectorHealth;
             let pageUrl = null;
+            let tabReport = capturedSummary?.verificationReport || null;
+            let sharedTrace = [];
             try {
-              const res = await chrome.storage.local.get('phero_selector_health');
-              if (!storedHealth && res?.phero_selector_health) storedHealth = res.phero_selector_health;
               const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
               pageUrl = tab?.url || null;
+              if (tab?.id) {
+                try {
+                  const liveHealth = await sendTabMessageWithInject(tab.id, { type: 'PHERO_CHECK_SELECTOR_HEALTH' });
+                  if (liveHealth?.success && liveHealth.health) storedHealth = liveHealth.health;
+                } catch {}
+                try {
+                  const repRes = await chrome.runtime.sendMessage({ type: 'PHERO_GET_TAB_REPORT', tabId: tab.id });
+                  if (repRes?.success && repRes.found && repRes.report) tabReport = repRes.report;
+                } catch {}
+                try {
+                  const traceRes = await chrome.runtime.sendMessage({ type: 'PHERO_GET_TRACE', limit: 50, tabId: tab.id });
+                  if (traceRes?.success && Array.isArray(traceRes.trace)) sharedTrace = traceRes.trace;
+                } catch {}
+              }
+              if (!storedHealth) {
+                const res = await chrome.storage.local.get('phero_selector_health');
+                if (res?.phero_selector_health) storedHealth = res.phero_selector_health;
+              }
             } catch {}
             const reportJson = buildFullTestReport({
               version: '0.5.0',
@@ -491,7 +509,8 @@ const PopupInner = () => {
               deliveryMode,
               summary: capturedSummary,
               selectorHealth: storedHealth,
-              verificationReport: capturedSummary?.verificationReport || null,
+              verificationReport: tabReport || 'no capture in this tab yet',
+              trace: sharedTrace,
               error: errorInfo,
               pageUrl
             });

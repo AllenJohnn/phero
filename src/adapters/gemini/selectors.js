@@ -1,39 +1,16 @@
-export const GEMINI_TURN_SELECTORS = [
-  'conversation-turn',
-  'div[data-test-id="conversation-turn"]',
-  '.conversation-turn',
-  'user-query',
-  'model-response',
-  '.user-query-container',
-  '.response-container'
-];
+import { GEMINI_CONFIG } from './config.js';
 
-export const GEMINI_LOADING_SELECTORS = [
-  'svg.animate-spin',
-  '[data-testid*="loading"]',
-  '[data-testid*="spinner"]',
-  '[aria-busy="true"]',
-  '[role="progressbar"]',
-  'mat-spinner',
-  'mat-progress-spinner',
-  '.loading-indicator'
-];
+export const GEMINI_TURN_SELECTORS = GEMINI_CONFIG.selectors.turnContainers;
 
-export const GEMINI_LOAD_MORE_SELECTORS = [
-  'button[aria-label*="load more" i]',
-  'button[aria-label*="earlier" i]',
-  'button.load-more',
-  '.load-more-button',
-  '.load-earlier-messages',
-  '[data-test-id="load-more"]',
-  '[data-testid="load-more-messages"]'
-];
+export const GEMINI_LOADING_SELECTORS = GEMINI_CONFIG.selectors.loading;
+
+export const GEMINI_LOAD_MORE_SELECTORS = GEMINI_CONFIG.selectors.loadMore;
 
 export function selectGeminiTurnElements(doc) {
   if (!doc) return [];
   const topLevelGroups = [
-    'conversation-turn, div[data-test-id="conversation-turn"], .conversation-turn',
-    'user-query, model-response, .user-query-container, .response-container, div[data-test-id="user-query"], div[data-test-id="model-response"]'
+    GEMINI_CONFIG.selectors.turnContainers.slice(0, 3).join(', '),
+    GEMINI_CONFIG.selectors.turnContainers.slice(3).join(', ')
   ];
   for (const selector of topLevelGroups) {
     try {
@@ -58,48 +35,15 @@ export function extractGeminiTurnId(turnEl) {
   );
 }
 
-export const GEMINI_COMPOSER_SELECTORS = [
-  'rich-textarea div.ql-editor[contenteditable="true"]',
-  'div.ql-editor[contenteditable="true"]',
-  'rich-textarea div[contenteditable="true"]',
-  'div[contenteditable="true"][role="textbox"]',
-  'div[contenteditable="true"][aria-label*="prompt" i]',
-  'div[contenteditable="true"][aria-label*="Ask" i]',
-  'div[contenteditable="true"][aria-label*="Gemini" i]',
-  'div[contenteditable="true"]',
-  'textarea[placeholder*="Ask" i]',
-  'textarea'
-];
+export const GEMINI_COMPOSER_SELECTORS = GEMINI_CONFIG.selectors.composer;
 
-export const GEMINI_FILE_INPUT_SELECTORS = [
-  'uploader input[type="file"]',
-  'input[type="file"][name*="file" i]',
-  '.input-area input[type="file"]',
-  'input[type="file"]'
-];
+export const GEMINI_FILE_INPUT_SELECTORS = GEMINI_CONFIG.selectors.fileInput;
 
-export const GEMINI_ATTACH_BUTTON_SELECTORS = [
-  'button[aria-label*="upload" i]',
-  'button[aria-label*="add file" i]',
-  'button[aria-label*="attach" i]',
-  'button[data-testid*="upload" i]'
-];
+export const GEMINI_ATTACH_BUTTON_SELECTORS = GEMINI_CONFIG.selectors.attachButton;
 
-export const GEMINI_ATTACHMENT_CHIP_SELECTORS = [
-  'file-attachment',
-  '.file-attachment-chip',
-  '[data-testid="file-attachment"]',
-  '.attachment-chip',
-  '[aria-label*="Remove file" i]',
-  '[data-test-id*="attachment" i]'
-];
+export const GEMINI_ATTACHMENT_CHIP_SELECTORS = GEMINI_CONFIG.selectors.chips;
 
-export const GEMINI_DROPZONE_SELECTORS = [
-  'rich-textarea div.ql-editor[contenteditable="true"]',
-  'rich-textarea',
-  '.input-area',
-  'form'
-];
+export const GEMINI_DROPZONE_SELECTORS = GEMINI_CONFIG.selectors.dropzones;
 
 export const GEMINI_ATTACHMENT_CONFIG = {
   composerSelectors: GEMINI_COMPOSER_SELECTORS,

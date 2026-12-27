@@ -1,21 +1,13 @@
 import { Logger } from '../../shared/logger.js';
 import { CONTINUATION_HEADER_MARKER } from '../../core/context/prompt-builder.js';
-export async function waitForChatGPTInput(doc, timeoutMs = 8000) {
-  const startTime = Date.now();
-  return new Promise((resolve, reject) => {
-    const check = () => {
-      const el = doc.querySelector('#prompt-textarea') || doc.querySelector('div[contenteditable="true"][id="prompt-textarea"]') || doc.querySelector('textarea[data-id="root"]');
-      if (el) {
-        resolve(el);
-        return;
-      }
-      if (Date.now() - startTime >= timeoutMs) {
-        reject(new Error('Timed out waiting for ChatGPT composer input.'));
-        return;
-      }
-      requestAnimationFrame(check);
-    };
-    check();
+import { CHATGPT_CONFIG } from './config.js';
+import { waitForComposer } from '../../shared/composer-utils.js';
+
+export function waitForChatGPTInput(doc, timeoutMs = 8000) {
+  return waitForComposer(doc, {
+    selectors: CHATGPT_CONFIG.selectors.composer,
+    providerName: 'ChatGPT',
+    timeoutMs
   });
 }
 export async function injectChatGPT(doc, prompt) {
