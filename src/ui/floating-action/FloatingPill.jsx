@@ -36,6 +36,7 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
   const [pillPos, setPillPos] = useState(null);
   const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, origRight: 20, origBottom: 20 });
   const abortControllerRef = useRef(null);
+  const finishEarlyControllerRef = useRef(null);
   const posStorageKey = `phero_pill_pos_${sourceProvider || 'default'}`;
   const collapsedStorageKey = `phero_pill_collapsed_${sourceProvider || 'default'}`;
 
@@ -138,8 +139,12 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
       if (!p) return;
       setCaptureProgress(p);
       setStatus('extracting');
-      const pagesText = p.pagesFetched ? `${p.pagesFetched}p · ` : '';
-      setStatusText(`Capturing (${pagesText}${p.messagesCaptured ?? 0})…`);
+      if (p.statusText && p.statusText.startsWith('API stopped')) {
+        setStatusText(p.statusText);
+      } else {
+        const pagesText = p.pagesFetched ? `${p.pagesFetched}p · ` : '';
+        setStatusText(`Capturing (${pagesText}${p.messagesCaptured ?? 0})…`);
+      }
     };
     const handleExternalDone = e => {
       const completeness = e?.detail?.completeness;
@@ -173,12 +178,21 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
     e?.stopPropagation?.();
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
+    finishEarlyControllerRef.current = null;
     try {
       window.dispatchEvent(new CustomEvent('phero:cancel-capture'));
     } catch {}
     setCaptureProgress(null);
     setStatus('idle');
     setStatusText('');
+  };
+
+  const handleFinishEarly = e => {
+    e?.stopPropagation?.();
+    finishEarlyControllerRef.current?.abort();
+    try {
+      window.dispatchEvent(new CustomEvent('phero:finish-capture-early'));
+    } catch {}
   };
 
   const handleReloadClick = () => {
@@ -218,22 +232,30 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
       }
 
       const controller = new AbortController();
+      const finishEarlyController = new AbortController();
       abortControllerRef.current = controller;
+      finishEarlyControllerRef.current = finishEarlyController;
       const settings = await getSettings().catch(() => ({}));
       const savedMode = await getDeliveryModePreference().catch(() => null);
 
       const extraction = await adapter.extractConversation(document, {
         signal: controller.signal,
+        finishEarlySignal: finishEarlyController.signal,
         includeThinkingAndTools: settings.includeThinkingAndTools,
         experimentalGeminiRpc: settings.experimentalGeminiRpc,
         onProgress: progress => {
           setCaptureProgress(progress);
-          const count = progress?.messagesCaptured ?? 0;
-          setStatusText(`Capturing (${count})…`);
+          if (progress?.statusText && progress.statusText.startsWith('API stopped')) {
+            setStatusText(progress.statusText);
+          } else {
+            const count = progress?.messagesCaptured ?? 0;
+            setStatusText(`Capturing (${count})…`);
+          }
         }
       });
 
       abortControllerRef.current = null;
+      finishEarlyControllerRef.current = null;
 
       if (controller.signal.aborted) {
         setStatus('idle');
@@ -346,29 +368,40 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
       onPointerDown={handlePointerDown}
     >
       {status === 'extracting' && captureProgress && (
-        <div className="mb-2 w-64 rounded-xl border border-[#232326] bg-[#09090B]/95 p-2.5 text-[#F4F4F6] shadow-2xl backdrop-blur-md flex items-center justify-between gap-2 text-[11px]">
-          <div className="min-w-0">
-            <div className="font-medium text-[#F4F4F6] truncate">
-              {captureProgress.progressLabel
-                ? `${captureProgress.method || 'DOM'} · ${captureProgress.progressLabel}`
-                : `${captureProgress.method || 'API'} · ${captureProgress.pagesFetched ? `${captureProgress.pagesFetched}p · ` : ''}${captureProgress.messagesCaptured ?? 0} msgs`}
-            </div>
-            {captureProgress.statusText && (
-              <div className="text-[10px] text-amber-300 truncate" title={captureProgress.statusText}>
-                {captureProgress.statusText}
+        <div className="mb-2 w-72 rounded-xl border border-[#232326] bg-[#09090B]/95 p-2.5 text-[#F4F4F6] shadow-2xl backdrop-blur-md space-y-2 text-[11px]">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="font-medium text-[#F4F4F6] truncate">
+                {captureProgress.progressLabel
+                  ? `${captureProgress.method || 'DOM'} · ${captureProgress.progressLabel}`
+                  : `${captureProgress.method || 'API'} · ${captureProgress.pagesFetched ? `${captureProgress.pagesFetched}p · ` : ''}${captureProgress.messagesCaptured ?? 0} msgs`}
               </div>
-            )}
-            <div className="text-[#A1A1AA]">
-              Elapsed {formatElapsedShort(captureProgress.elapsed)}
+              {captureProgress.statusText && (
+                <div className="text-[10px] text-amber-300 leading-snug" title={captureProgress.statusText}>
+                  {captureProgress.statusText}
+                </div>
+              )}
+              <div className="text-[#A1A1AA]">
+                Elapsed {formatElapsedShort(captureProgress.elapsed)}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={handleCancelCapture}
+              className="px-2 py-1 rounded bg-[#18181B] hover:bg-[#27272A] border border-[#36363A] text-xs font-medium text-[#F4F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer shrink-0"
+            >
+              Cancel
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleCancelCapture}
-            className="px-2 py-1 rounded bg-[#18181B] hover:bg-[#27272A] border border-[#36363A] text-xs font-medium text-[#F4F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer"
-          >
-            Cancel
-          </button>
+          {(captureProgress.messagesCaptured ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={handleFinishEarly}
+              className="w-full px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[11px] font-medium text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer"
+            >
+              Finish now with what I have ({captureProgress.messagesCaptured} messages)
+            </button>
+          )}
         </div>
       )}
 

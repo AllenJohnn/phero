@@ -26,7 +26,7 @@ function estimateEtaText(samples, estimatedTotal) {
   return `${Math.round(ratePerSec)} msgs/s`;
 }
 
-export const CaptureProgressPanel = ({ progress = {}, destinationName = 'destination', onCancel }) => {
+export const CaptureProgressPanel = ({ progress = {}, destinationName = 'destination', onCancel, onFinishEarly }) => {
   const samplesRef = useRef([]);
   const method = progress.method || 'API';
   const messagesCaptured = progress.messagesCaptured ?? 0;
@@ -92,15 +92,26 @@ export const CaptureProgressPanel = ({ progress = {}, destinationName = 'destina
         )}
       </div>
 
-      <div className="flex items-center justify-between pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
         <span className="text-[11px] text-[#A1A1AA]">Target: {destinationName}</span>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-2.5 py-1 rounded-md text-xs font-medium bg-[#18181B] hover:bg-[#27272A] text-[#F4F4F6] border border-[#36363A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-colors cursor-pointer"
-        >
-          Cancel
-        </button>
+        <div className="flex items-center gap-1.5">
+          {onFinishEarly && messagesCaptured > 0 && (
+            <button
+              type="button"
+              onClick={onFinishEarly}
+              className="px-2 py-1 rounded-md text-[11px] font-medium bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-colors cursor-pointer"
+            >
+              Finish now with what I have ({messagesCaptured} messages)
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-2.5 py-1 rounded-md text-xs font-medium bg-[#18181B] hover:bg-[#27272A] text-[#F4F4F6] border border-[#36363A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
+        </div>
       </div>
     </div>
   );

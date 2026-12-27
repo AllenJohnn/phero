@@ -237,6 +237,15 @@ const PopupInner = () => {
     setPendingDest(null);
   };
 
+  const handleFinishEarly = async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab?.id) {
+        await chrome.tabs.sendMessage(tab.id, { type: 'PHERO_FINISH_CAPTURE_EARLY' });
+      }
+    } catch {}
+  };
+
   const handleChangeDeliveryMode = async nextMode => {
     setDeliveryMode(nextMode);
     await saveDeliveryModePreference(nextMode).catch(() => {});
@@ -574,6 +583,7 @@ const PopupInner = () => {
               progress={captureProgress}
               destinationName={pendingDestName}
               onCancel={handleCancelCapture}
+              onFinishEarly={handleFinishEarly}
             />
           ) : capturedSummary ? (
             <CaptureSummaryCard

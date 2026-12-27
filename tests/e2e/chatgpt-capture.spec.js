@@ -336,4 +336,78 @@ test.describe('ChatGPT capture E2E (extension in Chromium)', () => {
       await close();
     }
   });
+
+  test('does not hang at top after 429 API storm when DOM is seeded and loads nothing older', async () => {
+    const apiMessages = Array.from({ length: 12 }, (_, i) => ({
+      id: `api-seed-${i}`,
+      parent: i === 0 ? 'older-missing-0' : `api-seed-${i - 1}`,
+      author: { role: i % 2 === 0 ? 'user' : 'assistant' },
+      create_time: 1700000000 + i * 10,
+      content: { content_type: 'text', parts: [`Seeded message ${i}`] }
+    }));
+    const { context, serviceWorker, close } = await launchExtensionContext();
+    try {
+      await installProviderRoutes(context, url => {
+        if (url === 'https://chatgpt.com/c/top-hang-repro') {
+          const turnsHtml = apiMessages.slice(0, 4).map((m, idx) => `
+            <article data-testid="conversation-turn-${idx + 50}" data-turn-id="turn-mismatch-${idx}">
+              <div data-message-id="${m.id}" data-message-author-role="${m.author.role}">
+                <div class="markdown"><p>${m.content.parts[0]}</p></div>
+              </div>
+            </article>
+          `).join('\n');
+          return {
+            body: `<!DOCTYPE html><html><body><main id="scroller" style="height:400px;overflow-y:auto;">${turnsHtml}</main><form><div id="prompt-textarea" contenteditable="true"></div></form></body></html>`
+          };
+        }
+        if (url === 'https://chatgpt.com/api/auth/session') {
+          return { contentType: 'application/json', body: { accessToken: 'mock-token' } };
+        }
+        if (url.startsWith('https://chatgpt.com/backend-api/conversations/top-hang-repro')) {
+          const parsedUrl = new URL(url);
+          if (!parsedUrl.searchParams.has('before')) {
+            return {
+              contentType: 'application/json',
+              body: {
+                title: 'Top Hang Repro',
+                current_node: apiMessages[apiMessages.length - 1].id,
+                page_info: { has_previous_page: true, start_cursor: 'page2' },
+                messages: apiMessages
+              }
+            };
+          }
+          // Simulate 429 storm blocking pagination
+          return { status: 429, headers: { 'retry-after': '0' }, contentType: 'application/json', body: { error: 'rate limited' } };
+        }
+        if (url.startsWith('https://chatgpt.com/backend-api/conversation/top-hang-repro')) {
+          return { status: 429, headers: { 'retry-after': '0' }, contentType: 'application/json', body: { error: 'rate limited' } };
+        }
+        return { status: 404, body: 'not found' };
+      });
+
+      const page = await context.newPage();
+      await page.goto('https://chatgpt.com/c/top-hang-repro');
+      await page.locator('#phero-floating-host').waitFor({ state: 'attached', timeout: 10000 });
+
+      // Start capture, wait briefly for top countdown / Finish early, and confirm terminal result
+      const capturePromise = sendTabMessageFromSw(serviceWorker, 'top-hang-repro', {
+        type: 'PHERO_CAPTURE_CONVERSATION',
+        destinationProvider: 'claude'
+      });
+
+      // Wait up to 4s then send Finish Early to verify it exits cleanly as PARTIAL/USER_FINISHED_EARLY
+      await page.waitForTimeout(3000);
+      await sendTabMessageFromSw(serviceWorker, 'top-hang-repro', {
+        type: 'PHERO_FINISH_CAPTURE_EARLY'
+      }).catch(() => {});
+
+      const captureRes = await capturePromise;
+      expect(captureRes.success).toBe(true);
+      expect(captureRes.summary.stats.messages).toBeGreaterThanOrEqual(12);
+      expect(['PARTIAL', 'COMPLETE']).toContain(captureRes.summary.completeness);
+      expect(captureRes.summary.verification?.checks?.some(c => c.id === 'API_DOM_BOUNDARY')).toBe(true);
+    } finally {
+      await close();
+    }
+  });
 });

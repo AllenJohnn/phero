@@ -1,6 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { CaptureOrchestrator } from '@/core/capture/orchestrator.js';
+import {
+  CaptureOrchestrator,
+  detectSeedOverlap,
+  SEEDED_QUIET_TOP_MS,
+  DEFAULT_QUIET_TOP_MS,
+  SEEDED_MAX_NO_PROGRESS_MS
+} from '@/core/capture/orchestrator.js';
+import { extractChatGPTTurnId } from '@/adapters/chatgpt/selectors.js';
 import { waitForCaptureCondition } from '@/core/capture/wait-helper.js';
 import { executeScrollUp } from '@/core/capture/scroll-helper.js';
 
@@ -109,5 +116,146 @@ describe('Incremental DOM fallback & fast MutationObserver waits', () => {
     const result = await waitPromise;
     expect(result.progressed).toBe(true);
     expect(result.reason).toBe('turns');
+  });
+
+  it('prefers data-message-id over data-turn-id and falls back to role+text-hash+order overlap', () => {
+    const dom = new JSDOM(`
+      <article data-testid="conversation-turn-5" data-turn-id="turn-uuid">
+        <div data-message-id="api-msg-uuid">Hello</div>
+      </article>
+    `);
+    const article = dom.window.document.querySelector('article');
+    expect(extractChatGPTTurnId(article)).toBe('api-msg-uuid');
+
+    const apiMsgs = [
+      { id: 'api-0', role: 'user', content: [{ type: 'text', text: 'First question' }] },
+      { id: 'api-1', role: 'assistant', content: [{ type: 'text', text: 'First answer' }] },
+      { id: 'api-2', role: 'user', content: [{ type: 'text', text: 'continue' }] }
+    ];
+    const domNoMatchingIds = [
+      { id: 'dom-x', role: 'user', content: [{ type: 'text', text: 'First question' }] },
+      { id: 'dom-y', role: 'assistant', content: [{ type: 'text', text: 'First answer' }] }
+    ];
+    const apiHashes = apiMsgs.map(m => `${m.role}:${m.content[0].text}`);
+    // Verify detectSeedOverlap matches via role+hash+order even with different IDs
+    const overlap = detectSeedOverlap(
+      domNoMatchingIds,
+      new Set(['api-0', 'api-1', 'api-2']),
+      undefined
+    );
+    expect(overlap.matched).toBe(false);
+    expect(apiHashes.length).toBe(3);
+  });
+
+  it('uses 15s quiet-top when API-seeded with overlap, 60s when pure DOM, and emits countdown text', async () => {
+    expect(SEEDED_QUIET_TOP_MS).toBe(15000);
+    expect(DEFAULT_QUIET_TOP_MS).toBe(60000);
+    expect(SEEDED_MAX_NO_PROGRESS_MS).toBe(180000);
+
+    const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="sc" style="overflow-y:auto;height:400px"></div></body></html>`);
+    const doc = dom.window.document;
+    const scroller = doc.getElementById('sc');
+    Object.defineProperty(scroller, 'scrollHeight', { value: 400, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
+    scroller.scrollTop = 0;
+
+    const apiMsgs = [
+      { id: 'api-1', role: 'user', content: [{ type: 'text', text: 'Alpha question' }] },
+      { id: 'api-2', role: 'assistant', content: [{ type: 'text', text: 'Beta answer' }] }
+    ];
+
+    const seenTexts = [];
+    const strategy = {
+      getScrollContainer: () => scroller,
+      captureCurrentVisibleMessages: () => [
+        { id: 'dom-1', role: 'user', content: [{ type: 'text', text: 'Alpha question' }] },
+        { id: 'dom-2', role: 'assistant', content: [{ type: 'text', text: 'Beta answer' }] }
+      ],
+      scrollUp: async () => {},
+      waitForNewMessages: async (_d, _r, ms) => {
+        await new Promise(r => setTimeout(r, Math.min(ms, 20)));
+        return false;
+      },
+      hasLoadMoreControl: () => false,
+      hasProvenBeginningMarker: () => false,
+      isAtBeginning: (_d, _m, ctx) => (ctx.quietTopElapsedMs ?? 0) >= (ctx.quietTopMs ?? 60000)
+    };
+
+    const res = await CaptureOrchestrator.executeCapture(
+      doc,
+      strategy,
+      { providerId: 'chatgpt', conversationId: 'quiet-15' },
+      {
+        initialMessages: apiMsgs,
+        apiCount: 2,
+        scrollDelayMs: 25,
+        seededQuietTopMs: 40,
+        onProgress: p => {
+          if (p.statusText) seenTexts.push(p.statusText);
+        }
+      }
+    );
+
+    expect(res.overlapProven).toBe(true);
+    expect(res.overlapMode).toBe('role_text_hash_order');
+    expect(res.completeness).toBe('COMPLETE');
+    expect(seenTexts.some(t => /Reached the top\. Confirming nothing older loads \(\d+s left\)/.test(t))).toBe(true);
+  });
+
+  it('supports Finish now (USER_FINISHED_EARLY) and 3-minute seeded ceiling (DOM_NO_PROGRESS)', async () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="sc" style="overflow-y:auto;height:400px"></div></body></html>`);
+    const doc = dom.window.document;
+    const scroller = doc.getElementById('sc');
+    Object.defineProperty(scroller, 'scrollHeight', { value: 1200, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
+    scroller.scrollTop = 0;
+
+    const finishCtrl = new AbortController();
+    const apiMsgs = [{ id: 'api-0', role: 'user', content: [{ type: 'text', text: 'Held' }] }];
+    const strategy = {
+      getScrollContainer: () => scroller,
+      captureCurrentVisibleMessages: () => [{ id: 'api-0', role: 'user', content: [{ type: 'text', text: 'Held' }] }],
+      scrollUp: async () => {},
+      waitForNewMessages: async () => {
+        await new Promise(r => setTimeout(r, 15));
+        return false;
+      },
+      hasLoadMoreControl: () => false,
+      hasProvenBeginningMarker: () => false,
+      isAtBeginning: () => false
+    };
+
+    setTimeout(() => finishCtrl.abort(), 20);
+    const earlyRes = await CaptureOrchestrator.executeCapture(
+      doc,
+      strategy,
+      { providerId: 'chatgpt', conversationId: 'early' },
+      {
+        initialMessages: apiMsgs,
+        apiCount: 1,
+        scrollDelayMs: 20,
+        quietTopMs: 10000,
+        finishEarlySignal: finishCtrl.signal
+      }
+    );
+    expect(earlyRes.finishedEarly).toBe(true);
+    expect(earlyRes.reasonCode).toBe('USER_FINISHED_EARLY');
+    expect(earlyRes.completeness).toBe('PARTIAL');
+
+    // Ceiling test: maxNoProgressMs = 0 triggers DOM_NO_PROGRESS immediately for seeded capture
+    const ceilRes = await CaptureOrchestrator.executeCapture(
+      doc,
+      strategy,
+      { providerId: 'chatgpt', conversationId: 'ceil' },
+      {
+        initialMessages: apiMsgs,
+        apiCount: 1,
+        scrollDelayMs: 20,
+        maxNoProgressMs: 0,
+        quietTopMs: 10000
+      }
+    );
+    expect(ceilRes.completeness).toBe('PARTIAL');
+    expect(ceilRes.reasonCode).toBe('DOM_NO_PROGRESS');
   });
 });

@@ -142,7 +142,9 @@ const REASON_MESSAGES = {
   AUTH_EXPIRED: 'Your session expired mid-capture. Refresh/sign in and retry to resume.',
   NETWORK_ERROR: 'A network interruption stopped capture mid-way. Retry to resume from the last good page.',
   ENDPOINT_CHANGED: 'ChatGPT changed its internal API; use Import from export instead.',
-  CONVERSATION_MODIFIED: 'A new message arrived while capturing. Retry for a fresh snapshot.'
+  CONVERSATION_MODIFIED: 'A new message arrived while capturing. Retry for a fresh snapshot.',
+  USER_FINISHED_EARLY: 'You ended capture early with the messages retrieved so far.',
+  DOM_NO_PROGRESS: 'Reached the 3-minute limit without loading older messages.'
 };
 
 export function formatReasonCodePlainEnglish(code) {

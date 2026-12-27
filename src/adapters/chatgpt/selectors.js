@@ -48,15 +48,16 @@ export function selectChatGPTTurnElements(doc) {
 
 /**
  * Extracts a stable turn/message ID from a matched ChatGPT turn element.
+ * Prefers data-message-id so DOM ids align with API message UUIDs.
  */
 export function extractChatGPTTurnId(turnEl) {
   if (!turnEl) return '';
   return (
-    turnEl.getAttribute('data-turn-id') ||
     turnEl.getAttribute('data-message-id') ||
+    turnEl.querySelector('[data-message-id]')?.getAttribute('data-message-id') ||
+    turnEl.getAttribute('data-turn-id') ||
     turnEl.getAttribute('data-turn-key') ||
     turnEl.getAttribute('data-turn-id-container') ||
-    turnEl.querySelector('[data-message-id]')?.getAttribute('data-message-id') ||
     turnEl.querySelector('[data-turn-id]')?.getAttribute('data-turn-id') ||
     (/conversation-turn-\d+/.test(turnEl.getAttribute('data-testid') || '')
       ? turnEl.getAttribute('data-testid')

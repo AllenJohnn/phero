@@ -320,11 +320,12 @@ export async function extractChatGPTConversation(doc, options = {}) {
       throw createConversationChangedError();
     }
 
+    let apiStopLabel = null;
     if (partialApiResult) {
       const stopInfo = partialApiResult.apiStopInfo || null;
-      const switchText = stopInfo
-        ? `API stopped at page ${stopInfo.page ?? '?'}: ${stopInfo.code}, switching to DOM`
-        : 'API capture partial, switching to DOM';
+      apiStopLabel = stopInfo
+        ? `API stopped at ${partialApiResult.messages.length}: ${stopInfo.code}`
+        : `API stopped at ${partialApiResult.messages.length}: PARTIAL`;
       guardedProgress({
         messagesCaptured: partialApiResult.messages.length,
         apiCount: partialApiResult.messages.length,
@@ -332,7 +333,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
         progressLabel: `${partialApiResult.messages.length} msgs: ${partialApiResult.messages.length} API + 0 DOM`,
         method: 'DOM',
         stage: 'dom',
-        statusText: switchText,
+        statusText: apiStopLabel,
         apiStopInfo: stopInfo
       });
     }
@@ -346,11 +347,16 @@ export async function extractChatGPTConversation(doc, options = {}) {
       skipIncompleteCheck: options.skipIncompleteCheck,
       scrollDelayMs: options.scrollDelayMs,
       quietTopMs: options.quietTopMs,
+      seededQuietTopMs: options.seededQuietTopMs,
+      maxNoProgressMs: options.maxNoProgressMs,
       onProgress: guardedProgress,
       signal: scopedController.signal,
+      finishEarlySignal: options.finishEarlySignal || null,
       knownFirstMessageId,
       initialMessages: partialApiResult?.messages || [],
       apiCount: partialApiResult?.messages?.length || 0,
+      apiStopLabel,
+      apiStopInfo: partialApiResult?.apiStopInfo || null,
       stopAtMessageId: partialApiResult?.messages?.[0]?.id || null
     });
 
@@ -379,24 +385,49 @@ export async function extractChatGPTConversation(doc, options = {}) {
       const roleCounts = computeRoleCounts([], mergedMessages);
       const domComplete = domMessages.length > 0 && (captureResult.completeness === COMPLETENESS.COMPLETE || captureResult.isComplete);
       const apiHeadParent = partialApiResult.rawChain?.[0]?.parent ?? null;
-      const hasOverlapWithApi = domMessages.some(m => m?.id && apiIdSet.has(m.id));
+      const hasOverlapWithApi = Boolean(
+        captureResult.overlapProven || domMessages.some(m => m?.id && apiIdSet.has(m.id))
+      );
       const domCoveredMissingHead = domComplete && domOnlyCount > 0 && hasOverlapWithApi;
+      const stopReasonOverride = captureResult.reasonCode === 'DOM_NO_PROGRESS'
+        ? 'DOM_NO_PROGRESS'
+        : null;
       const mergedVerification = await verifyChatGPTCaptureAsync({
         rawChain: mergedMessages.map((m, i) => ({
           id: m.id,
           parent: i === 0
             ? (domCoveredMissingHead ? null : apiHeadParent)
             : mergedMessages[i - 1].id,
-          create_time: m.timestamp
+          create_time: m.timestamp,
+          role: m.role
         })),
         messages: mergedMessages,
         roleCounts,
         hasPreviousPage: domCoveredMissingHead ? false : true,
         currentNode: partialApiResult.rawChain?.at(-1)?.id || mergedMessages.at(-1)?.id || null,
-        domTurnCount
+        domTurnCount,
+        ...(stopReasonOverride ? { stopReasonCode: stopReasonOverride } : {})
+      });
+      // Append API/DOM boundary overlap check for diagnostics
+      mergedVerification.checks.push({
+        id: 'API_DOM_BOUNDARY',
+        status: hasOverlapWithApi ? 'pass' : 'warning',
+        reasonCode: hasOverlapWithApi ? 'OK' : 'BOUNDARY_UNVERIFIED',
+        detail: hasOverlapWithApi
+          ? `DOM range overlapped with API seed (${captureResult.overlapMode || 'id'}).`
+          : 'DOM range did not prove overlap with API seed.'
       });
       // Never upgrade a partial API capture to COMPLETE unless verification passes on the merged chain
       const completeness = mergedVerification.status;
+      const finalReasonCode = completeness === COMPLETENESS.COMPLETE
+        ? 'OK'
+        : captureResult.finishedEarly
+          ? 'USER_FINISHED_EARLY'
+          : (captureResult.reasonCode || mergedVerification.reasonCode);
+      const mergedTrace = [
+        ...(partialApiResult.trace || []),
+        ...(apiStopLabel ? [{ at: Date.now(), stage: 'dom', page: partialApiResult.pageCount ?? null, code: partialApiResult.apiStopInfo?.code || 'PARTIAL', cursorState: partialApiResult.apiStopInfo?.cursorState || null, message: apiStopLabel }] : [])
+      ];
       const mergedVerificationReport = await buildChatGPTReportAsync({
         verification: mergedVerification,
         messages: mergedMessages,
@@ -410,11 +441,11 @@ export async function extractChatGPTConversation(doc, options = {}) {
         methodRanges,
         method: domMessages.length > 0 ? 'merged' : CAPTURE_METHOD.API,
         apiStopInfo: partialApiResult.apiStopInfo || null,
-        trace: partialApiResult.trace || []
+        trace: mergedTrace
       });
       const warnings = completeness === COMPLETENESS.COMPLETE
-        ? []
-        : [captureResult.warning, ...(partialApiResult.warnings || []), ...mergedVerification.checks.filter(c => c.status === 'fail').map(c => c.detail)].filter(Boolean);
+        ? mergedVerification.checks.filter(c => c.status === 'warning').map(c => c.detail)
+        : [captureResult.warning, ...(partialApiResult.warnings || []), ...mergedVerification.checks.filter(c => c.status === 'fail' || c.status === 'warning').map(c => c.detail)].filter(Boolean);
 
       return buildExtractionResult({
         conversation: {
@@ -434,7 +465,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
           }
         },
         completeness,
-        reasonCode: completeness === COMPLETENESS.COMPLETE ? 'OK' : mergedVerification.reasonCode,
+        reasonCode: finalReasonCode,
         method: domMessages.length > 0 ? 'merged' : CAPTURE_METHOD.API,
         warnings,
         branches: partialApiResult.branchCount || 0,
@@ -444,7 +475,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
         verification: mergedVerification,
         verificationReport: mergedVerificationReport,
         apiStopInfo: partialApiResult.apiStopInfo || null,
-        trace: partialApiResult.trace || [],
+        trace: mergedTrace,
         methodRanges,
         pageCount: partialApiResult.pageCount ?? null,
         pageSizes: partialApiResult.pageSizes || null,
@@ -461,7 +492,8 @@ export async function extractChatGPTConversation(doc, options = {}) {
       rawChain: domMessages.map((m, i) => ({
         id: m.id,
         parent: i === 0 ? null : domMessages[i - 1].id,
-        create_time: m.timestamp
+        create_time: m.timestamp,
+        role: m.role
       })),
       messages: domMessages,
       roleCounts: domRoleCounts,
@@ -469,8 +501,13 @@ export async function extractChatGPTConversation(doc, options = {}) {
       currentNode: domMessages.at(-1)?.id || null,
       domTurnCount
     });
+    const domReasonCode = completeness === COMPLETENESS.COMPLETE
+      ? 'OK'
+      : captureResult.finishedEarly
+        ? 'USER_FINISHED_EARLY'
+        : (captureResult.reasonCode || domVerification.reasonCode);
     const domReport = await buildChatGPTReportAsync({
-      verification: { ...domVerification, status: completeness },
+      verification: { ...domVerification, status: completeness, reasonCode: domReasonCode },
       messages: domMessages,
       roleCounts: domRoleCounts,
       pageCount: 0,
@@ -483,11 +520,11 @@ export async function extractChatGPTConversation(doc, options = {}) {
     return buildExtractionResult({
       conversation: captureResult.conversation,
       completeness,
-      reasonCode: domVerification.reasonCode,
+      reasonCode: domReasonCode,
       method: CAPTURE_METHOD.DOM,
       warnings,
       roleCounts: domRoleCounts,
-      verification: { ...domVerification, status: completeness },
+      verification: { ...domVerification, status: completeness, reasonCode: domReasonCode },
       verificationReport: domReport,
       methodRanges: [{ method: 'DOM', startIndex: 0, endIndex: Math.max(0, domMessages.length - 1), count: domMessages.length }],
       totalTurnsDetected: captureResult.totalCaptured

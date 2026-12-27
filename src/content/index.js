@@ -90,6 +90,7 @@ if (adapter?.id) {
 }
 
 let activeCaptureController = null;
+let activeFinishEarlyController = null;
 let activeHandoffController = null;
 let lastCapturedExtraction = null;
 let liveCaptureState = { capturing: false, progress: null, status: null };
@@ -109,6 +110,7 @@ function handleOrphanedContext() {
   }
   activeCaptureController?.abort();
   activeCaptureController = null;
+  activeFinishEarlyController = null;
   activeHandoffController?.abort();
   activeHandoffController = null;
   try {
@@ -127,6 +129,7 @@ function handleOrphanedContext() {
 function cleanupOnUnload() {
   activeCaptureController?.abort();
   activeCaptureController = null;
+  activeFinishEarlyController = null;
   activeHandoffController?.abort();
   activeHandoffController = null;
   if (lifecycleIntervalId) {
@@ -153,7 +156,9 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
     activeCaptureController.abort();
   }
   activeCaptureController = new AbortController();
+  activeFinishEarlyController = new AbortController();
   const signal = activeCaptureController.signal;
+  const finishEarlySignal = activeFinishEarlyController.signal;
   const settings = await getSettings().catch(() => ({}));
   liveCaptureState = { capturing: true, progress: { method: currentAdapter.id === 'chatgpt' ? 'API' : 'DOM', messagesCaptured: 0, pagesFetched: 0, elapsed: 0 }, status: 'capturing' };
 
@@ -183,6 +188,7 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
     const extraction = await currentAdapter.extractConversation(document, {
       ...options,
       signal,
+      finishEarlySignal,
       includeThinkingAndTools: settings.includeThinkingAndTools,
       includeToolAndSystem: settings.includeToolAndSystem,
       experimentalGeminiRpc: settings.experimentalGeminiRpc,
@@ -206,6 +212,7 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
     throw err;
   } finally {
     activeCaptureController = null;
+    activeFinishEarlyController = null;
   }
 }
 
@@ -392,6 +399,15 @@ function attachMessageListener() {
       sendResponse({ success: true, ...liveCaptureState });
       return false;
     }
+    if (message.type === 'PHERO_FINISH_CAPTURE_EARLY') {
+      if (activeFinishEarlyController) {
+        activeFinishEarlyController.abort();
+        sendResponse({ success: true, finishingEarly: true });
+      } else {
+        sendResponse({ success: false });
+      }
+      return false;
+    }
     if (message.type === 'PHERO_CANCEL_CAPTURE') {
       if (activeCaptureController || activeHandoffController) {
         activeCaptureController?.abort();
@@ -557,6 +573,9 @@ function startLifecycleManager() {
   window.addEventListener('phero:cancel-capture', () => {
     activeCaptureController?.abort();
     activeHandoffController?.abort();
+  });
+  window.addEventListener('phero:finish-capture-early', () => {
+    activeFinishEarlyController?.abort();
   });
 
   lifecycleIntervalId = setInterval(() => {
