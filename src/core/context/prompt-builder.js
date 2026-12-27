@@ -43,15 +43,22 @@ export function buildFileAttachmentPrompt(conversation, options = {}) {
 
   const isPartial = (options.completeness && options.completeness !== 'COMPLETE') || options.isComplete === false;
   const partialNotice = isPartial
-    ? `Partial history: ${totalMessages} messages (oldest part missing).`
+    ? `Partial history: ${totalMessages} messages (oldest part missing). Acknowledge this gap briefly and do not invent missing earlier context.`
     : null;
+
+  const destNote = options.destinationProvider === 'claude'
+    ? 'Role: Continue as the assistant using the attached transcript as authoritative context.'
+    : options.destinationProvider === 'gemini'
+      ? 'Role: Continue as the assistant using the attached transcript in chronological order.'
+      : 'Role: Continue as the assistant from the attached transcript.';
 
   return [
     `${CONTINUATION_HEADER_MARKER} an ongoing conversation transferred from ${providerDisplay} ("${title}", ${totalMessages} messages).`,
+    destNote,
     ...(partialNotice ? [partialNotice] : []),
     `${fileListText}\n${readLine}`,
     `Latest user request:\n${quotedRequest}`,
-    `=== INSTRUCTIONS ===\nContinue from where the conversation stopped; do not restart.`
+    `=== INSTRUCTIONS ===\nContinue from the last assistant message without repeating or restarting the thread.\nKeep code blocks, identifiers, and constraints verbatim.\nDo not summarize the whole transcript unless asked.`
   ].join('\n\n');
 }
 

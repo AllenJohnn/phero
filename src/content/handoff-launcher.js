@@ -59,6 +59,7 @@ export function prepareHandoffPreview(extraction, destinationProvider, options =
 
   const shortPrompt = buildFileAttachmentPrompt(conversation, {
     filenames: plan.filenames,
+    destinationProvider,
     completeness,
     isComplete: extraction.isComplete
   });

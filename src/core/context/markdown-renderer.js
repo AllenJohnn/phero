@@ -114,14 +114,10 @@ export function buildConversationHeader(conversation, options = {}) {
     `status: ${completeness}`,
     `method: ${method}`,
     `phero_version: ${pheroVersion}`,
-    'counts:',
-    `  total: ${messages.length}`,
-    `  user: ${roleCounts.user ?? 0}`,
-    `  assistant: ${roleCounts.assistant ?? 0}`,
-    `  system: ${roleCounts.system ?? 0}`,
-    `  tool: ${roleCounts.tool ?? 0}`,
-    `  hidden: ${roleCounts.hidden ?? 0}`,
-    `  other: ${roleCounts.other ?? 0}`,
+    ...(completeness !== 'COMPLETE' ? ['partial_history: true'] : []),
+    'resume: last_assistant',
+    'code: verbatim',
+    `counts: {total:${messages.length},user:${roleCounts.user ?? 0},assistant:${roleCounts.assistant ?? 0},system:${roleCounts.system ?? 0},tool:${roleCounts.tool ?? 0},hidden:${roleCounts.hidden ?? 0},other:${roleCounts.other ?? 0}}`,
     '---'
   ].join('\n');
 

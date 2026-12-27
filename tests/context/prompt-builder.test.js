@@ -85,7 +85,8 @@ describe('Context & Prompt Builder', () => {
     expect(single).toContain('Read it completely before answering.');
     expect(single).toContain('> Please implement the leader election loop.');
     expect(single).toContain('=== INSTRUCTIONS ===');
-    expect(single).toContain('Continue from where the conversation stopped; do not restart.');
+    expect(single).toContain('Continue from the last assistant message without repeating or restarting the thread.');
+    expect(single).toContain('Keep code blocks, identifiers, and constraints verbatim.');
 
     const multi = buildFileAttachmentPrompt(sampleConversation, {
       filenames: ['part-01-of-02.md', 'part-02-of-02.md']
@@ -113,5 +114,56 @@ describe('Context & Prompt Builder', () => {
       completeness: 'PARTIAL'
     });
     expect(partialInline).toContain('Partial history: 5 messages (oldest part missing).');
+  });
+
+  it('matches concise prompt snapshots for Claude and Gemini destinations', () => {
+    const claudePrompt = buildFileAttachmentPrompt(sampleConversation, {
+      filenames: ['chat-2026-12-27.md'],
+      destinationProvider: 'claude',
+      completeness: 'COMPLETE'
+    });
+    expect(claudePrompt).toMatchInlineSnapshot(`
+      "You are continuing an ongoing conversation transferred from ChatGPT ("Distributed Storage Design", 5 messages).
+
+      Role: Continue as the assistant using the attached transcript as authoritative context.
+
+      Attached file: chat-2026-12-27.md
+      Read it completely before answering.
+
+      Latest user request:
+      > Please implement the leader election loop.
+
+      === INSTRUCTIONS ===
+      Continue from the last assistant message without repeating or restarting the thread.
+      Keep code blocks, identifiers, and constraints verbatim.
+      Do not summarize the whole transcript unless asked."
+    `);
+
+    const geminiPartialPrompt = buildFileAttachmentPrompt(sampleConversation, {
+      filenames: ['chat-2026-12-27-part-01-of-02.md', 'chat-2026-12-27-part-02-of-02.md'],
+      destinationProvider: 'gemini',
+      completeness: 'PARTIAL'
+    });
+    expect(geminiPartialPrompt).toMatchInlineSnapshot(`
+      "You are continuing an ongoing conversation transferred from ChatGPT ("Distributed Storage Design", 5 messages).
+
+      Role: Continue as the assistant using the attached transcript in chronological order.
+
+      Partial history: 5 messages (oldest part missing). Acknowledge this gap briefly and do not invent missing earlier context.
+
+      Attached files (in chronological order): chat-2026-12-27-part-01-of-02.md, chat-2026-12-27-part-02-of-02.md
+      Part order (2 parts):
+      1. chat-2026-12-27-part-01-of-02.md
+      2. chat-2026-12-27-part-02-of-02.md
+      Read all attached parts in order completely before answering.
+
+      Latest user request:
+      > Please implement the leader election loop.
+
+      === INSTRUCTIONS ===
+      Continue from the last assistant message without repeating or restarting the thread.
+      Keep code blocks, identifiers, and constraints verbatim.
+      Do not summarize the whole transcript unless asked."
+    `);
   });
 });
