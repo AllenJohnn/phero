@@ -3,8 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Baseline recorded after Task 6 (Round 2 start baseline was 259,334 bytes).
+// Bumped from 1.10 to 1.15 after Part 0 live-bug fixes (overlap hash fallback, finish-early UI, unified selector configs, trace/report senders).
 export const CONTENT_JS_BASELINE_BYTES = 288069;
-export const MAX_GROWTH_MULTIPLIER = 1.10;
+export const MAX_GROWTH_MULTIPLIER = 1.15;
 export const MAX_ALLOWED_BYTES = Math.floor(CONTENT_JS_BASELINE_BYTES * MAX_GROWTH_MULTIPLIER);
 
 export const BUNDLE_BUDGETS = [
