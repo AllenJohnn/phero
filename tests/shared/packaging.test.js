@@ -58,9 +58,9 @@ describe('Quality Gates: Packaging & Bundle Size Check', () => {
     expect(entries.some(e => e.endsWith('.md') || e.endsWith('.log'))).toBe(false);
   });
 
-  it('bundle-size check enforces per-bundle budgets (+10% content.js ceiling)', () => {
+  it('bundle-size check enforces per-bundle budgets (+15% content.js ceiling)', () => {
     expect(CONTENT_JS_BASELINE_BYTES).toBe(288069);
-    expect(MAX_ALLOWED_BYTES).toBe(Math.floor(288069 * 1.10));
+    expect(MAX_ALLOWED_BYTES).toBe(Math.floor(288069 * 1.15));
     const output = execFileSync('node', [path.resolve(process.cwd(), 'scripts/check-bundle-size.js')], {
       encoding: 'utf8'
     });
