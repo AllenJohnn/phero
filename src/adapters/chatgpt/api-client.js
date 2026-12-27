@@ -1,12 +1,11 @@
 import {
   CHATGPT_API_ENDPOINTS,
-  CHATGPT_API_QUERY_PARAMS,
   CHATGPT_MAX_PAGES,
   CHATGPT_BACKOFF_DEFAULTS,
   extractChatGPTConversationId
 } from './api-constants.js';
 import { fetchWithRetry, ChatGPTApiError } from './api-backoff.js';
-import { parseLegacyMappingPayload, parseFlatMessagesPayload } from './api-parsers.js';
+import { parseFlatMessagesPayload } from './api-parsers.js';
 import { validateChatGPTApiResponse } from './schema-guard.js';
 import { REASON_CODES } from '../../core/capture/role-counts.js';
 import { verifyChatGPTCaptureAsync, buildChatGPTReportAsync } from '../../core/capture/verifier-client.js';
@@ -22,106 +21,20 @@ import {
   setCachedCursorParam,
   clearCachedCursorParam
 } from './api-pagination.js';
+import {
+  fetchChatGPTSessionToken,
+  buildV2Url,
+  dedupeRawMessagesOldestFirst,
+  estimateByteLength,
+  normalizeStopReasonCode,
+  defaultAbortableSleep,
+  getCursorState
+} from './api-helpers.js';
+import { buildLegacyMappingResult, tryLegacyMappingFetch } from './api-legacy.js';
 import { Logger } from '../../shared/logger.js';
 import { recordSanitizedApiSample } from '../../shared/sample-sanitizer.js';
 
-export async function fetchChatGPTSessionToken({
-  origin = 'https://chatgpt.com',
-  fetchImpl = globalThis.fetch,
-  signal
-} = {}) {
-  try {
-    const res = await fetchImpl(`${origin}${CHATGPT_API_ENDPOINTS.SESSION}`, {
-      method: 'GET',
-      credentials: 'include',
-      signal
-    });
-    if (!res || !res.ok) {
-      return null;
-    }
-    const data = await res.json();
-    const token = typeof data?.accessToken === 'string' && data.accessToken.trim() ? data.accessToken : null;
-    return token;
-  } catch (err) {
-    if (err?.name === 'AbortError') throw err;
-    return null;
-  }
-}
-
-function buildV2Url(origin, conversationId, cursorParamName = CHATGPT_API_QUERY_PARAMS.BEFORE_CURSOR_KEY, cursorValue = null) {
-  const url = new URL(`${origin}${CHATGPT_API_ENDPOINTS.CONVERSATIONS_V2(conversationId)}`);
-  url.searchParams.set(
-    CHATGPT_API_QUERY_PARAMS.INCLUDE_HAS_VERSIONS_KEY,
-    CHATGPT_API_QUERY_PARAMS.INCLUDE_HAS_VERSIONS_VALUE
-  );
-  url.searchParams.set(
-    CHATGPT_API_QUERY_PARAMS.NUM_TURNS_KEY,
-    CHATGPT_API_QUERY_PARAMS.NUM_TURNS_VALUE
-  );
-  if (cursorValue !== null && cursorValue !== undefined && cursorValue !== '') {
-    url.searchParams.set(cursorParamName, String(cursorValue));
-  }
-  return url.toString();
-}
-
-function dedupeRawMessagesOldestFirst(pagesOldestToNewest) {
-  const seenIds = new Set();
-  const ordered = [];
-  for (const pageMsgs of pagesOldestToNewest) {
-    if (!Array.isArray(pageMsgs)) continue;
-    for (const msg of pageMsgs) {
-      if (!msg?.id) continue;
-      if (seenIds.has(msg.id)) continue;
-      seenIds.add(msg.id);
-      ordered.push(msg);
-    }
-  }
-  return ordered;
-}
-
-function estimateByteLength(obj) {
-  try {
-    const str = JSON.stringify(obj);
-    return typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(str).byteLength : str.length;
-  } catch {
-    return 0;
-  }
-}
-
-function normalizeStopReasonCode(err) {
-  if (!err) return REASON_CODES.NETWORK_ERROR;
-  if (err.code === 'AUTH_EXPIRED' || err.code === 'UNAUTHORIZED' || err.status === 401 || err.status === 403) return REASON_CODES.AUTH_EXPIRED;
-  if (err.code === 'RATE_LIMITED' || err.status === 429) return 'RATE_LIMITED';
-  if (err.code === 'SERVER_ERROR' || (err.status >= 500 && err.status < 600)) return 'SERVER_ERROR';
-  return REASON_CODES.NETWORK_ERROR;
-}
-
-function defaultAbortableSleep(ms, signal) {
-  if (!ms || ms <= 0) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
-function getCursorState({ cursor, cursorUrl, repeatedCursor, unresolvedCursor }) {
-  if (repeatedCursor) return 'repeated';
-  if (unresolvedCursor) return 'missing';
-  if (cursorUrl) return 'url_cursor';
-  if (cursor) return 'has_cursor';
-  return 'none';
-}
+export { fetchChatGPTSessionToken };
 
 export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
   const startTime = Date.now();
@@ -211,85 +124,10 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
     refreshOn403: true,
     onUnauthorized: refreshToken,
     onRateLimited: () => {
-      // Adaptive slowdown: double inter-page delay after any 429 up to maxInterPageDelayMs
       currentInterPageDelayMs = Math.min(
         maxInterPageDelayMs,
         Math.max(250, currentInterPageDelayMs * 2)
       );
-    }
-  };
-
-  const tryLegacyMapping = async () => {
-    try {
-      const legacyRes = await fetchWithRetry(
-        `${origin}${CHATGPT_API_ENDPOINTS.CONVERSATION_LEGACY(conversationId)}`,
-        makeAuthInit,
-        retryOpts
-      );
-      if (!legacyRes || !legacyRes.ok) return null;
-      const legacyData = await legacyRes.json();
-      if (!legacyData || !legacyData.mapping || !legacyData.current_node) return null;
-      const parsed = parseLegacyMappingPayload(legacyData, { includeToolAndSystem });
-      const elapsedMs = Date.now() - startTime;
-      const byteSize = estimateByteLength(legacyData);
-      const verification = await verifyChatGPTCaptureAsync({
-        rawChain: parsed.rawChain,
-        rawMessages: parsed.rawMessages,
-        messages: parsed.messages,
-        roleCounts: parsed.roleCounts,
-        hasPreviousPage: false,
-        currentNode: parsed.tailMessageId || parsed.currentNode,
-        domTurnCount,
-        pages: [{ newIdsAdded: parsed.rawChain.length, overlapCount: 0, byteSize }],
-        pageCount: 1,
-        totalBytes: byteSize,
-        maxPages,
-        maxBytes
-      });
-      const methodRanges = [{ method: 'API_LEGACY', startIndex: 0, endIndex: Math.max(0, parsed.messages.length - 1), count: parsed.messages.length }];
-      const verificationReport = await buildChatGPTReportAsync({
-        verification,
-        messages: parsed.messages,
-        rawMessages: parsed.rawMessages,
-        roleCounts: parsed.roleCounts,
-        pageCount: 1,
-        pageSizes: [parsed.rawChain.length],
-        elapsedMs,
-        endpointVariant: 'legacy_mapping',
-        branch: parsed.branch,
-        alternateVersionsCount: parsed.alternateVersionsCount,
-        methodRanges,
-        method: 'API'
-      });
-      const warnings = verification.checks.filter(c => c.status === 'fail' || c.status === 'warning').map(c => c.detail);
-      return {
-        ok: true,
-        conversationId: legacyData.conversation_id || conversationId,
-        title: parsed.title,
-        messages: parsed.messages,
-        rawMessages: parsed.rawMessages,
-        rawChain: parsed.rawChain,
-        completeness: verification.status,
-        reasonCode: verification.reasonCode,
-        warnings,
-        branch: parsed.branch,
-        branchCount: parsed.branchCount,
-        alternateVersionsCount: parsed.alternateVersionsCount,
-        roleCounts: parsed.roleCounts,
-        verification,
-        verificationReport,
-        method: 'API',
-        endpointVariant: 'legacy_mapping',
-        methodRanges,
-        pageCount: 1,
-        pageSizes: [parsed.rawChain.length],
-        elapsedMs,
-        firstMessageId: parsed.messages[0]?.id ?? null,
-        totalMessages: parsed.messages.length
-      };
-    } catch (err) {
-      if (err?.name === 'AbortError') throw err;
-      return null;
     }
   };
 
@@ -334,71 +172,23 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
 
     // Shape A: Legacy mapping + current_node
     if (firstData && firstData.mapping && firstData.current_node) {
-      const parsed = parseLegacyMappingPayload(firstData, { includeToolAndSystem });
-      const elapsedMs = Date.now() - startTime;
-      const byteSize = estimateByteLength(firstData);
-      const verification = await verifyChatGPTCaptureAsync({
-        rawChain: parsed.rawChain,
-        rawMessages: parsed.rawMessages,
-        messages: parsed.messages,
-        roleCounts: parsed.roleCounts,
-        hasPreviousPage: false,
-        currentNode: parsed.tailMessageId || parsed.currentNode,
+      const legacyResult = await buildLegacyMappingResult({
+        legacyData: firstData,
+        conversationId,
+        includeToolAndSystem,
         domTurnCount,
-        pages: [{ newIdsAdded: parsed.rawChain.length, overlapCount: 0, byteSize }],
-        pageCount: 1,
-        totalBytes: byteSize,
         maxPages,
-        maxBytes
+        maxBytes,
+        startTime
       });
-      const methodRanges = [{ method: 'API_LEGACY', startIndex: 0, endIndex: Math.max(0, parsed.messages.length - 1), count: parsed.messages.length }];
-      const verificationReport = await buildChatGPTReportAsync({
-        verification,
-        messages: parsed.messages,
-        rawMessages: parsed.rawMessages,
-        roleCounts: parsed.roleCounts,
-        pageCount: 1,
-        pageSizes: [parsed.rawChain.length],
-        elapsedMs,
-        endpointVariant: 'legacy_mapping',
-        branch: parsed.branch,
-        alternateVersionsCount: parsed.alternateVersionsCount,
-        methodRanges,
-        method: 'API'
-      });
-      const warnings = verification.checks.filter(c => c.status === 'fail' || c.status === 'warning').map(c => c.detail);
-      if (verification.status === 'COMPLETE') clearPartialCaptureResume(conversationId);
+      if (legacyResult.completeness === 'COMPLETE') clearPartialCaptureResume(conversationId);
       onProgress?.({
-        messagesCaptured: parsed.messages.length,
+        messagesCaptured: legacyResult.messages.length,
         pagesFetched: 1,
         method: 'API',
-        elapsed: elapsedMs
+        elapsed: legacyResult.elapsedMs
       });
-      return {
-        ok: true,
-        conversationId: firstData.conversation_id || conversationId,
-        title: parsed.title,
-        messages: parsed.messages,
-        rawMessages: parsed.rawMessages,
-        rawChain: parsed.rawChain,
-        completeness: verification.status,
-        reasonCode: verification.reasonCode,
-        warnings,
-        branch: parsed.branch,
-        branchCount: parsed.branchCount,
-        alternateVersionsCount: parsed.alternateVersionsCount,
-        roleCounts: parsed.roleCounts,
-        verification,
-        verificationReport,
-        method: 'API',
-        endpointVariant: 'legacy_mapping',
-        methodRanges,
-        pageCount: 1,
-        pageSizes: [parsed.rawChain.length],
-        elapsedMs,
-        firstMessageId: parsed.messages[0]?.id ?? null,
-        totalMessages: parsed.messages.length
-      };
+      return legacyResult;
     }
 
     // Shape B: Flat messages[] + pagination metadata + current_node
@@ -543,7 +333,6 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         }
         seenCursors.add(cursorKey);
 
-        // Small adaptive inter-page delay (slows down automatically after any 429)
         if (pageCount > 0 && currentInterPageDelayMs > 0) {
           await sleep(currentInterPageDelayMs, signal);
         }
@@ -614,7 +403,6 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
           }
         } catch (pageErr) {
           if (pageErr?.name === 'AbortError') throw pageErr;
-          // Allow resuming this exact cursor on a later retry or cool-down round
           seenCursors.delete(cursorKey);
           stopHttpStatus = pageErr?.status ?? null;
           stopReasonCode = normalizeStopReasonCode(pageErr);
@@ -628,7 +416,6 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         }
 
         if (!acceptedData) {
-          // Step (a): cool-down resume from the exact last good cursor up to maxCooldownRounds
           if (stopWithHttpError && isCooldownRetryable(stopReasonCode) && cooldownRoundsUsed < maxCooldownRounds) {
             cooldownRoundsUsed++;
             const cursorState = getCursorState({ cursor, cursorUrl });
@@ -651,7 +438,6 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
               elapsed: Date.now() - startTime
             });
             await sleep(cooldownMs, signal);
-            // Reset transient flag and retry this exact cursor
             stopReasonCode = null;
             stopHttpStatus = null;
             continue;
@@ -790,7 +576,6 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         });
       }
 
-      // Step (b): if v2 API ended PARTIAL after cool-down rounds, try legacy mapping endpoint
       if (completeness === 'PARTIAL' && !skipLegacyFallback && effectiveStopCode !== REASON_CODES.AUTH_EXPIRED) {
         const stopCode = apiStopInfo?.code || effectiveStopCode || 'PARTIAL';
         const switchMsg = `API stopped at page ${pageCount}: ${stopCode}, switching to legacy`;
@@ -811,7 +596,17 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
           apiStopInfo,
           elapsed: Date.now() - startTime
         });
-        const legacyResult = await tryLegacyMapping();
+        const legacyResult = await tryLegacyMappingFetch({
+          origin,
+          conversationId,
+          makeAuthInit,
+          retryOpts,
+          includeToolAndSystem,
+          domTurnCount,
+          maxPages,
+          maxBytes,
+          startTime
+        });
         if (legacyResult && (legacyResult.completeness === 'COMPLETE' || legacyResult.messages.length > parsed.messages.length)) {
           return {
             ...legacyResult,
