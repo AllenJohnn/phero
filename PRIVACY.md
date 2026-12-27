@@ -11,7 +11,8 @@ PHERO is designed so your conversations never leave your machine except to the A
 ## Local Storage & Retention
 
 - **IndexedDB (`phero_handoff_db`)**: Holds `.md` handoff parts temporarily during transfer between tabs. Records are deleted immediately once consumed by the destination tab, expire automatically after **5 minutes**, and are purged on browser startup (`chrome.runtime.onStartup`).
-- **Session Storage (`chrome.storage.session`)**: Stores only lightweight handoff metadata (destination provider, tab ID, filenames, short prompt) during tab opening and is cleared immediately upon consumption or expiry.
+- **Session Storage (`chrome.storage.session`)**: Stores only lightweight handoff metadata (destination provider, tab ID, filenames, short prompt), the shared sanitized trace ring buffer, and latest tab-scoped verification report (hashes only, no message text or tokens). Cleared on browser restart; handoff metadata clears immediately upon consumption or expiry.
+- **Minimal Permissions**: PHERO requests only `storage`, `scripting`, and explicit `host_permissions` for ChatGPT, Claude, and Gemini (`tabs` and `cookies` are not requested).
 - **Local Storage (`chrome.storage.local`)**: Stores user preferences (`phero_settings`, `phero_delivery_mode`), the non-sensitive working ChatGPT pagination parameter name (`phero_chatgpt_cursor_param`), and—only in development builds when explicitly triggered by the user—sanitised structural samples (`phero_dev_recorded_sample`).
 
 ## Diagnostics & Logging

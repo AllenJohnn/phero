@@ -6,7 +6,6 @@
   "description": "Seamlessly continue AI conversations between ChatGPT, Claude, and Gemini with 1-click handoff.",
   "permissions": [
     "storage",
-    "tabs",
     "scripting"
   ],
   "host_permissions": [
