@@ -365,7 +365,7 @@ test.describe('ChatGPT capture E2E (extension in Chromium)', () => {
         }
         if (url.startsWith('https://chatgpt.com/backend-api/conversations/top-hang-repro')) {
           const parsedUrl = new URL(url);
-          if (!parsedUrl.searchParams.has('before')) {
+          if (!parsedUrl.searchParams.has('before') && !parsedUrl.searchParams.has('cursor') && !parsedUrl.searchParams.has('page_token') && !parsedUrl.searchParams.has('offset')) {
             return {
               contentType: 'application/json',
               body: {
@@ -376,11 +376,19 @@ test.describe('ChatGPT capture E2E (extension in Chromium)', () => {
               }
             };
           }
-          // Simulate 429 storm blocking pagination
-          return { status: 429, headers: { 'retry-after': '0' }, contentType: 'application/json', body: { error: 'rate limited' } };
+          // Return non-retriable repeated page so API stops immediately with 12 msgs and hands off to DOM
+          return {
+            contentType: 'application/json',
+            body: {
+              title: 'Top Hang Repro',
+              current_node: apiMessages[apiMessages.length - 1].id,
+              page_info: { has_previous_page: true, start_cursor: 'page2' },
+              messages: apiMessages
+            }
+          };
         }
         if (url.startsWith('https://chatgpt.com/backend-api/conversation/top-hang-repro')) {
-          return { status: 429, headers: { 'retry-after': '0' }, contentType: 'application/json', body: { error: 'rate limited' } };
+          return { status: 404, contentType: 'application/json', body: { error: 'not found' } };
         }
         return { status: 404, body: 'not found' };
       });
@@ -389,14 +397,13 @@ test.describe('ChatGPT capture E2E (extension in Chromium)', () => {
       await page.goto('https://chatgpt.com/c/top-hang-repro');
       await page.locator('#phero-floating-host').waitFor({ state: 'attached', timeout: 10000 });
 
-      // Start capture, wait briefly for top countdown / Finish early, and confirm terminal result
+      // Start capture, let it reach top with countdown, then send Finish Early to verify clean terminal result
       const capturePromise = sendTabMessageFromSw(serviceWorker, 'top-hang-repro', {
         type: 'PHERO_CAPTURE_CONVERSATION',
         destinationProvider: 'claude'
       });
 
-      // Wait up to 4s then send Finish Early to verify it exits cleanly as PARTIAL/USER_FINISHED_EARLY
-      await page.waitForTimeout(3000);
+      await page.waitForTimeout(2500);
       await sendTabMessageFromSw(serviceWorker, 'top-hang-repro', {
         type: 'PHERO_FINISH_CAPTURE_EARLY'
       }).catch(() => {});
@@ -404,8 +411,10 @@ test.describe('ChatGPT capture E2E (extension in Chromium)', () => {
       const captureRes = await capturePromise;
       expect(captureRes.success).toBe(true);
       expect(captureRes.summary.stats.messages).toBeGreaterThanOrEqual(12);
-      expect(['PARTIAL', 'COMPLETE']).toContain(captureRes.summary.completeness);
-      expect(captureRes.summary.verification?.checks?.some(c => c.id === 'API_DOM_BOUNDARY')).toBe(true);
+      expect(captureRes.summary.completeness).toBe('PARTIAL');
+      expect(captureRes.summary.reasonCode).toBe('USER_FINISHED_EARLY');
+      const boundary = captureRes.summary.verification?.checks?.find(c => c.id === 'API_DOM_BOUNDARY');
+      expect(boundary?.status).toBe('pass');
     } finally {
       await close();
     }

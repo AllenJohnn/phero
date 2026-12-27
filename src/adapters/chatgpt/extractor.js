@@ -385,9 +385,8 @@ export async function extractChatGPTConversation(doc, options = {}) {
       const roleCounts = computeRoleCounts([], mergedMessages);
       const domComplete = domMessages.length > 0 && (captureResult.completeness === COMPLETENESS.COMPLETE || captureResult.isComplete);
       const apiHeadParent = partialApiResult.rawChain?.[0]?.parent ?? null;
-      const hasOverlapWithApi = Boolean(
-        captureResult.overlapProven || domMessages.some(m => m?.id && apiIdSet.has(m.id))
-      );
+      // Only trust overlapProven computed strictly from raw DOM turns (never from the seeded initialMessages array)
+      const hasOverlapWithApi = Boolean(captureResult.overlapProven);
       const domCoveredMissingHead = domComplete && domOnlyCount > 0 && hasOverlapWithApi;
       const stopReasonOverride = captureResult.reasonCode === 'DOM_NO_PROGRESS'
         ? 'DOM_NO_PROGRESS'
@@ -414,7 +413,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
         status: hasOverlapWithApi ? 'pass' : 'warning',
         reasonCode: hasOverlapWithApi ? 'OK' : 'BOUNDARY_UNVERIFIED',
         detail: hasOverlapWithApi
-          ? `DOM range overlapped with API seed (${captureResult.overlapMode || 'id'}).`
+          ? `DOM range overlapped with API seed (${captureResult.overlapMode || 'proven'}).`
           : 'DOM range did not prove overlap with API seed.'
       });
       // Never upgrade a partial API capture to COMPLETE unless verification passes on the merged chain
