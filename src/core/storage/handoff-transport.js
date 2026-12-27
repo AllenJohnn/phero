@@ -1,5 +1,30 @@
 import { HANDOFF_CHUNK_CHARS } from './handoff-idb.js';
 
+export const MAX_SINGLE_IPC_BYTES = 1024 * 1024; // 1 MB safety cap (well under Chrome's 64 MiB IPC ceiling)
+
+function utf8ByteLength(str) {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(str).byteLength;
+  }
+  return str.length;
+}
+
+function splitTextIntoSafeChunks(text, chunkChars) {
+  const chunks = [];
+  for (let offset = 0; offset < text.length; offset += chunkChars) {
+    let slice = text.slice(offset, Math.min(offset + chunkChars, text.length));
+    // Guard multi-byte UTF-8 payloads against exceeding MAX_SINGLE_IPC_BYTES
+    if (utf8ByteLength(slice) > MAX_SINGLE_IPC_BYTES && slice.length > 1) {
+      const half = Math.floor(slice.length / 2);
+      chunks.push(...splitTextIntoSafeChunks(slice.slice(0, half), half));
+      chunks.push(...splitTextIntoSafeChunks(slice.slice(half), slice.length - half));
+    } else {
+      chunks.push(slice);
+    }
+  }
+  return chunks;
+}
+
 /**
  * Uploads markdown parts (either an array or a lazy streaming generator) to the
  * background IndexedDB store in <= 512 KB chunks, then initiates handoff with
@@ -59,13 +84,13 @@ export async function sendChunkedHandoff({
       continue;
     }
 
-    for (let offset = 0; offset < text.length; offset += chunkChars) {
+    const chunks = splitTextIntoSafeChunks(text, chunkChars);
+    for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
       if (signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
       }
-      const end = Math.min(offset + chunkChars, text.length);
-      const chunk = text.slice(offset, end);
-      const done = end >= text.length;
+      const chunk = chunks[cIdx];
+      const done = cIdx === chunks.length - 1;
       const res = await sendMessageFn({
         type: 'PHERO_PUT_HANDOFF_CHUNK',
         handoffId,
