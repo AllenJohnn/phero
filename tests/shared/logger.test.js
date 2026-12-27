@@ -11,6 +11,25 @@ describe('Logger Redaction & Default State', () => {
     expect(Logger.enabled).toBe(false);
   });
 
+  it('prints nothing containing message text, ids, or tokens during a normal run', () => {
+    Logger.setEnabled(false);
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    Logger.info('Captured message', {
+      id: 'msg-secret-uuid-999',
+      accessToken: 'eyJhbGciOiJIUzI1NiJ9',
+      text: 'Private conversation message text'
+    });
+    Logger.warn('Retry warning', {
+      id: 'msg-secret-uuid-999',
+      token: 'bearer-secret-xyz'
+    });
+
+    expect(logSpy).not.toHaveBeenCalled();
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
   it('redacts tokens, cookies, and message content from metadata', () => {
     Logger.setEnabled(true);
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
