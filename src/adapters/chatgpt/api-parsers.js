@@ -186,7 +186,11 @@ export function parseLegacyMappingPayload(data, options = {}) {
       id: m.id,
       parent: m.parent,
       parentIsRoot: m.parentIsRoot,
-      create_time: m.create_time
+      create_time: m.create_time,
+      role: m.raw?.author?.role,
+      ...(m.raw?.metadata?.is_visually_hidden_from_conversation
+        ? { metadata: { is_visually_hidden_from_conversation: true } }
+        : {})
     })),
     currentNode,
     tailMessageId: rawMessages.at(-1)?.id || null,
@@ -235,7 +239,11 @@ export function parseFlatMessagesPayload(rawMessages = [], meta = {}) {
     rawChain: dedupedRaw.map(m => ({
       id: m.id,
       parent: m.parent ?? null,
-      create_time: m.create_time
+      create_time: m.create_time,
+      role: m.author?.role,
+      ...(m.metadata?.is_visually_hidden_from_conversation
+        ? { metadata: { is_visually_hidden_from_conversation: true } }
+        : {})
     })),
     currentNode: meta.currentNode ?? null,
     branch: 'active',

@@ -68,7 +68,12 @@ describe('Capture chaos matrix (200 seeded runs, Part 3.4)', () => {
         stopReasonCode
       });
 
-      expect(res.status, `seed=${seed} fault=${fault}`).not.toBe('COMPLETE');
+      if (fault === 3) {
+        expect(res.status, `seed=${seed} fault=${fault}`).toBe('COMPLETE');
+        expect(res.checks.find(c => c.id === 'ORDER')?.status, `seed=${seed} fault=${fault}`).toBe('warning');
+      } else {
+        expect(res.status, `seed=${seed} fault=${fault}`).not.toBe('COMPLETE');
+      }
     }
   });
 });

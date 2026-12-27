@@ -1,5 +1,6 @@
 export const CHECK_STATUS = {
   PASS: 'pass',
+  WARNING: 'warning',
   FAIL: 'fail',
   UNKNOWN: 'unknown'
 };

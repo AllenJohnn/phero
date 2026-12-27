@@ -150,6 +150,8 @@ export function buildVerificationReport({
       ...(c.firstBreakIndex !== undefined ? { firstBreakIndex: c.firstBreakIndex } : {}),
       ...(c.firstDuplicateIndex !== undefined ? { firstDuplicateIndex: c.firstDuplicateIndex } : {}),
       ...(c.firstDecreasingIndex !== undefined ? { firstDecreasingIndex: c.firstDecreasingIndex } : {}),
+      ...(Array.isArray(c.anomalies) && c.anomalies.length > 0 ? { anomalies: c.anomalies } : {}),
+      ...(c.technicalDetail ? { technicalDetail: c.technicalDetail } : {}),
       detail: c.detail
     })),
     roleCounts: resolvedRoleCounts,

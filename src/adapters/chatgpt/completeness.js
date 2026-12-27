@@ -1,10 +1,62 @@
 import { COMPLETENESS } from '../../core/capture/result-contract.js';
 import { Logger } from '../../shared/logger.js';
 import { CHECK_STATUS, REASON_CODES, computeRoleCounts } from '../../core/capture/role-counts.js';
+import { sha256HexSync } from './verification-report.js';
 
 export { CHECK_STATUS, REASON_CODES, computeRoleCounts };
 
 const ROOT_LIKE_ROLES = new Set(['system']);
+const ORDER_TOLERANCE_SECONDS = 2;
+
+function getMessageRole(msg) {
+  return msg?.author?.role ?? msg?.role ?? null;
+}
+
+function isHiddenMessage(msg) {
+  return msg?.metadata?.is_visually_hidden_from_conversation === true;
+}
+
+function isVisibleUserOrAssistant(msg) {
+  if (!msg || isHiddenMessage(msg)) return false;
+  const role = getMessageRole(msg);
+  if (role === null || role === undefined || role === '') return true;
+  return role === 'user' || role === 'assistant';
+}
+
+function shortIdHashPrefix(id) {
+  if (id === null || id === undefined || id === '') return null;
+  return sha256HexSync(String(id)).slice(0, 12);
+}
+
+function normalizeToSeconds(raw) {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return null;
+  return raw >= 1e12 ? raw / 1000 : raw;
+}
+
+function orderChainByParentLinks(chainSource, currentNode) {
+  if (!Array.isArray(chainSource) || chainSource.length <= 1) return chainSource;
+  const byId = new Map();
+  for (const item of chainSource) {
+    if (!item?.id || byId.has(item.id)) return chainSource;
+    byId.set(item.id, item);
+  }
+  if (currentNode && byId.has(currentNode)) {
+    const ordered = [];
+    const visited = new Set();
+    let curr = currentNode;
+    while (curr && byId.has(curr) && !visited.has(curr)) {
+      visited.add(curr);
+      const node = byId.get(curr);
+      ordered.push(node);
+      curr = node.parent !== undefined ? node.parent : node.parent_id;
+    }
+    if (ordered.length === chainSource.length) {
+      ordered.reverse();
+      return ordered;
+    }
+  }
+  return chainSource;
+}
 
 function isRootOrSystemParent(firstMsg, knownNodeIds = new Set()) {
   if (!firstMsg) return false;
@@ -22,22 +74,39 @@ function isRootOrSystemParent(firstMsg, knownNodeIds = new Set()) {
 
 function getNumericTimestamp(msg) {
   const raw = msg?.create_time ?? msg?.timestamp;
-  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return null;
-  return raw;
+  return normalizeToSeconds(raw);
 }
 
 /**
  * Independently verifies ChatGPT capture completeness.
- * Returns { status, reasonCode, checks[], stats }.
+ * Returns { status, reasonCode, checks[], warnings[], stats }.
  */
 export function verifyCapture(capture = {}) {
   const rawChain = Array.isArray(capture.rawChain) ? capture.rawChain : [];
   const rawMessages = Array.isArray(capture.rawMessages) ? capture.rawMessages : [];
   const messages = Array.isArray(capture.messages) ? capture.messages : [];
-  const chainSource = rawChain.length > 0 ? rawChain : rawMessages;
+  const rawSource = rawChain.length > 0 ? rawChain : rawMessages;
+  const currentNode = capture.currentNode ?? null;
+  const chainSource = orderChainByParentLinks(rawSource, currentNode);
+
+  // Build role/hidden lookup from rawMessages if rawChain omits author/metadata
+  const rawById = new Map();
+  for (const rm of rawMessages) {
+    if (rm?.id) rawById.set(rm.id, rm);
+  }
+  const enrichForOrder = item => {
+    if (!item) return item;
+    const raw = item.id ? rawById.get(item.id) : null;
+    if (!raw) return item;
+    return {
+      ...item,
+      author: item.author ?? raw.author,
+      role: item.role ?? raw.role,
+      metadata: item.metadata ?? raw.metadata
+    };
+  };
 
   const hasPreviousPage = capture.hasPreviousPage;
-  const currentNode = capture.currentNode ?? null;
   const domTurnCount = typeof capture.domTurnCount === 'number' && Number.isFinite(capture.domTurnCount) && capture.domTurnCount > 0
     ? capture.domTurnCount
     : null;
@@ -254,32 +323,87 @@ export function verifyCapture(capture = {}) {
     }
 
     let lastTs = null;
+    let lastIdx = -1;
+    let lastMsg = null;
     let tsCount = 0;
-    let firstDecreasingIndex = -1;
+    let skippedNullCount = 0;
+    let ignoredNonVisibleAnomalyCount = 0;
+    let lastAnyTs = null;
+    const anomalies = [];
+
     for (let i = 0; i < chainSource.length; i++) {
-      const ts = getNumericTimestamp(chainSource[i]);
-      if (ts === null) continue;
+      const msg = enrichForOrder(chainSource[i]);
+      const rawTs = msg?.create_time ?? msg?.timestamp;
+      const ts = getNumericTimestamp(msg);
+
+      if (!isVisibleUserOrAssistant(msg)) {
+        if (ts !== null) {
+          if (lastAnyTs !== null && (ts < lastAnyTs - ORDER_TOLERANCE_SECONDS || (i + 1 < chainSource.length && getNumericTimestamp(enrichForOrder(chainSource[i + 1])) !== null && getNumericTimestamp(enrichForOrder(chainSource[i + 1])) < ts - ORDER_TOLERANCE_SECONDS))) {
+            ignoredNonVisibleAnomalyCount++;
+          }
+          lastAnyTs = ts;
+        }
+        continue;
+      }
+
+      if (ts === null) {
+        skippedNullCount++;
+        continue;
+      }
+
       tsCount++;
-      if (lastTs !== null && ts < lastTs) {
-        firstDecreasingIndex = i;
-        break;
+      lastAnyTs = ts;
+      if (lastTs !== null && lastTs - ts > ORDER_TOLERANCE_SECONDS) {
+        anomalies.push({
+          index: i,
+          prevIndex: lastIdx,
+          prevRole: getMessageRole(lastMsg) || 'unknown',
+          role: getMessageRole(msg) || 'unknown',
+          prevIdHashPrefix: shortIdHashPrefix(lastMsg?.id),
+          idHashPrefix: shortIdHashPrefix(msg?.id),
+          prevCreateTime: lastMsg?.create_time ?? lastMsg?.timestamp ?? null,
+          createTime: rawTs ?? null,
+          deltaSeconds: Number((ts - lastTs).toFixed(3))
+        });
       }
       lastTs = ts;
+      lastIdx = i;
+      lastMsg = msg;
     }
-    if (firstDecreasingIndex !== -1) {
+
+    if (anomalies.length > 0) {
       checks.push({
         id: 'ORDER',
-        status: CHECK_STATUS.FAIL,
+        status: CHECK_STATUS.WARNING,
         reasonCode: REASON_CODES.TIMESTAMP_DECREASING,
-        firstDecreasingIndex,
-        detail: `create_time decreased at index ${firstDecreasingIndex}.`
+        firstDecreasingIndex: anomalies[0].index,
+        anomalies,
+        detail: 'Some timestamps are out of order, but the message chain is intact',
+        technicalDetail: `create_time decreased by more than ${ORDER_TOLERANCE_SECONDS}s at index ${anomalies[0].index} (${anomalies.length} anomaly/anomalies).`
+      });
+    } else if (skippedNullCount > 0) {
+      checks.push({
+        id: 'ORDER',
+        status: CHECK_STATUS.WARNING,
+        reasonCode: chainSource.length > 1 && tsCount < 2 ? REASON_CODES.ORDER_UNKNOWN : REASON_CODES.OK,
+        detail: 'Some messages are missing timestamps, but the message chain is intact',
+        technicalDetail: `${skippedNullCount} visible message(s) had null, 0, or missing create_time.`
+      });
+    } else if (ignoredNonVisibleAnomalyCount > 0) {
+      checks.push({
+        id: 'ORDER',
+        status: CHECK_STATUS.WARNING,
+        reasonCode: REASON_CODES.OK,
+        detail: 'Some hidden or system messages had out-of-order timestamps and were ignored',
+        technicalDetail: `Ignored ${ignoredNonVisibleAnomalyCount} non-visible message(s) with out-of-order create_time.`
       });
     } else if (chainSource.length > 1 && tsCount < 2) {
       checks.push({
         id: 'ORDER',
-        status: CHECK_STATUS.UNKNOWN,
+        status: CHECK_STATUS.WARNING,
         reasonCode: REASON_CODES.ORDER_UNKNOWN,
-        detail: 'Insufficient create_time timestamps to verify ordering.'
+        detail: 'Some timestamps are unavailable, but the message chain is intact',
+        technicalDetail: 'Insufficient create_time timestamps to verify ordering.'
       });
     } else {
       checks.push({
@@ -382,8 +506,8 @@ export function verifyCapture(capture = {}) {
     });
   }
 
-  // Final status strictly determined by checks a-e (NO_DUPLICATES + ORDER count as e).
-  const coreIds = new Set(['PAGINATION_END', 'HEAD_IS_ROOT', 'TAIL_IS_CURRENT', 'CHAIN_INTEGRITY', 'NO_DUPLICATES', 'ORDER']);
+  // Final status strictly determined by checks a-e (excluding ORDER, which produces a warning when alone).
+  const coreIds = new Set(['PAGINATION_END', 'HEAD_IS_ROOT', 'TAIL_IS_CURRENT', 'CHAIN_INTEGRITY', 'NO_DUPLICATES']);
   const coreChecks = checks.filter(c => coreIds.has(c.id));
   const firstFail = coreChecks.find(c => c.status === CHECK_STATUS.FAIL);
   const firstUnknown = coreChecks.find(c => c.status === CHECK_STATUS.UNKNOWN);
@@ -411,10 +535,15 @@ export function verifyCapture(capture = {}) {
     reasonCode = REASON_CODES.OK;
   }
 
+  const warnings = checks
+    .filter(c => c.status === CHECK_STATUS.WARNING)
+    .map(c => c.detail);
+
   return {
     status,
     reasonCode,
     checks,
+    warnings,
     stats: {
       totalMessages: chainSource.length,
       roleCounts,

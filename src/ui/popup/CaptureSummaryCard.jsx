@@ -201,11 +201,11 @@ export const CaptureSummaryCard = ({
             <ul className="p-2 rounded bg-[#09090B] border border-[#1E1E22] space-y-1 text-[10px]">
               {checks.map(chk => (
                 <li key={chk.id} className="flex items-start gap-1.5">
-                  <span className={chk.status === 'pass' ? 'text-emerald-400' : chk.status === 'fail' ? 'text-amber-400' : 'text-zinc-400'}>
-                    {chk.status === 'pass' ? '✓' : chk.status === 'fail' ? '✕' : '?'}
+                  <span className={chk.status === 'pass' ? 'text-emerald-400' : (chk.status === 'fail' || chk.status === 'warning') ? 'text-amber-400' : 'text-zinc-400'}>
+                    {chk.status === 'pass' ? '✓' : chk.status === 'warning' ? '⚠' : chk.status === 'fail' ? '✕' : '?'}
                   </span>
                   <span className="text-[#D4D4D8]">
-                    <strong>{chk.id}</strong>: {chk.detail}
+                    <strong>{chk.id}</strong>{chk.status === 'warning' ? ' (warning)' : ''}: {chk.detail}
                   </span>
                 </li>
               ))}

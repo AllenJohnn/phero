@@ -261,7 +261,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         methodRanges,
         method: 'API'
       });
-      const warnings = verification.checks.filter(c => c.status === 'fail').map(c => c.detail);
+      const warnings = verification.checks.filter(c => c.status === 'fail' || c.status === 'warning').map(c => c.detail);
       return {
         ok: true,
         conversationId: legacyData.conversation_id || conversationId,
@@ -366,7 +366,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         methodRanges,
         method: 'API'
       });
-      const warnings = verification.checks.filter(c => c.status === 'fail').map(c => c.detail);
+      const warnings = verification.checks.filter(c => c.status === 'fail' || c.status === 'warning').map(c => c.detail);
       if (verification.status === 'COMPLETE') clearPartialCaptureResume(conversationId);
       onProgress?.({
         messagesCaptured: parsed.messages.length,
@@ -768,7 +768,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         trace
       });
 
-      const failDetails = verification.checks.filter(c => c.status === 'fail').map(c => c.detail);
+      const failDetails = verification.checks.filter(c => c.status === 'fail' || c.status === 'warning').map(c => c.detail);
       const allWarnings = [...new Set([...extraWarnings, ...failDetails])];
       const completeness = verification.status;
 

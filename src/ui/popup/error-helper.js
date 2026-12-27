@@ -129,7 +129,7 @@ const REASON_MESSAGES = {
   CHAIN_BROKEN: 'A parent link broke inside the captured sequence (a middle page may be missing).',
   CHAIN_UNKNOWN: 'Parent links were missing so chain continuity could not be proven.',
   DUPLICATE_IDS: 'Duplicate message IDs were detected in the capture.',
-  TIMESTAMP_DECREASING: 'Message timestamps went backward, indicating an ordering mismatch.',
+  TIMESTAMP_DECREASING: 'Some timestamps are out of order, but the message chain is intact.',
   ORDER_UNKNOWN: 'Not enough timestamps were provided to verify message order.',
   CURSOR_REPEATED: 'Could not load earlier pages because the provider returned the same page twice. Retry or use Import from export.',
   CURSOR_NO_PROGRESS: 'Could not load earlier messages from the provider. Retry or use Import from export.',

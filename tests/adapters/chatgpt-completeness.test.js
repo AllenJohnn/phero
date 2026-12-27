@@ -96,18 +96,100 @@ describe('ChatGPT verifyCapture completeness engine', () => {
     expect(chainCheck.firstBreakIndex).toBe(2);
   });
 
-  it('flags DUPLICATE_IDS and decreasing timestamps (tolerating equal timestamps)', () => {
+  it('flags DUPLICATE_IDS, tolerates 2s decrease, and returns COMPLETE with warning on larger timestamp decrease', () => {
     const equalTs = makeChain(3).map(m => ({ ...m, create_time: 1700000100 }));
     expect(verifyCapture({ rawChain: equalTs, hasPreviousPage: false, currentNode: 'm-2' }).status).toBe(COMPLETENESS.COMPLETE);
 
+    const withinTolerance = makeChain(3);
+    withinTolerance[2].create_time = withinTolerance[1].create_time - 2;
+    const tolRes = verifyCapture({ rawChain: withinTolerance, hasPreviousPage: false, currentNode: 'm-2' });
+    expect(tolRes.status).toBe(COMPLETENESS.COMPLETE);
+    expect(tolRes.checks.find(c => c.id === 'ORDER').status).toBe(CHECK_STATUS.PASS);
+
     const decreasing = makeChain(3);
     decreasing[2].create_time = decreasing[1].create_time - 5;
-    expect(verifyCapture({ rawChain: decreasing, hasPreviousPage: false, currentNode: 'm-2' }).reasonCode).toBe(REASON_CODES.TIMESTAMP_DECREASING);
+    const decRes = verifyCapture({ rawChain: decreasing, hasPreviousPage: false, currentNode: 'm-2' });
+    expect(decRes.status).toBe(COMPLETENESS.COMPLETE);
+    expect(decRes.reasonCode).toBe(REASON_CODES.OK);
+    const orderCheck = decRes.checks.find(c => c.id === 'ORDER');
+    expect(orderCheck.status).toBe(CHECK_STATUS.WARNING);
+    expect(orderCheck.reasonCode).toBe(REASON_CODES.TIMESTAMP_DECREASING);
+    expect(orderCheck.detail).toBe('Some timestamps are out of order, but the message chain is intact');
+    expect(orderCheck.anomalies).toHaveLength(1);
+    expect(orderCheck.anomalies[0]).toMatchObject({
+      index: 2,
+      prevRole: 'assistant',
+      role: 'user'
+    });
+    expect(orderCheck.anomalies[0].idHashPrefix).toMatch(/^[a-f0-9]{12}$/);
+    expect(orderCheck.anomalies[0].prevIdHashPrefix).toMatch(/^[a-f0-9]{12}$/);
 
     const dup = makeChain(3);
     dup.push({ id: 'm-1', parent: 'm-2', create_time: 1700000999 });
     const dupRes = verifyCapture({ rawChain: dup, hasPreviousPage: false, currentNode: 'm-1' });
+    expect(dupRes.status).toBe(COMPLETENESS.PARTIAL);
     expect(dupRes.checks.find(c => c.id === 'NO_DUPLICATES').reasonCode).toBe(REASON_CODES.DUPLICATE_IDS);
+  });
+
+  it('ignores hidden system message with later create_time at index 4 and returns COMPLETE with warning', () => {
+    const rawChain = makeChain(6);
+    rawChain[4] = {
+      id: 'm-4',
+      parent: 'm-3',
+      author: { role: 'system' },
+      metadata: { is_visually_hidden_from_conversation: true },
+      create_time: 1700009999
+    };
+    const res = verifyCapture({
+      rawChain,
+      rawMessages: rawChain,
+      hasPreviousPage: false,
+      currentNode: 'm-5'
+    });
+    expect(res.status).toBe(COMPLETENESS.COMPLETE);
+    expect(res.checks.find(c => c.id === 'ORDER').status).toBe(CHECK_STATUS.WARNING);
+  });
+
+  it('returns COMPLETE with warning when messages have null or 0 timestamps', () => {
+    const rawChain = makeChain(4);
+    rawChain[1].create_time = null;
+    rawChain[2].create_time = 0;
+    const res = verifyCapture({
+      rawChain,
+      rawMessages: rawChain,
+      hasPreviousPage: false,
+      currentNode: 'm-3'
+    });
+    expect(res.status).toBe(COMPLETENESS.COMPLETE);
+    expect(res.checks.find(c => c.id === 'ORDER').status).toBe(CHECK_STATUS.WARNING);
+  });
+
+  it('fixes swapped pair at merged API+DOM boundary by walking parent chain from current_node', () => {
+    const chain = makeChain(5);
+    // Swap indices 2 and 3 (boundary) in insertion order while parent links remain valid
+    const swapped = [chain[0], chain[1], chain[3], chain[2], chain[4]];
+    const res = verifyCapture({
+      rawChain: swapped,
+      rawMessages: swapped,
+      hasPreviousPage: false,
+      currentNode: 'm-4'
+    });
+    expect(res.status).toBe(COMPLETENESS.COMPLETE);
+    expect(res.checks.find(c => c.id === 'CHAIN_INTEGRITY').status).toBe(CHECK_STATUS.PASS);
+    expect(res.checks.find(c => c.id === 'ORDER').status).toBe(CHECK_STATUS.PASS);
+  });
+
+  it('reports PARTIAL with CHAIN_BROKEN on a real chain break even if timestamps are valid', () => {
+    const chain = makeChain(5);
+    chain[3].parent = 'non-existent-parent';
+    const res = verifyCapture({
+      rawChain: chain,
+      rawMessages: chain,
+      hasPreviousPage: false,
+      currentNode: 'm-4'
+    });
+    expect(res.status).toBe(COMPLETENESS.PARTIAL);
+    expect(res.reasonCode).toBe(REASON_CODES.CHAIN_BROKEN);
   });
 
   it('handles CURSOR_PROGRESS limits and COUNT_CONSISTENCY rules', () => {
