@@ -1,7 +1,25 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { launchExtensionContext, installProviderRoutes } from './extension-harness.js';
-import { buildChatGptApiPageHtml } from './mock-pages.js';
+import {
+  launchExtensionContext,
+  installProviderRoutes,
+  ensureMockDestinationLoaded,
+  triggerFloatingPillHandoff
+} from './extension-harness.js';
+import { buildChatGptApiPageHtml, buildDestinationMockPageHtml } from './mock-pages.js';
+
+function createSmallApiChat() {
+  const now = Math.floor(Date.now() / 1000) - 600;
+  return {
+    title: 'Banner Visual Check',
+    current_node: 'msg-2',
+    page_info: { has_previous_page: false, start_cursor: null },
+    messages: [
+      { id: 'msg-1', author: { role: 'user' }, create_time: now, parent: null, content: { content_type: 'text', parts: ['Hello Claude. ' + 'x'.repeat(80000)] } },
+      { id: 'msg-2', author: { role: 'assistant' }, create_time: now + 5, parent: 'msg-1', content: { content_type: 'text', parts: ['Hi there! ' + 'y'.repeat(80000)] } }
+    ]
+  };
+}
 
 async function checkAxeNoBlocking(page, label) {
   const results = await new AxeBuilder({ page })
@@ -34,7 +52,7 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
         // Axe audit: empty/idle state
         await checkAxeNoBlocking(page, `popup-idle-${theme}`);
         await expect(page.locator('main')).toHaveScreenshot(`popup-idle-${theme}.png`, {
-          maxDiffPixelRatio: 0.04
+          animations: 'disabled'
         });
 
         // Keyboard path: Tab reaches Settings button with visible focus
@@ -49,7 +67,7 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
         await applyTheme(page, theme);
         await checkAxeNoBlocking(page, `popup-settings-${theme}`);
         await expect(page.locator('main')).toHaveScreenshot(`popup-settings-${theme}.png`, {
-          maxDiffPixelRatio: 0.04
+          animations: 'disabled'
         });
 
         // Switch theme selector in Options works & Escape closes Settings
@@ -107,7 +125,7 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
             if (width === 1280) {
               const pillEl = page.locator('#phero-floating-host button[aria-label*="Continue conversation"]').first();
               await expect(pillEl).toHaveScreenshot(`pill-${theme}.png`, {
-                maxDiffPixelRatio: 0.04
+                animations: 'disabled'
               });
             }
           }
@@ -214,10 +232,114 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
 
           await checkAxeNoBlocking(page, `popup-${st.name}-${theme}`);
           await expect(page.locator('main')).toHaveScreenshot(`popup-${st.name}-${theme}.png`, {
-            maxDiffPixelRatio: 0.04
+            animations: 'disabled'
           });
           await page.close();
         }
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  test('destination loading and warning banners pass axe-core and match visual baselines (dark & light)', async () => {
+    const { context, serviceWorker, close } = await launchExtensionContext();
+    let serveComposer = false;
+    try {
+      await installProviderRoutes(context, url => {
+        if (url === 'https://chatgpt.com/c/banner-visual') {
+          return { body: buildChatGptApiPageHtml({ title: 'Banner Visual Check' }) };
+        }
+        if (url === 'https://chatgpt.com/api/auth/session') {
+          return { contentType: 'application/json', body: { accessToken: 'tok-e2e' } };
+        }
+        if (url.startsWith('https://chatgpt.com/backend-api/conversations/banner-visual')) {
+          return { contentType: 'application/json', body: createSmallApiChat() };
+        }
+        if (url.startsWith('https://claude.ai/new')) {
+          if (!serveComposer) {
+            return { body: '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><title>Claude</title></head><body><main><p>Loading composer…</p></main></body></html>' };
+          }
+          return { body: buildDestinationMockPageHtml({ provider: 'claude', attachMode: 'input' }) };
+        }
+        return { status: 404, body: '' };
+      });
+
+      const sourcePage = await context.newPage();
+      await sourcePage.setViewportSize({ width: 1280, height: 720 });
+      await sourcePage.goto('https://chatgpt.com/c/banner-visual');
+
+      const destPagePromise = context.waitForEvent('page', { timeout: 20000 });
+      await triggerFloatingPillHandoff(sourcePage, 'Claude');
+      const destPage = await destPagePromise;
+      await destPage.setViewportSize({ width: 1280, height: 720 });
+      await destPage.waitForLoadState('domcontentloaded').catch(() => {});
+      const hasMarker = await destPage.evaluate(() => document.body?.textContent?.includes('Loading composer')).catch(() => false);
+      if (!hasMarker) {
+        await destPage.goto('https://claude.ai/new', { waitUntil: 'domcontentloaded' });
+      }
+
+      // 1. Real loading banner ("Preparing Claude…") while waiting for composer
+      await destPage.waitForSelector('#phero-injection-banner-host', { state: 'attached', timeout: 15000 });
+      await destPage.waitForFunction(() => {
+        const text = document.getElementById('phero-injection-banner-host')?.shadowRoot?.textContent || '';
+        return text.includes('Preparing Claude');
+      }, null, { timeout: 5000 });
+
+      for (const theme of ['dark', 'light']) {
+        await destPage.evaluate(t => {
+          document.getElementById('phero-injection-banner-host')?.setAttribute('data-theme', t);
+        }, theme);
+        const expectedBg = theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(17, 17, 19)';
+        await destPage.waitForFunction(bg => {
+          const el = document.getElementById('phero-injection-banner-host')?.shadowRoot?.querySelector('.banner');
+          return el && getComputedStyle(el).backgroundColor === bg;
+        }, expectedBg, { timeout: 2000 });
+        await checkAxeNoBlocking(destPage, `banner-loading-${theme}`);
+        const bannerEl = destPage.locator('#phero-injection-banner-host .banner').first();
+        await expect(bannerEl).toHaveScreenshot(`banner-loading-${theme}.png`, {
+          animations: 'disabled'
+        });
+      }
+
+      // 2. Real warning fallback banner when IDB chunks are missing on a composer-ready destination
+      serveComposer = true;
+      await serviceWorker.evaluate(async () => {
+        await new Promise((resolve, reject) => {
+          const req = indexedDB.open('phero_handoff_db', 1);
+          req.onsuccess = () => {
+            const db = req.result;
+            const tx = db.transaction('handoff_blobs', 'readwrite');
+            tx.objectStore('handoff_blobs').clear();
+            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.onerror = () => { db.close(); reject(tx.error); };
+          };
+          req.onerror = () => reject(req.error);
+        });
+      });
+
+      await destPage.goto('https://claude.ai/new', { waitUntil: 'domcontentloaded' });
+      await ensureMockDestinationLoaded(destPage, 'https://claude.ai/new');
+      await destPage.waitForSelector('#phero-injection-banner-host', { state: 'attached', timeout: 15000 });
+      await destPage.waitForFunction(() => {
+        const text = document.getElementById('phero-injection-banner-host')?.shadowRoot?.textContent || '';
+        return text.includes('Automatic Placement Incomplete');
+      }, null, { timeout: 8000 });
+
+      for (const theme of ['dark', 'light']) {
+        await destPage.evaluate(t => {
+          document.getElementById('phero-injection-banner-host')?.setAttribute('data-theme', t);
+        }, theme);
+        const expectedBg = theme === 'light' ? 'rgb(255, 251, 235)' : 'rgb(58, 28, 4)';
+        await destPage.waitForFunction(bg => {
+          const el = document.getElementById('phero-injection-banner-host')?.shadowRoot?.querySelector('.modal');
+          return el && getComputedStyle(el).backgroundColor === bg;
+        }, expectedBg, { timeout: 2000 });
+        await checkAxeNoBlocking(destPage, `banner-warning-${theme}`);
+        const modalEl = destPage.locator('#phero-injection-banner-host .modal').first();
+        await expect(modalEl).toHaveScreenshot(`banner-warning-${theme}.png`, {
+          animations: 'disabled'
+        });
       }
     } finally {
       await close();

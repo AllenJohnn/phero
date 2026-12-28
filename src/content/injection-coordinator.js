@@ -344,7 +344,7 @@ export class InjectionCoordinator {
         button:disabled{opacity:.6;cursor:not-allowed}
         .btn-dismiss{background:transparent;color:var(--phero-text-primary)}
         .btn-download,.btn-copy{background:var(--phero-surface);color:var(--phero-text-primary);border-color:var(--phero-border-hover)}
-        .btn-retry{background:var(--phero-warn-border);color:#FFFFFF;font-weight:var(--phero-weight-semibold)}
+        .btn-retry{background:var(--phero-warn-border);color:var(--phero-bg);font-weight:var(--phero-weight-semibold)}
       </style>
       <div class="modal" role="alert" aria-live="assertive" data-banner-type="warning">
         <div class="title">Automatic Placement Incomplete</div>
