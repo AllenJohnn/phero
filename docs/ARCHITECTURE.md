@@ -108,3 +108,13 @@ flowchart TD
     Drift --> Report
     Banner --> Report
 ```
+
+## 7. UI Layer, Design Tokens & Isolation (v0.6.0)
+
+- **Single-source tokens (`src/ui/styles/tokens.css`)**: Defines spacing, radii, typography (`InterVariable`), motion (`120 ms` fast / `180 ms` base), elevation, and dark/light palettes tuned for WCAG AA (`>= 4.5:1` text contrast), plus `prefers-contrast: more` and `prefers-reduced-motion: reduce`.
+- **Theme resolution (`src/ui/styles/theme.js`)**: Supports `'system'` (default), `'dark'`, and `'light'` stored in settings (`schemaVersion: 3` migration), applying `data-theme` on the popup root and Shadow DOM hosts with live OS-theme subscription.
+- **Local variable font (`public/fonts/InterVariable-Latin.woff2`)**: Latin-only subset (`49,084 B`, OFL) served strictly from `dist/fonts/` to the popup (zero CDN requests, zero bloat in `dist/content.js`).
+- **Shared primitives (`src/ui/components/primitives.jsx`)**: `Button`, `Card`, `Badge`, `ProgressBar`, `Disclosure`, and `Toast` shared across popup panels.
+- **Shadow DOM isolation**: `FloatingPill`, `QuickSwitcher`, and destination banners import `tokens.css?inline` into their Shadow DOM root so host-page CSS cannot leak in or out.
+- **Performance & accessibility**: `CaptureProgressPanel` and `CaptureSummaryCard` are memoized; non-urgent progress events are throttled to `<= 4/s` (`250 ms`) in both popup and pill; popup announces state changes via an `sr-only` `aria-live="polite"` region.
+- **Visual baselines**: Committed dark/light screenshots for popup states (`idle`, `settings`, `capturing`, `complete`, `partial`, `error`) and the floating pill live under `tests/e2e/a11y-and-layout.spec.js-snapshots/`.

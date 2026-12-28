@@ -198,3 +198,21 @@ Run `npm run build` and load `dist/` as an unpacked extension in `chrome://exten
 4. **Double-attach & late-chip check**:
    - Trigger file handoff to a slow destination tab where the attachment chip takes ~3 seconds to render after file input `change`, and confirm it attaches once via `input` (no fallback duplicate via `paste`/`drop`).
    - Re-trigger attachment for the same filename in the same tab session and verify no duplicate file chip is added.
+
+---
+
+## 10. v0.6.0 UI, Theming, Accessibility & Visual Polish Checks
+
+1. **Dark, Light & System themes**:
+   - Open Settings → **Theme**, switch between **System (default)**, **Dark**, and **Light**, and verify the popup and in-page floating pill/banners update immediately and persist across popup reopen.
+   - Change the OS color scheme with **System** selected and confirm both popup and pill follow automatically.
+2. **Keyboard-only navigation**:
+   - Open the popup with `Alt+Shift+P` (or toolbar click), press `Tab` through destinations, Settings, Details disclosure, and error/progress controls; confirm a visible focus ring on every interactive control, `Escape` closes Settings, and `Finish now` / `Cancel` remain reachable during capture.
+3. **Reduced motion**:
+   - Enable reduced motion in OS/DevTools (`prefers-reduced-motion: reduce`), open the popup and trigger capture/hover/disclosure toggles; confirm transitions and progress shimmer stop cleanly.
+4. **Responsive viewports (`768 px` and `1280 px`)**:
+   - On ChatGPT, Claude, and Gemini at both `768 px` and `1280 px` widths, confirm the floating pill and destination banners stay readable, never overlap the composer/send button, and match host isolation (no broken fonts/styles from host CSS).
+5. **ChatGPT-to-Claude handoff**:
+   - Capture a multi-turn ChatGPT thread, verify the verdict-first summary card (`COMPLETE` / `PARTIAL` / `UNKNOWN`, counts separated, hashes inside **Details**), click **Claude**, and verify smooth progress updates (`<= 4/s`), clear stage labels, clean attachment banner, and zero automatic Send.
+6. **Visual baselines reference**:
+   - Committed Playwright screenshots for popup (`idle`, `settings`, `capturing`, `complete`, `partial`, `error`) and pill (dark & light) are stored in `tests/e2e/a11y-and-layout.spec.js-snapshots/`.

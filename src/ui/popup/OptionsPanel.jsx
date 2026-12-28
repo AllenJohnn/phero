@@ -21,7 +21,7 @@ export const OptionsPanel = ({
   onClearAllData,
   onCopyFullTestReport,
   onClose,
-  version = '0.5.2'
+  version = '0.6.0'
 }) => {
   const [copiedReport, setCopiedReport] = React.useState(false);
   const handleExportSettings = () => {

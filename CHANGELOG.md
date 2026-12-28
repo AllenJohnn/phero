@@ -2,6 +2,29 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.6.0] — 2026-12-28
+
+### Added
+- **Shared Design Tokens, Theming & Bundled Typography (`tokens.css`, `theme.js`, `public/fonts/InterVariable-Latin.woff2`)**:
+  - Single-source CSS custom properties for color, spacing, radii, typography, motion (`120 ms` / `180 ms`), and elevation shared by the popup and Shadow DOM pill/banners.
+  - Added **Theme** selector in Settings (`System` default / `Dark` / `Light`) persisted via `schemaVersion: 3` migration, with `prefers-contrast: more` and `prefers-reduced-motion: reduce` support.
+  - Bundled Latin-only variable Inter woff2 (`49,084 B`, OFL) locally inside `dist/fonts/` for the popup (zero CDN, zero network requests, not included in `content.js`).
+- **Shared UI Primitives (`src/ui/components/primitives.jsx`)**: Extracted `Button`, `Card`, `Badge`, `ProgressBar`, `Disclosure`, and `Toast` backed by design tokens.
+- **Accessibility & Visual Regression Suite (`tests/e2e/a11y-and-layout.spec.js`)**:
+  - Added `@axe-core/playwright` (`wcag2a`, `wcag2aa`, explicit `color-contrast` check) across popup states (`idle`, `settings`, `capturing`, `complete`, `partial`, `error`) in dark and light themes, plus floating pill checks at `768 px` and `1280 px` and overlap checks at `360 / 768 / 1280 px`.
+  - Verified keyboard `Tab` focus and `Escape` dismissal; added committed Playwright screenshot baselines (`maxDiffPixelRatio: 0.04`) under `tests/e2e/a11y-and-layout.spec.js-snapshots/`.
+- **Research & Performance Docs**: Added `docs/RESEARCH-UI-2026-12.md` and `docs/PERFORMANCE.md` (popup load, `document_idle` pill mount, 5,000-message heap delta & long-task measurements, and bundle sizes).
+
+### Changed
+- **Popup Information Hierarchy & Polish**: Clear single primary action per state, verdict-first `CaptureSummaryCard` (`COMPLETE` / `PARTIAL` / `UNKNOWN`) with hashes/checks inside a `Details` disclosure, determinate/indeterminate `ProgressBar` with stage labels (`legacy_cross_check`), sanitized error display without raw stack traces, empty/first-run states, stable `min-h-[340px]` popup height, and `aria-live="polite"` status announcer.
+- **Shadow DOM Isolation & Size Discipline**: Migrated `FloatingPill`, `QuickSwitcher`, and destination banners (`injection-coordinator.js`) to compact shared `tokens.css?inline` classes synced to `data-theme`. Popup CSS shrank **-18.8%** (`23.5 kB` → `19.15 kB`); `dist/content.js` remained under budget (`326,943 B` / `331,279 B` max).
+- **Progress Throttling & Memoization**: Throttled non-urgent capture progress updates to `<= 4/s` (`250 ms`) in both `Popup.jsx` and `FloatingPill.jsx`, and wrapped `CaptureProgressPanel` and `CaptureSummaryCard` in `React.memo`.
+
+### Fixed
+- **Dark-Mode Link Contrast & Definition List Semantics**: Updated `Show tips again` (`OptionsPanel.jsx`) and `Re-check` (`PopupDiagnosticsBar.jsx`) to `var(--phero-focus-ring)` for `>= 4.5:1` contrast in both themes, and moved visible breakdown text inside `<dd>` in `CaptureSummaryCard.jsx` to satisfy axe `definition-list`.
+- **Flaky Test & Unhandled Observer Hygiene**: Stopped leaked first-turn `MutationObserver` and 15 s timer in `diagnostics-bridge.js` (with document guard and lifecycle cleanup in `content/index.js` and `content-lifecycle.test.js`), and stubbed JSDOM `scrollTo`/`scrollBy`/`scrollIntoView`/`matchMedia` in `tests/setup.js`. Verified **10/10** consecutive `npm test` runs green with zero scroll/document warnings.
+- **E2E Non-Local Host Isolation**: Tightened `tests/e2e/extension-harness.js` with `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1`, initiator logging, and a Playwright test confirming unrouted non-local hosts are blocked in both pages and the extension service worker.
+
 ## [0.5.2] — 2026-12-28
 
 ### Fixed
