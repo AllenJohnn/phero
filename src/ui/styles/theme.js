@@ -15,6 +15,19 @@ export function applyThemeAttribute(el, pref = 'system') {
   return resolved;
 }
 
+export function ensureInterFontLoaded(doc = typeof document !== 'undefined' ? document : null) {
+  if (!doc?.head || doc.getElementById('phero-font-face')) return;
+  const getURL = globalThis.chrome?.runtime?.getURL;
+  if (typeof getURL !== 'function') return;
+  try {
+    const fontUrl = getURL('fonts/InterVariable-Latin.woff2');
+    const style = doc.createElement('style');
+    style.id = 'phero-font-face';
+    style.textContent = `@font-face{font-family:"InterVariable";src:url("${fontUrl}") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}`;
+    doc.head.appendChild(style);
+  } catch {}
+}
+
 export function watchSystemTheme(onChange) {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return () => {};

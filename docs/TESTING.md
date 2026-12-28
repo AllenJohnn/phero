@@ -44,6 +44,14 @@ Switched `manifest.json` `content_scripts[0].run_at` from `"document_start"` to 
 - Verified against mock ChatGPT pages (`chatgpt-capture.spec.js`): pill attaches and captures 1,500-message paginated API chat + top-of-chat seeded DOM fallback cleanly in **8.1s** combined (2/2 passing).
 - Full page-load CWV delta on live ChatGPT/Claude/Gemini tabs remains a manual browser check (`MANUAL_QA.md`).
 
+## Visual Baselines & Accessibility (`tests/e2e/a11y-and-layout.spec.js`)
+- `InterVariable` (`public/fonts/InterVariable-Latin.woff2`) is bundled and loaded across the popup (`tailwind.config.js` + `src/ui/styles/index.css`) and content-script Shadow DOMs (`manifest.json` `web_accessible_resources` + `ensureInterFontLoaded()` in `mount.js` and `injection-coordinator.js`).
+- The spec waits for `document.fonts.ready` (and forces `InterVariable` loading) before taking screenshots.
+- All `toHaveScreenshot` assertions capture fixed viewport sizes with fixed integer `clip` rectangles instead of element bounding boxes so PNG dimensions are identical across OSes (`popup-idle`: `340x520`, `popup-settings`: `340x1200`, popup states: `340x860`, `pill`: `220x70`, `banner-loading`: `220x70`, `banner-warning`: `380x200`).
+- **Canonical baseline OS:** `win32` (Windows). Currently `toHaveScreenshot` assertions run only when `process.platform === VISUAL_BASELINE_PLATFORM` (`'win32'`, overridable via `PHERO_VISUAL_BASELINE_PLATFORM`) so cross-OS font rasterization (DirectWrite vs. FreeType) and native `<select>`/`<input>` rendering do not break Linux runs.
+- `axe-core` (dark & light, WCAG 2A/2AA), keyboard (`Tab` focus + `Escape` close), and responsive layout overlap (`360`/`768`/`1280px`) checks run on **every OS**.
+- To switch canonical baselines to Linux: regenerate with `npm run test:e2e:update -- tests/e2e/a11y-and-layout.spec.js` inside Linux (e.g. `mcr.microsoft.com/playwright` Docker image or WSL with Node + Chromium deps installed), update `VISUAL_BASELINE_PLATFORM` in `tests/e2e/a11y-and-layout.spec.js` to `'linux'`, and commit the updated PNGs under `tests/e2e/a11y-and-layout.spec.js-snapshots/`.
+
 ## Current Verified Counts (v0.5.1)
 - `npm test`: **71 test files, 303 tests passing** (100% passing on Windows).
 - `npm run test:e2e`: **26/26 Playwright E2E tests passing** (without `"tabs"` permission, `run_at: "document_idle"`).

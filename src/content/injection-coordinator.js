@@ -4,7 +4,7 @@ import { fetchChunkedMarkdownParts, HANDOFF_FETCH_TIMEOUT_MS } from '../core/sto
 import { attachMarkdownFiles, triggerMarkdownDownloads } from '../shared/file-attach.js';
 import { formatMissingSelectorBanner } from '../core/drift/selector-health.js';
 import { getSettings } from '../core/storage/settings.js';
-import { applyThemeAttribute } from '../ui/styles/theme.js';
+import { applyThemeAttribute, ensureInterFontLoaded } from '../ui/styles/theme.js';
 import tokensCss from '../ui/styles/tokens.css?inline';
 
 const INJECTION_BANNER_ID = 'phero-injection-banner-host';
@@ -276,6 +276,7 @@ export class InjectionCoordinator {
   }
   static showStatusBanner(text, type, doc = document, { persistent = false } = {}) {
     this.removeBanner(doc);
+    ensureInterFontLoaded(doc);
     const host = doc.createElement('div');
     host.id = INJECTION_BANNER_ID;
     applyThemeAttribute(host, 'system');
@@ -316,6 +317,7 @@ export class InjectionCoordinator {
     } = options;
     const host = doc.createElement('div');
     host.id = INJECTION_BANNER_ID;
+    ensureInterFontLoaded(doc);
     applyThemeAttribute(host, 'system');
     getSettings().then(s => applyThemeAttribute(host, s?.theme || 'system')).catch(() => {});
     doc.body.appendChild(host);

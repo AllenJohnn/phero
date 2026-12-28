@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { FloatingPill } from './FloatingPill.jsx';
 import { Logger } from '../../shared/logger.js';
 import { getSettings } from '../../core/storage/settings.js';
-import { applyThemeAttribute, watchSystemTheme } from '../styles/theme.js';
+import { applyThemeAttribute, ensureInterFontLoaded, watchSystemTheme } from '../styles/theme.js';
 import tokensCss from '../styles/tokens.css?inline';
 
 const SHADOW_HOST_ID = 'phero-floating-host';
@@ -48,6 +48,7 @@ export function mountFloatingPill(sourceProvider) {
   const existing = document.getElementById(SHADOW_HOST_ID);
   if (existing) existing.remove();
 
+  ensureInterFontLoaded(document);
   const host = document.createElement('div');
   host.id = SHADOW_HOST_ID;
   document.body.appendChild(host);

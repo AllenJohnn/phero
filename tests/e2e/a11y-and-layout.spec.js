@@ -31,11 +31,48 @@ async function checkAxeNoBlocking(page, label) {
   expect(blocking, `${label}: ${JSON.stringify(blocking, null, 2)}`).toEqual([]);
 }
 
+async function waitForFontsReady(page) {
+  await page.evaluate(async () => {
+    if (document.fonts?.ready) {
+      await document.fonts.ready;
+    }
+    const interFonts = [...(document.fonts || [])].filter(f => f.family.replace(/['"]/g, '') === 'InterVariable');
+    if (interFonts.length > 0 && interFonts.every(f => f.status !== 'loaded')) {
+      await Promise.allSettled(interFonts.map(f => f.load()));
+    }
+  });
+}
+
 async function applyTheme(page, theme) {
   await page.evaluate(t => {
     document.documentElement.setAttribute('data-theme', t);
   }, theme);
+  await waitForFontsReady(page);
   await page.waitForTimeout(250);
+}
+
+const POPUP_CLIPS = {
+  idle: { x: 0, y: 0, width: 340, height: 520 },
+  settings: { x: 0, y: 0, width: 340, height: 1200 },
+  state: { x: 0, y: 0, width: 340, height: 860 }
+};
+
+const PILL_CLIP = { x: 1060, y: 650, width: 220, height: 70 };
+const BANNER_LOADING_CLIP = { x: 1060, y: 0, width: 220, height: 70 };
+const BANNER_WARNING_CLIP = { x: 900, y: 0, width: 380, height: 200 };
+
+const VISUAL_BASELINE_PLATFORM = process.env.PHERO_VISUAL_BASELINE_PLATFORM || 'win32';
+const SHOULD_CHECK_VISUAL_BASELINES = process.platform === VISUAL_BASELINE_PLATFORM;
+
+async function expectVisualBaseline(page, name, clip) {
+  await waitForFontsReady(page);
+  if (!SHOULD_CHECK_VISUAL_BASELINES) {
+    return;
+  }
+  await expect(page).toHaveScreenshot(name, {
+    animations: 'disabled',
+    clip
+  });
 }
 
 test.describe('Accessibility (axe-core), keyboard, visual regression & responsive layout', () => {
@@ -51,9 +88,7 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
 
         // Axe audit: empty/idle state
         await checkAxeNoBlocking(page, `popup-idle-${theme}`);
-        await expect(page.locator('main')).toHaveScreenshot(`popup-idle-${theme}.png`, {
-          animations: 'disabled'
-        });
+        await expectVisualBaseline(page, `popup-idle-${theme}.png`, POPUP_CLIPS.idle);
 
         // Keyboard path: Tab reaches Settings button with visible focus
         await page.keyboard.press('Tab');
@@ -64,11 +99,10 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
         const settingsBtn = page.locator('button[aria-label*="settings" i]').first();
         await settingsBtn.click();
         await page.waitForSelector('[aria-label="PHERO Settings"]', { timeout: 3000 });
+        await page.setViewportSize({ width: 340, height: 1200 });
         await applyTheme(page, theme);
         await checkAxeNoBlocking(page, `popup-settings-${theme}`);
-        await expect(page.locator('main')).toHaveScreenshot(`popup-settings-${theme}.png`, {
-          animations: 'disabled'
-        });
+        await expectVisualBaseline(page, `popup-settings-${theme}.png`, POPUP_CLIPS.settings);
 
         // Switch theme selector in Options works & Escape closes Settings
         await page.keyboard.press('Escape');
@@ -121,12 +155,10 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
               const btn = host?.shadowRoot?.querySelector('.phero-pill');
               return !btn || getComputedStyle(btn).backgroundColor === bg;
             }, expectedBg, { timeout: 2000 });
+            await waitForFontsReady(page);
             await checkAxeNoBlocking(page, `pill-${width}-${theme}`);
             if (width === 1280) {
-              const pillEl = page.locator('#phero-floating-host button[aria-label*="Continue conversation"]').first();
-              await expect(pillEl).toHaveScreenshot(`pill-${theme}.png`, {
-                animations: 'disabled'
-              });
+              await expectVisualBaseline(page, `pill-${theme}.png`, PILL_CLIP);
             }
           }
         }
@@ -191,7 +223,7 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
       for (const st of states) {
         for (const theme of ['dark', 'light']) {
           const page = await context.newPage();
-          await page.setViewportSize({ width: 340, height: 640 });
+          await page.setViewportSize({ width: 340, height: 860 });
           await page.addInitScript(({ mockState, mockTheme }) => {
             const origQuery = chrome?.tabs?.query?.bind(chrome.tabs);
             const origSend = chrome?.tabs?.sendMessage?.bind(chrome.tabs);
@@ -231,9 +263,7 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
           }
 
           await checkAxeNoBlocking(page, `popup-${st.name}-${theme}`);
-          await expect(page.locator('main')).toHaveScreenshot(`popup-${st.name}-${theme}.png`, {
-            animations: 'disabled'
-          });
+          await expectVisualBaseline(page, `popup-${st.name}-${theme}.png`, POPUP_CLIPS.state);
           await page.close();
         }
       }
@@ -295,11 +325,9 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
           const el = document.getElementById('phero-injection-banner-host')?.shadowRoot?.querySelector('.banner');
           return el && getComputedStyle(el).backgroundColor === bg;
         }, expectedBg, { timeout: 2000 });
+        await waitForFontsReady(destPage);
         await checkAxeNoBlocking(destPage, `banner-loading-${theme}`);
-        const bannerEl = destPage.locator('#phero-injection-banner-host .banner').first();
-        await expect(bannerEl).toHaveScreenshot(`banner-loading-${theme}.png`, {
-          animations: 'disabled'
-        });
+        await expectVisualBaseline(destPage, `banner-loading-${theme}.png`, BANNER_LOADING_CLIP);
       }
 
       // 2. Real warning fallback banner when IDB chunks are missing on a composer-ready destination
@@ -335,11 +363,9 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
           const el = document.getElementById('phero-injection-banner-host')?.shadowRoot?.querySelector('.modal');
           return el && getComputedStyle(el).backgroundColor === bg;
         }, expectedBg, { timeout: 2000 });
+        await waitForFontsReady(destPage);
         await checkAxeNoBlocking(destPage, `banner-warning-${theme}`);
-        const modalEl = destPage.locator('#phero-injection-banner-host .modal').first();
-        await expect(modalEl).toHaveScreenshot(`banner-warning-${theme}.png`, {
-          animations: 'disabled'
-        });
+        await expectVisualBaseline(destPage, `banner-warning-${theme}.png`, BANNER_WARNING_CLIP);
       }
     } finally {
       await close();

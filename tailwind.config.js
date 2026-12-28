@@ -28,6 +28,7 @@ export default {
       },
       fontFamily: {
         sans: [
+          '"InterVariable"',
           'Inter',
           '-apple-system',
           'BlinkMacSystemFont',
