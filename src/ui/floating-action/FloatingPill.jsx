@@ -35,6 +35,7 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [pillPos, setPillPos] = useState(null);
   const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, origRight: 20, origBottom: 20 });
+  const lastProgressTsRef = useRef(0);
   const abortControllerRef = useRef(null);
   const finishEarlyControllerRef = useRef(null);
   const posStorageKey = `phero_pill_pos_${sourceProvider || 'default'}`;
@@ -137,9 +138,13 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
     const handleExternalProgress = e => {
       const p = e?.detail;
       if (!p) return;
+      const now = Date.now();
+      const urgent = Boolean(p.statusText && p.statusText.startsWith('API stopped'));
+      if (!urgent && now - lastProgressTsRef.current < 250) return;
+      lastProgressTsRef.current = now;
       setCaptureProgress(p);
       setStatus('extracting');
-      if (p.statusText && p.statusText.startsWith('API stopped')) {
+      if (urgent) {
         setStatusText(p.statusText);
       } else {
         const pagesText = p.pagesFetched ? `${p.pagesFetched}p · ` : '';
@@ -244,8 +249,12 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
         includeThinkingAndTools: settings.includeThinkingAndTools,
         experimentalGeminiRpc: settings.experimentalGeminiRpc,
         onProgress: progress => {
+          const now = Date.now();
+          const urgent = Boolean(progress?.statusText && progress.statusText.startsWith('API stopped'));
+          if (!urgent && now - lastProgressTsRef.current < 250) return;
+          lastProgressTsRef.current = now;
           setCaptureProgress(progress);
-          if (progress?.statusText && progress.statusText.startsWith('API stopped')) {
+          if (urgent) {
             setStatusText(progress.statusText);
           } else {
             const count = progress?.messagesCaptured ?? 0;
