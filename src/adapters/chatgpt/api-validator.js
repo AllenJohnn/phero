@@ -2,7 +2,7 @@ import { COMPLETENESS } from '../../core/capture/result-contract.js';
 
 export function validateChatGPTChain({
   rawChain = [],
-  hasPreviousPage = false,
+  hasPreviousPage = undefined,
   currentNode = null,
   hitPageCap = false
 } = {}) {

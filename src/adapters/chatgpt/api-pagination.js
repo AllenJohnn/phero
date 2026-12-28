@@ -63,15 +63,23 @@ function findCursorUrl(data, origin) {
 }
 
 /**
- * Extracts pagination state (`hasPreviousPage`, `cursor`, `cursorUrl`) from
- * standard or renamed ChatGPT conversation API responses.
+ * Extracts tri-state pagination state (`hasPreviousPage`: true | false | undefined,
+ * `cursor`, `cursorUrl`, optional `reason`) from standard or renamed ChatGPT
+ * conversation API responses. Never coerces unknown pagination state to `false`.
  */
 export function discoverPaginationInfo(data, origin = 'https://chatgpt.com') {
-  if (!data || typeof data !== 'object') {
-    return { hasPreviousPage: false, cursor: null, cursorUrl: null };
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return {
+      hasPreviousPage: undefined,
+      cursor: null,
+      cursorUrl: null,
+      reason: 'EMPTY_OR_MALFORMED_RESPONSE'
+    };
   }
 
-  const pageInfo = data.page_info && typeof data.page_info === 'object' ? data.page_info : null;
+  const pageInfo = data.page_info && typeof data.page_info === 'object' && !Array.isArray(data.page_info)
+    ? data.page_info
+    : null;
 
   let hasPreviousPage;
   const boolCandidates = [
@@ -104,15 +112,19 @@ export function discoverPaginationInfo(data, origin = 'https://chatgpt.com') {
     cursor = null;
   }
 
-  if (hasPreviousPage === undefined) {
-    hasPreviousPage = Boolean(cursor || cursorUrl);
+  if (hasPreviousPage === undefined && (cursor || cursorUrl)) {
+    hasPreviousPage = true;
   }
 
-  return {
-    hasPreviousPage: Boolean(hasPreviousPage),
+  const result = {
+    hasPreviousPage,
     cursor,
     cursorUrl
   };
+  if (hasPreviousPage === undefined) {
+    result.reason = 'MISSING_PAGINATION_FLAG';
+  }
+  return result;
 }
 
 export function buildOrderedParamCandidates(cachedParam = null) {

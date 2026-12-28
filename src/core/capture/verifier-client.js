@@ -12,13 +12,18 @@ export function registerLocalVerifiers(impls) {
 
 function stripMessageForIpc(msg) {
   if (!msg || typeof msg !== 'object') return msg;
+  const rawParent = msg.parent !== undefined
+    ? msg.parent
+    : msg.parent_id !== undefined
+      ? msg.parent_id
+      : msg.parent_message_uuid;
   const slim = {
     id: msg.id ?? msg.uuid ?? null,
-    parent: msg.parent ?? msg.parent_id ?? msg.parent_message_uuid ?? null,
     create_time: msg.create_time ?? msg.timestamp ?? null,
     timestamp: msg.timestamp ?? msg.create_time ?? null,
     role: msg.role ?? msg.author?.role ?? null
   };
+  if (rawParent !== undefined) slim.parent = rawParent;
   if (msg.uuid !== undefined) slim.uuid = msg.uuid;
   if (msg.parent_message_uuid !== undefined) slim.parent_message_uuid = msg.parent_message_uuid;
   if (msg.parentIsRoot !== undefined) slim.parentIsRoot = msg.parentIsRoot;

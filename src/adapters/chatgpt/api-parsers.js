@@ -162,12 +162,30 @@ export function parseLegacyMappingPayload(data, options = {}) {
     }
   }
 
+  const knownRootNodeIds = [];
+  for (const [nodeId, node] of Object.entries(mapping)) {
+    if (!node || typeof node !== 'object') continue;
+    const isRootParent = node.parent === null
+      || node.parent === 'root'
+      || (typeof node.parent === 'string' && node.parent.startsWith('client-created-root'));
+    if (isRootParent && (!node.message || nodeId === 'client-created-root' || nodeId.startsWith('client-created-root') || nodeId === 'root' || nodeId.includes('root'))) {
+      knownRootNodeIds.push(nodeId);
+    } else if (!node.message && node.parent === null) {
+      knownRootNodeIds.push(nodeId);
+    }
+  }
+  const knownRootSet = new Set(knownRootNodeIds);
+
   const rawMessages = rawChain
     .filter(node => node.message)
     .map(node => ({
       id: node.message.id || node.id,
       parent: node.parent && mapping[node.parent]?.message ? (mapping[node.parent].message.id || node.parent) : null,
-      parentIsRoot: Boolean(!node.parent || !mapping[node.parent]?.message),
+      parentIsRoot: Boolean(
+        node.parent === null
+        || (typeof node.parent === 'string' && (node.parent === 'root' || node.parent.startsWith('client-created-root') || knownRootSet.has(node.parent)))
+        || (node.parent && mapping[node.parent] && !mapping[node.parent].message)
+      ),
       create_time: node.message.create_time,
       raw: node.message
     }));
@@ -192,6 +210,7 @@ export function parseLegacyMappingPayload(data, options = {}) {
         ? { metadata: { is_visually_hidden_from_conversation: true } }
         : {})
     })),
+    knownRootNodeIds,
     currentNode,
     tailMessageId: rawMessages.at(-1)?.id || null,
     branch: 'active',
@@ -236,15 +255,18 @@ export function parseFlatMessagesPayload(rawMessages = [], meta = {}) {
   return {
     messages,
     rawMessages: dedupedRaw,
-    rawChain: dedupedRaw.map(m => ({
-      id: m.id,
-      parent: m.parent ?? null,
-      create_time: m.create_time,
-      role: m.author?.role,
-      ...(m.metadata?.is_visually_hidden_from_conversation
-        ? { metadata: { is_visually_hidden_from_conversation: true } }
-        : {})
-    })),
+    rawChain: dedupedRaw.map(m => {
+      const parentVal = m.parent !== undefined ? m.parent : m.parent_id;
+      return {
+        id: m.id,
+        ...(parentVal !== undefined ? { parent: parentVal } : {}),
+        create_time: m.create_time,
+        role: m.author?.role,
+        ...(m.metadata?.is_visually_hidden_from_conversation
+          ? { metadata: { is_visually_hidden_from_conversation: true } }
+          : {})
+      };
+    }),
     currentNode: meta.currentNode ?? null,
     branch: 'active',
     branchCount,
