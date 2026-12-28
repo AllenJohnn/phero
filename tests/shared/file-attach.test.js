@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { attachMarkdownFiles } from '@/shared/file-attach.js';
+import { attachMarkdownFiles, DEFAULT_CHIP_VERIFY_TIMEOUT_MS, resetAttachedFilesSession } from '@/shared/file-attach.js';
 import { CLAUDE_ATTACHMENT_CONFIG } from '@/adapters/claude/selectors.js';
 
 describe('Destination File Attach Flow', () => {
@@ -135,5 +135,67 @@ describe('Destination File Attach Flow', () => {
     const res = await attachMarkdownFiles(doc, multi, CLAUDE_ATTACHMENT_CONFIG, { verifyTimeoutMs: 200 });
     expect(res.attached).toBe(true);
     expect(res.filenames).toEqual(['part-01-of-02.md', 'part-02-of-02.md']);
+  });
+
+  it('waits up to 6s by default and detects a late attachment chip arriving at 3s without falling back', async () => {
+    vi.useFakeTimers();
+    try {
+      expect(DEFAULT_CHIP_VERIFY_TIMEOUT_MS).toBe(6000);
+      const dom = new JSDOM('<html><body><input type="file" /><div class="ProseMirror" contenteditable="true"></div></body></html>');
+      const doc = dom.window.document;
+      const input = doc.querySelector('input');
+      const composer = doc.querySelector('.ProseMirror');
+      const pasteSpy = vi.fn();
+      composer.addEventListener('paste', pasteSpy);
+
+      input.addEventListener('change', () => {
+        setTimeout(() => {
+          const chip = doc.createElement('div');
+          chip.setAttribute('data-testid', 'file-attachment');
+          chip.textContent = 'phero-chat-2026-10-01.md';
+          doc.body.appendChild(chip);
+        }, 3000);
+      });
+
+      const attachPromise = attachMarkdownFiles(doc, parts, CLAUDE_ATTACHMENT_CONFIG);
+      await vi.advanceTimersByTimeAsync(3050);
+      const res = await attachPromise;
+
+      expect(res).toEqual({
+        attached: true,
+        method: 'input',
+        filenames: ['phero-chat-2026-10-01.md']
+      });
+      expect(pasteSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('prevents double-attaching the same filename within a single page session', async () => {
+    const dom = new JSDOM('<html><body><input type="file" /><div class="ProseMirror" contenteditable="true"></div></body></html>');
+    const doc = dom.window.document;
+    resetAttachedFilesSession(doc);
+    const input = doc.querySelector('input');
+    const changeSpy = vi.fn(() => {
+      const chip = doc.createElement('div');
+      chip.setAttribute('data-testid', 'file-attachment');
+      chip.textContent = 'phero-chat-2026-10-01.md';
+      doc.body.appendChild(chip);
+    });
+    input.addEventListener('change', changeSpy);
+
+    const first = await attachMarkdownFiles(doc, parts, CLAUDE_ATTACHMENT_CONFIG, { verifyTimeoutMs: 200 });
+    const second = await attachMarkdownFiles(doc, parts, CLAUDE_ATTACHMENT_CONFIG, { verifyTimeoutMs: 200 });
+
+    expect(first.attached).toBe(true);
+    expect(first.method).toBe('input');
+    expect(second).toMatchObject({
+      attached: true,
+      alreadyAttached: true,
+      skippedDuplicate: true,
+      method: 'skipped'
+    });
+    expect(changeSpy).toHaveBeenCalledTimes(1);
   });
 });
