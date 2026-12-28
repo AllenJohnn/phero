@@ -1,6 +1,25 @@
 import { Logger } from '../../shared/logger.js';
 const SESSION_STORAGE_KEY_PREFIX = 'phero_handoff_';
 export const HANDOFF_DEFAULT_TTL_MS = 5 * 60 * 1000;
+export const HANDOFF_HARD_CAP_MS = 30 * 60 * 1000;
+
+export function computeSlidingExpiresAt(createdAt, now = Date.now(), ttlMs = HANDOFF_DEFAULT_TTL_MS, hardCapMs = HANDOFF_HARD_CAP_MS) {
+  const baseCreated = typeof createdAt === 'number' && Number.isFinite(createdAt) ? createdAt : now;
+  const hardCapAt = baseCreated + hardCapMs;
+  if (now >= hardCapAt) return hardCapAt;
+  return Math.min(now + ttlMs, hardCapAt);
+}
+
+export function isHandoffExpired(payload, now = Date.now()) {
+  if (!payload) return true;
+  if (typeof payload.createdAt === 'number' && Number.isFinite(payload.createdAt)) {
+    if (now > payload.createdAt + HANDOFF_HARD_CAP_MS) return true;
+  }
+  if (typeof payload.expiresAt === 'number' && Number.isFinite(payload.expiresAt)) {
+    if (now > payload.expiresAt) return true;
+  }
+  return false;
+}
 export class SessionStorageManager {
   static getStorageArea() {
     if (typeof chrome !== 'undefined' && chrome.storage?.session) {
@@ -76,7 +95,7 @@ export class SessionStorageManager {
       });
       return null;
     }
-    if (Date.now() > payload.expiresAt) {
+    if (isHandoffExpired(payload)) {
       Logger.warn('getPendingHandoff returning null: expired', {
         handoffId: payload.handoffId,
         destination: payload.destinationProvider,
@@ -113,7 +132,7 @@ export class SessionStorageManager {
     if (!payload) {
       return { handoff: null, reason: 'not found' };
     }
-    if (Date.now() > payload.expiresAt) {
+    if (isHandoffExpired(payload)) {
       await this.clearHandoff(handoffId, payload.destinationProvider, payload.targetTabId);
       return { handoff: null, reason: 'expired' };
     }

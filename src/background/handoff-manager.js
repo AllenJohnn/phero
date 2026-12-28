@@ -1,4 +1,8 @@
-import { SessionStorageManager, HANDOFF_DEFAULT_TTL_MS } from '../core/storage/session.js';
+import {
+  SessionStorageManager,
+  HANDOFF_DEFAULT_TTL_MS,
+  computeSlidingExpiresAt
+} from '../core/storage/session.js';
 import { defaultHandoffIdbStore } from '../core/storage/handoff-idb.js';
 import { AdapterRegistry } from '../adapters/registry.js';
 import { Logger } from '../shared/logger.js';
@@ -31,10 +35,20 @@ export class BackgroundHandoffManager {
         throw new Error(`Unsupported destination provider: ${payload.destinationProvider}`);
       }
       const destinationUrl = destAdapter.getDestinationUrl();
+      const now = Date.now();
+      const createdAt = typeof payload.createdAt === 'number' && Number.isFinite(payload.createdAt) ? payload.createdAt : now;
+      const expiresAt = typeof payload.expiresAt === 'number' && Number.isFinite(payload.expiresAt)
+        ? payload.expiresAt
+        : computeSlidingExpiresAt(createdAt, now, HANDOFF_DEFAULT_TTL_MS);
+      const normalizedPayload = {
+        ...payload,
+        createdAt,
+        expiresAt
+      };
       // Persist pending handoff in storage before opening the tab so an MV3 service worker
       // restart cannot lose it between tab creation and metadata persistence.
       await SessionStorageManager.saveHandoff({
-        ...payload,
+        ...normalizedPayload,
         targetTabId: null
       });
       let tab;
@@ -44,11 +58,11 @@ export class BackgroundHandoffManager {
           active: true
         });
       } catch (createErr) {
-        await SessionStorageManager.clearHandoff(payload.handoffId, payload.destinationProvider).catch(() => {});
+        await SessionStorageManager.clearHandoff(normalizedPayload.handoffId, normalizedPayload.destinationProvider).catch(() => {});
         throw createErr;
       }
       await SessionStorageManager.saveHandoff({
-        ...payload,
+        ...normalizedPayload,
         targetTabId: tab?.id ?? null
       });
       Logger.info('Destination tab created', {
@@ -89,24 +103,28 @@ export class BackgroundHandoffManager {
     }
     const handoff = await SessionStorageManager.getPendingHandoff(destinationProvider, tabId);
     if (!handoff) {
+      await this.idbStore.purge({ now: Date.now() }).catch(() => {});
       Logger.warn('BackgroundHandoffManager.getPendingHandoff returning null', {
         destinationProvider: destinationProvider ?? null,
         tabId: tabId ?? null
       });
       return null;
     }
-    // Start/refresh 5-minute TTL window from destination tab load
-    if (!handoff.destinationLoadedAt) {
-      const expiresAt = Date.now() + HANDOFF_DEFAULT_TTL_MS;
-      const updated = {
-        ...handoff,
-        destinationLoadedAt: Date.now(),
-        expiresAt
-      };
-      await SessionStorageManager.saveHandoff(updated);
-      return updated;
+    // Extend sliding 5-minute TTL window (capped at 30 minutes from creation) on session and IDB records
+    const now = Date.now();
+    const createdAt = typeof handoff.createdAt === 'number' && Number.isFinite(handoff.createdAt) ? handoff.createdAt : now;
+    const expiresAt = computeSlidingExpiresAt(createdAt, now, HANDOFF_DEFAULT_TTL_MS);
+    const updated = {
+      ...handoff,
+      createdAt,
+      destinationLoadedAt: handoff.destinationLoadedAt || now,
+      expiresAt
+    };
+    await SessionStorageManager.saveHandoff(updated);
+    if (typeof this.idbStore.extendExpiry === 'function') {
+      await this.idbStore.extendExpiry(handoff.handoffId, expiresAt, now);
     }
-    return handoff;
+    return updated;
   }
   async getMarkdownChunk(handoffId, { partIndex = 1, offset = 0 } = {}, tabId = null, destinationProvider = null) {
     const { handoff, reason } = await SessionStorageManager.getHandoffRecordStatus(handoffId);
@@ -144,6 +162,15 @@ export class BackgroundHandoffManager {
         partIndex,
         offset,
         tabId: tabId ?? null
+      });
+    } else {
+      const now = Date.now();
+      const createdAt = typeof handoff.createdAt === 'number' && Number.isFinite(handoff.createdAt) ? handoff.createdAt : now;
+      const nextExpiresAt = computeSlidingExpiresAt(createdAt, now, HANDOFF_DEFAULT_TTL_MS);
+      await SessionStorageManager.saveHandoff({
+        ...handoff,
+        createdAt,
+        expiresAt: nextExpiresAt
       });
     }
     return chunk;

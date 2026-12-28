@@ -199,4 +199,61 @@ describe('Handoff Ephemeral Storage & Lifecycle', () => {
     const chunk = await restartedWorker.getMarkdownChunk('sw-restart-1', { partIndex: 1, offset: 0 }, 808, 'claude');
     expect(chunk?.chunk).toBe('# Saved');
   });
+
+  it('extends sliding 5-minute TTL on getPendingHandoff and chunk reads, and purges after 30-minute hard cap', async () => {
+    vi.useFakeTimers();
+    try {
+      const start = new Date('2026-12-28T10:00:00Z').getTime();
+      vi.setSystemTime(start);
+
+      const idb = new HandoffIndexedDBStore(null);
+      const manager = new BackgroundHandoffManager(idb);
+      chrome.tabs.create.mockResolvedValueOnce({ id: 909, url: 'https://claude.ai/new' });
+
+      await idb.saveParts(
+        'sliding-1',
+        [{ partIndex: 1, totalParts: 1, filename: 'chat.md', content: '# Sliding content' }],
+        start + 5 * 60 * 1000
+      );
+      await manager.startHandoff({
+        ...mockPayload,
+        handoffId: 'sliding-1',
+        destinationProvider: 'claude',
+        createdAt: start,
+        expiresAt: start + 5 * 60 * 1000
+      });
+
+      // Wait 4 minutes, open destination -> extends expiry past original 5-minute TTL (to +9m)
+      vi.setSystemTime(start + 4 * 60 * 1000);
+      const opened = await manager.getPendingHandoff('claude', 909);
+      expect(opened?.expiresAt).toBe(start + 9 * 60 * 1000);
+      const manifestAfterOpen = await idb.getRecord('sliding-1');
+      expect(manifestAfterOpen?.expiresAt).toBe(start + 9 * 60 * 1000);
+      const partAfterOpen = await idb.getRecord('sliding-1::part::1');
+      expect(partAfterOpen?.expiresAt).toBe(start + 9 * 60 * 1000);
+
+      // Wait to +7 minutes (past original 5m TTL) -> Retry / chunk read still works and extends to +12m!
+      vi.setSystemTime(start + 7 * 60 * 1000);
+      const chunk = await manager.getMarkdownChunk('sliding-1', { partIndex: 1, offset: 0 }, 909, 'claude');
+      expect(chunk?.chunk).toBe('# Sliding content');
+      expect((await idb.getRecord('sliding-1'))?.expiresAt).toBe(start + 12 * 60 * 1000);
+      expect((await idb.getRecord('sliding-1::part::1'))?.expiresAt).toBe(start + 12 * 60 * 1000);
+
+      // Keep touching every 4 minutes up to 28m -> capped at 30m hard cap
+      for (const mins of [11, 15, 19, 23, 27]) {
+        vi.setSystemTime(start + mins * 60 * 1000);
+        const touched = await manager.getPendingHandoff('claude', 909);
+        expect(touched?.handoffId).toBe('sliding-1');
+        expect(touched?.expiresAt).toBe(Math.min(start + (mins + 5) * 60 * 1000, start + 30 * 60 * 1000));
+      }
+
+      // Past the 30-minute hard cap -> purged cleanly!
+      vi.setSystemTime(start + 30 * 60 * 1000 + 1);
+      expect(await manager.getPendingHandoff('claude', 909)).toBeNull();
+      expect(await idb.getRecord('sliding-1')).toBeNull();
+      expect(await idb.getRecord('sliding-1::part::1')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

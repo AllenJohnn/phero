@@ -1,4 +1,5 @@
 import { Logger } from '../../shared/logger.js';
+import { HANDOFF_DEFAULT_TTL_MS, HANDOFF_HARD_CAP_MS, computeSlidingExpiresAt } from './session.js';
 
 export const HANDOFF_IDB_NAME = 'phero_handoff_db';
 export const HANDOFF_IDB_VERSION = 1;
@@ -165,13 +166,58 @@ export class HandoffIndexedDBStore {
     return this._getRawRecord(handoffId);
   }
 
-  async getChunk(handoffId, { partIndex = 1, offset = 0, chunkChars = HANDOFF_CHUNK_CHARS } = {}) {
+  async extendExpiry(handoffId, requestedExpiresAt = null, now = Date.now()) {
     const manifest = await this._getRawRecord(handoffId);
     if (!manifest) return null;
-    if (manifest.expiresAt && Date.now() > manifest.expiresAt) {
+    const createdAt = typeof manifest.createdAt === 'number' && Number.isFinite(manifest.createdAt)
+      ? manifest.createdAt
+      : now;
+    const hardCapAt = createdAt + HANDOFF_HARD_CAP_MS;
+    if (now > hardCapAt || (manifest.expiresAt && now > manifest.expiresAt)) {
       await this.deleteHandoff(handoffId);
       return null;
     }
+    const sliding = computeSlidingExpiresAt(createdAt, now, HANDOFF_DEFAULT_TTL_MS, HANDOFF_HARD_CAP_MS);
+    const nextExpiresAt = typeof requestedExpiresAt === 'number' && Number.isFinite(requestedExpiresAt)
+      ? Math.min(Math.max(requestedExpiresAt, sliding), hardCapAt)
+      : sliding;
+
+    await this._putRecord({
+      ...manifest,
+      createdAt,
+      expiresAt: nextExpiresAt
+    });
+
+    if (manifest.isManifest) {
+      const partCount = manifest.partCount || 0;
+      for (let i = 1; i <= partCount; i++) {
+        const partKey = makePartKey(handoffId, i);
+        const part = await this._getRawRecord(partKey);
+        if (part) {
+          await this._putRecord({
+            ...part,
+            createdAt: typeof part.createdAt === 'number' && Number.isFinite(part.createdAt) ? part.createdAt : createdAt,
+            expiresAt: nextExpiresAt
+          });
+        }
+      }
+    }
+    return nextExpiresAt;
+  }
+
+  async getChunk(handoffId, { partIndex = 1, offset = 0, chunkChars = HANDOFF_CHUNK_CHARS } = {}) {
+    const now = Date.now();
+    const manifest = await this._getRawRecord(handoffId);
+    if (!manifest) return null;
+    const createdAt = typeof manifest.createdAt === 'number' && Number.isFinite(manifest.createdAt)
+      ? manifest.createdAt
+      : now;
+    if (now > createdAt + HANDOFF_HARD_CAP_MS || (manifest.expiresAt && now > manifest.expiresAt)) {
+      await this.deleteHandoff(handoffId);
+      return null;
+    }
+
+    const nextExpiresAt = computeSlidingExpiresAt(createdAt, now, HANDOFF_DEFAULT_TTL_MS, HANDOFF_HARD_CAP_MS);
 
     let part;
     let totalParts;
@@ -186,6 +232,20 @@ export class HandoffIndexedDBStore {
 
     if (!part) return null;
 
+    // Extend sliding TTL on both manifest and read part record (capped at 30m from creation).
+    await this._putRecord({
+      ...manifest,
+      createdAt,
+      expiresAt: nextExpiresAt
+    });
+    if (manifest.isManifest) {
+      await this._putRecord({
+        ...part,
+        createdAt: typeof part.createdAt === 'number' && Number.isFinite(part.createdAt) ? part.createdAt : createdAt,
+        expiresAt: nextExpiresAt
+      });
+    }
+
     const end = Math.min(offset + chunkChars, part.content.length);
     const chunk = part.content.slice(offset, end);
     const partDone = end >= part.content.length;
@@ -199,7 +259,8 @@ export class HandoffIndexedDBStore {
       chunk,
       nextOffset: end,
       partDone,
-      done: allDone
+      done: allDone,
+      expiresAt: nextExpiresAt
     };
   }
 
