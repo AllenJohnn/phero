@@ -8,12 +8,12 @@ import { CONTENT_JS_BASELINE_BYTES, MAX_ALLOWED_BYTES } from '../../scripts/chec
 
 describe('Quality Gates: Packaging & Bundle Size Check', () => {
   beforeAll(() => {
-    const contentJsPath = path.resolve(process.cwd(), 'dist', 'content.js');
-    if (!fs.existsSync(contentJsPath)) {
-      const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-      execFileSync(npmBin, ['run', 'build'], { encoding: 'utf8', shell: process.platform === 'win32' });
-    }
-  });
+    const viteBin = path.resolve(process.cwd(), 'node_modules', 'vite', 'bin', 'vite.js');
+    execFileSync(process.execPath, [viteBin, 'build'], {
+      encoding: 'utf8',
+      env: { ...process.env, NODE_ENV: 'production' }
+    });
+  }, 60000);
   it('buildZipBuffer produces valid ZIP with PK header and excludes tests, maps, and .git', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phero-zip-test-'));
     fs.writeFileSync(path.join(tmpDir, 'manifest.json'), '{"name":"phero"}');
