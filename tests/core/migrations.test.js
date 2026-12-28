@@ -13,6 +13,7 @@ describe('Schema version migrations (v0.2 / v0.3 -> v0.4+)', () => {
     expect(migrated.includeToolAndSystem).toBe(true);
     expect(migrated.onboardingDismissed).toBe(true);
     expect(migrated.verboseDiagnostics).toBe(false);
+    expect(migrated.theme).toBe('system');
     expect(migrated.deliveryMode).toBeUndefined();
     expect(migrated.includeTools).toBeUndefined();
   });

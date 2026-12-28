@@ -3,6 +3,9 @@ import { Logger } from '../shared/logger.js';
 import { fetchChunkedMarkdownParts, HANDOFF_FETCH_TIMEOUT_MS } from '../core/storage/handoff-transport.js';
 import { attachMarkdownFiles, triggerMarkdownDownloads } from '../shared/file-attach.js';
 import { formatMissingSelectorBanner } from '../core/drift/selector-health.js';
+import { getSettings } from '../core/storage/settings.js';
+import { applyThemeAttribute } from '../ui/styles/theme.js';
+import tokensCss from '../ui/styles/tokens.css?inline';
 
 const INJECTION_BANNER_ID = 'phero-injection-banner-host';
 export const DEFAULT_INJECTION_STEP_TIMEOUT_MS = HANDOFF_FETCH_TIMEOUT_MS;
@@ -275,47 +278,22 @@ export class InjectionCoordinator {
     this.removeBanner(doc);
     const host = doc.createElement('div');
     host.id = INJECTION_BANNER_ID;
+    applyThemeAttribute(host, 'system');
+    getSettings().then(s => applyThemeAttribute(host, s?.theme || 'system')).catch(() => {});
     doc.body.appendChild(host);
     const shadow = host.attachShadow({
       mode: 'open'
     });
-    const bg = type === 'success' ? '#064E3B' : type === 'warning' ? '#451A03' : '#18181B';
-    const border = type === 'success' ? '#059669' : type === 'warning' ? '#D97706' : '#3F3F46';
-    const color = type === 'success' ? '#A7F3D0' : type === 'warning' ? '#FDE68A' : '#E4E4F7';
+    const bg = type === 'success' ? 'var(--phero-success-bg)' : type === 'warning' ? 'var(--phero-warn-bg)' : 'var(--phero-surface)';
+    const border = type === 'success' ? 'var(--phero-success-border)' : type === 'warning' ? 'var(--phero-warn-border)' : 'var(--phero-border)';
+    const color = type === 'success' ? 'var(--phero-success-text)' : type === 'warning' ? 'var(--phero-warn-text)' : 'var(--phero-text-primary)';
     shadow.innerHTML = `
       <style>
-        :host {
-          all: initial;
-          position: fixed;
-          top: 1rem;
-          right: 1.5rem;
-          z-index: 2147483647;
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        }
-        .banner {
-          display: flex;
-          align-items: center;
-          gap: 0.5rem;
-          max-width: calc(100vw - 2rem);
-          box-sizing: border-box;
-          padding: 0.5rem 0.85rem;
-          background: ${bg};
-          border: 1px solid ${border};
-          color: ${color};
-          border-radius: 9999px;
-          font-size: 12px;
-          font-weight: 500;
-          box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3);
-          transition: all 0.2s ease;
-        }
-        .dismiss {
-          background: transparent;
-          border: none;
-          color: inherit;
-          cursor: pointer;
-          font-size: 12px;
-          padding: 0 0.25rem;
-        }
+        ${tokensCss}
+        :host{all:initial;position:fixed;top:1rem;right:1.5rem;z-index:2147483647;font-family:var(--phero-font-sans)}
+        .banner{display:flex;align-items:center;gap:.5rem;max-width:calc(100vw - 2rem);box-sizing:border-box;padding:.5rem .85rem;background:${bg};border:1px solid ${border};color:${color};border-radius:var(--phero-r-pill);font-size:var(--phero-text-sm);font-weight:var(--phero-weight-medium);box-shadow:var(--phero-shadow-sm);transition:opacity var(--phero-duration-base) var(--phero-ease)}
+        .dismiss{background:transparent;border:none;color:inherit;cursor:pointer;font-size:12px;padding:0 .25rem}
+        .dismiss:focus-visible{outline:2px solid var(--phero-focus-ring);outline-offset:2px}
       </style>
       <div class="banner" role="status" aria-live="polite">
         <span class="icon"></span>
@@ -338,6 +316,8 @@ export class InjectionCoordinator {
     } = options;
     const host = doc.createElement('div');
     host.id = INJECTION_BANNER_ID;
+    applyThemeAttribute(host, 'system');
+    getSettings().then(s => applyThemeAttribute(host, s?.theme || 'system')).catch(() => {});
     doc.body.appendChild(host);
     const shadow = host.attachShadow({
       mode: 'open'
@@ -345,77 +325,26 @@ export class InjectionCoordinator {
     const destAdapter = AdapterRegistry.getInstance().getAdapter(handoff.destinationProvider);
     const destName = destAdapter ? destAdapter.name : handoff.destinationProvider;
     const isWarning = variant === 'warning';
-    const bg = isWarning ? '#451A03' : '#09090B';
-    const border = isWarning ? '#D97706' : '#7F1D1D';
-    const titleColor = isWarning ? '#FDE68A' : '#FDA4AF';
-    const descColor = isWarning ? '#FEF3C7' : '#A1A1AA';
+    const bg = isWarning ? 'var(--phero-warn-bg)' : 'var(--phero-danger-bg)';
+    const border = isWarning ? 'var(--phero-warn-border)' : 'var(--phero-danger-border)';
+    const titleColor = isWarning ? 'var(--phero-warn-text)' : 'var(--phero-danger-text)';
+    const descColor = isWarning ? 'var(--phero-warn-text)' : 'var(--phero-text-secondary)';
     const canDownload = parts.length > 0 || Boolean(handoff?.handoffId && handoff?.hasIdbMarkdown);
     const canCopy = Boolean(handoff?.continuationPrompt);
     shadow.innerHTML = `
       <style>
-        :host {
-          all: initial;
-          position: fixed;
-          top: 1rem;
-          right: 1.5rem;
-          z-index: 2147483647;
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        }
-        .modal {
-          width: min(340px, calc(100vw - 2rem));
-          box-sizing: border-box;
-          padding: 0.85rem;
-          background: ${bg};
-          border: 1px solid ${border};
-          color: #F4F4F5;
-          border-radius: 0.75rem;
-          font-size: 12px;
-          box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
-        }
-        .title {
-          font-weight: 600;
-          color: ${titleColor};
-          margin-bottom: 0.25rem;
-        }
-        .desc {
-          color: ${descColor};
-          font-size: 11px;
-          line-height: 1.4;
-          margin-bottom: 0.75rem;
-        }
-        .actions {
-          display: flex;
-          flex-wrap: wrap;
-          justify-content: flex-end;
-          gap: 0.4rem;
-        }
-        button {
-          padding: 0.35rem 0.65rem;
-          border-radius: 0.375rem;
-          font-size: 11px;
-          font-weight: 500;
-          cursor: pointer;
-          border: 1px solid transparent;
-        }
-        button:disabled {
-          opacity: 0.6;
-          cursor: not-allowed;
-        }
-        .btn-dismiss {
-          background: transparent;
-          color: #D4D4D8;
-        }
-        .btn-download,
-        .btn-copy {
-          background: #27272A;
-          color: #F4F4F5;
-          border-color: #52525B;
-        }
-        .btn-retry {
-          background: #D97706;
-          color: #18181B;
-          font-weight: 600;
-        }
+        ${tokensCss}
+        :host{all:initial;position:fixed;top:1rem;right:1.5rem;z-index:2147483647;font-family:var(--phero-font-sans)}
+        .modal{width:min(340px,calc(100vw - 2rem));box-sizing:border-box;padding:.85rem;background:${bg};border:1px solid ${border};color:var(--phero-text-primary);border-radius:var(--phero-r-lg);font-size:var(--phero-text-sm);box-shadow:var(--phero-shadow-lg)}
+        .title{font-weight:var(--phero-weight-semibold);color:${titleColor};margin-bottom:.25rem}
+        .desc{color:${descColor};font-size:var(--phero-text-xs);line-height:1.4;margin-bottom:.75rem}
+        .actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.4rem}
+        button{padding:.35rem .65rem;border-radius:var(--phero-r-sm);font-size:var(--phero-text-xs);font-weight:var(--phero-weight-medium);cursor:pointer;border:1px solid transparent}
+        button:focus-visible{outline:2px solid var(--phero-focus-ring);outline-offset:2px}
+        button:disabled{opacity:.6;cursor:not-allowed}
+        .btn-dismiss{background:transparent;color:var(--phero-text-primary)}
+        .btn-download,.btn-copy{background:var(--phero-surface);color:var(--phero-text-primary);border-color:var(--phero-border-hover)}
+        .btn-retry{background:var(--phero-warn-border);color:#FFFFFF;font-weight:var(--phero-weight-semibold)}
       </style>
       <div class="modal" role="alert" aria-live="assertive" data-banner-type="warning">
         <div class="title">Automatic Placement Incomplete</div>

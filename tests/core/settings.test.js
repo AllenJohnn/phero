@@ -20,6 +20,7 @@ describe('Settings & Delivery Mode Storage', () => {
     expect(settings).toEqual(DEFAULT_SETTINGS);
     expect(settings.includeThinkingAndTools).toBe(false);
     expect(settings.strictVerification).toBe(true);
+    expect(settings.theme).toBe('system');
     expect(settings.debugLogging).toBe(false);
     expect(settings.experimentalGeminiRpc).toBe(false);
   });

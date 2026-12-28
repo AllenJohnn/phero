@@ -1,4 +1,4 @@
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 /**
  * Migrates stored settings from v0.2/v0.3 (no schemaVersion or schemaVersion: 1) to current schema.
@@ -31,11 +31,15 @@ export function migrateSettings(raw = {}, defaults = {}) {
     if (typeof next.verboseDiagnostics !== 'boolean') {
       next.verboseDiagnostics = false;
     }
-    next.schemaVersion = CURRENT_SCHEMA_VERSION;
   }
   if (typeof next.strictVerification !== 'boolean') {
     next.strictVerification = true;
   }
+  // v0.5 -> v0.6: ensure theme preference ('system' | 'dark' | 'light')
+  if (version < 3 || !['system', 'dark', 'light'].includes(next.theme)) {
+    next.theme = ['system', 'dark', 'light'].includes(raw.theme) ? raw.theme : 'system';
+  }
+  next.schemaVersion = CURRENT_SCHEMA_VERSION;
 
   return next;
 }

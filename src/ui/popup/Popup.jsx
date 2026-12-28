@@ -26,6 +26,7 @@ import { PopupDestinationsList, PopupExportImportRow } from './PopupIdleSections
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
 import { formatActionableError, buildDiagnosticInfo, buildFullTestReport } from './error-helper.js';
 import { launchPreparedHandoff, prepareHandoffPreview } from '../../content/handoff-launcher.js';
+import { applyThemeAttribute, watchSystemTheme } from '../styles/theme.js';
 
 const PopupInner = () => {
   const [loading, setLoading] = useState(true);
@@ -72,6 +73,7 @@ const PopupInner = () => {
       try {
         const loadedSettings = await getSettings();
         setSettings(loadedSettings);
+        applyThemeAttribute(document.documentElement, loadedSettings.theme || 'system');
         setRecentCaptures(await getRecentCaptures().catch(() => []));
         setLastHandoff(await getLastHandoff().catch(() => null));
         const savedMode = await getDeliveryModePreference();
@@ -115,6 +117,13 @@ const PopupInner = () => {
     }
     initPopup();
   }, []);
+
+  useEffect(() => {
+    const pref = settings?.theme || 'system';
+    applyThemeAttribute(document.documentElement, pref);
+    if (pref !== 'system') return undefined;
+    return watchSystemTheme(() => applyThemeAttribute(document.documentElement, 'system'));
+  }, [settings?.theme]);
 
   useEffect(() => {
     const onKeyDown = e => {

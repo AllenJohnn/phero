@@ -1,25 +1,27 @@
+@import "./tokens.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    --phero-bg: #09090B;
-    --phero-surface: #111113;
-    --phero-surface-hover: #18181B;
-    --phero-border: #232326;
-    --phero-border-hover: #36363A;
-    --phero-text-primary: #F4F4F6;
-    --phero-text-secondary: #A1A1AA;
-    --phero-text-muted: #9494A3;
-  }
+@font-face {
+  font-family: "InterVariable";
+  src: url("/fonts/InterVariable-Latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 
+@layer base {
+  html,
   body {
     margin: 0;
     padding: 0;
     background-color: var(--phero-bg);
     color: var(--phero-text-primary);
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--phero-font-sans);
+    font-weight: var(--phero-weight-normal);
+    font-synthesis: none;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
@@ -27,18 +29,38 @@
   }
 
   *:focus-visible {
-    outline: 2px solid #3B82F6;
-    outline-offset: 1px;
+    outline: 2px solid var(--phero-focus-ring);
+    outline-offset: 2px;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
+.phero-transition {
+  transition: background-color var(--phero-duration-fast) var(--phero-ease),
+    border-color var(--phero-duration-fast) var(--phero-ease),
+    color var(--phero-duration-fast) var(--phero-ease),
+    opacity var(--phero-duration-fast) var(--phero-ease);
+}
+
+.phero-progress-track {
+  height: 4px;
+  border-radius: var(--phero-r-pill);
+  background: var(--phero-border);
+  overflow: hidden;
+}
+
+.phero-progress-fill {
+  height: 100%;
+  border-radius: var(--phero-r-pill);
+  background: var(--phero-accent);
+  transition: width var(--phero-duration-base) var(--phero-ease);
+}
+
+.phero-progress-indeterminate {
+  width: 38%;
+  animation: phero-indeterminate 1.2s var(--phero-ease) infinite;
+}
+
+@keyframes phero-indeterminate {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(300%); }
 }

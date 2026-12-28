@@ -63,7 +63,24 @@ export const OptionsPanel = ({
 
       <div className="space-y-3 text-xs">
         <section className="space-y-2">
-          <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[#9494A3]">Capture</h3>
+          <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--phero-text-muted)]">Appearance</h3>
+          <label className="block space-y-1">
+            <span className="text-[11px] font-medium text-[var(--phero-text-secondary)]">Theme</span>
+            <select
+              aria-label="Theme"
+              value={settings.theme || 'system'}
+              onChange={e => onUpdateSettings({ theme: e.target.value })}
+              className="w-full px-2 py-1.5 rounded bg-[var(--phero-bg)] border border-[var(--phero-border)] text-xs text-[var(--phero-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--phero-focus-ring)]"
+            >
+              <option value="system">System (default)</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </select>
+          </label>
+        </section>
+
+        <section className="space-y-2 pt-2 border-t border-[var(--phero-border)]">
+          <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--phero-text-muted)]">Capture</h3>
           <label className="flex items-start gap-2 cursor-pointer">
             <input
               type="checkbox"

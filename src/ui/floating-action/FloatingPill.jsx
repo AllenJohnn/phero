@@ -362,43 +362,35 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
 
   return (
     <div
-      className="fixed z-[999999] font-sans antialiased select-none"
+      className="phero-wrap"
       style={{ right: `${activePos.right}px`, bottom: `${activePos.bottom}px` }}
       aria-live="polite"
       onPointerDown={handlePointerDown}
     >
       {status === 'extracting' && captureProgress && (
-        <div className="mb-2 w-72 rounded-xl border border-[#232326] bg-[#09090B]/95 p-2.5 text-[#F4F4F6] shadow-2xl backdrop-blur-md space-y-2 text-[11px]">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="font-medium text-[#F4F4F6] truncate">
+        <div className="phero-panel" role="status">
+          <div className="phero-between">
+            <div className="phero-min-0">
+              <div className="phero-title phero-truncate">
                 {captureProgress.progressLabel
                   ? `${captureProgress.method || 'DOM'} · ${captureProgress.progressLabel}`
                   : `${captureProgress.method || 'API'} · ${captureProgress.pagesFetched ? `${captureProgress.pagesFetched}p · ` : ''}${captureProgress.messagesCaptured ?? 0} msgs`}
               </div>
               {captureProgress.statusText && (
-                <div className="text-[10px] text-amber-300 leading-snug" title={captureProgress.statusText}>
+                <div className="phero-warn-text" title={captureProgress.statusText}>
                   {captureProgress.statusText}
                 </div>
               )}
-              <div className="text-[#A1A1AA]">
+              <div className="phero-sub">
                 Elapsed {formatElapsedShort(captureProgress.elapsed)}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleCancelCapture}
-              className="px-2 py-1 rounded bg-[#18181B] hover:bg-[#27272A] border border-[#36363A] text-xs font-medium text-[#F4F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer shrink-0"
-            >
+            <button type="button" onClick={handleCancelCapture} className="phero-btn">
               Cancel
             </button>
           </div>
           {(captureProgress.messagesCaptured ?? 0) > 0 && (
-            <button
-              type="button"
-              onClick={handleFinishEarly}
-              className="w-full px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[11px] font-medium text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer"
-            >
+            <button type="button" onClick={handleFinishEarly} className="phero-btn phero-btn-warn">
               Finish now with what I have ({captureProgress.messagesCaptured} messages)
             </button>
           )}
@@ -406,28 +398,28 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
       )}
 
       {(status === 'completeness_warning' || status === 'streaming_warning') && (
-        <div className="absolute bottom-11 right-0 w-72 rounded-xl border border-[#D97706]/40 bg-[#09090B] p-3.5 text-[#F4F4F6] shadow-2xl backdrop-blur-md">
-          <div className="flex items-start gap-2 mb-2.5">
-            <div className="text-[#D97706] mt-0.5">
+        <div className="phero-popover phero-warn-box" role="alertdialog" aria-label={status === 'streaming_warning' ? 'Assistant is Typing' : 'History Incomplete'}>
+          <div className="phero-row" style={{ alignItems: 'flex-start' }}>
+            <div className="phero-warn" style={{ marginTop: '2px' }}>
               <AlertIcon size={16} />
             </div>
             <div>
-              <h4 className="text-xs font-semibold text-[#F4F4F6]">
+              <h4 className="phero-title">
                 {status === 'streaming_warning' ? 'Assistant is Typing' : 'History Incomplete'}
               </h4>
-              <p className="text-[11px] text-[#A1A1AA] mt-0.5 leading-relaxed">
+              <p className="phero-sub">
                 {warningMessage || 'Some earlier messages may not be loaded in the page view.'}
               </p>
             </div>
           </div>
-          <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-[#1E1E22]">
+          <div className="phero-actions">
             <button
               type="button"
               onClick={() => {
                 setStatus('idle');
                 setWarningMessage(null);
               }}
-              className="px-2.5 py-1 rounded-md text-xs font-medium text-[#A1A1AA] hover:text-[#EDEDEF] hover:bg-[#18181B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-colors cursor-pointer"
+              className="phero-btn"
             >
               Cancel
             </button>
@@ -438,7 +430,8 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
                   handleStartHandoff(pendingDestination, true);
                 }
               }}
-              className="px-3 py-1 rounded-md text-xs font-semibold bg-[#D97706]/20 text-[#FBBF24] border border-[#D97706]/30 hover:bg-[#D97706]/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-colors cursor-pointer"
+              className="phero-btn phero-btn-warn"
+              style={{ width: 'auto' }}
             >
               Continue anyway
             </button>
@@ -454,7 +447,7 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
         />
       )}
 
-      <div className="flex items-center gap-1.5">
+      <div className="phero-row">
         <button
           type="button"
           onClick={() => {
@@ -483,36 +476,30 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
               ? 'Expand PHERO pill'
               : 'PHERO Continue conversation in another AI provider'
           }
-          className={`group flex items-center gap-2 ${collapsed && status === 'idle' ? 'p-2' : 'px-3 py-1.5'} rounded-full border shadow-lg transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
-            status === 'idle'
-              ? 'bg-[#09090B]/90 hover:bg-[#111113] border-[#232326] hover:border-[#36363A] text-[#EDEDEF] hover:text-white'
-              : status === 'ready'
-              ? 'bg-[#064E3B]/90 border-[#059669]/60 text-[#A7F3D0]'
+          className={`phero-pill${collapsed && status === 'idle' ? ' phero-pill-collapsed' : ''}${
+            status === 'ready'
+              ? ' phero-pill-ready'
               : status === 'orphaned'
-              ? 'bg-[#451A03]/95 border-[#D97706]/60 text-[#FDE68A]'
+              ? ' phero-pill-warn'
               : status === 'failed'
-              ? 'bg-[#881337]/90 border-[#E11D48]/60 text-[#FECDD3]'
-              : 'bg-[#111113] border-[#232326] text-[#E4E4E7]'
+              ? ' phero-pill-fail'
+              : ''
           }`}
         >
-          <div className="flex items-center justify-center">
-            {status === 'idle' && <PheroLogo size={14} className="text-[#3B82F6] group-hover:scale-105 transition-transform" />}
-            {isBusy && <SpinnerIcon size={13} className="text-[#3B82F6]" />}
-            {status === 'ready' && <CheckIcon size={13} className="text-[#10A37F]" />}
-            {status === 'orphaned' && <AlertIcon size={13} className="text-[#FBBF24]" />}
-            {status === 'failed' && <AlertIcon size={13} className="text-[#E11D48]" />}
-          </div>
+          <span className="phero-icon-wrap">
+            {status === 'idle' && <PheroLogo size={14} className="phero-accent" />}
+            {isBusy && <SpinnerIcon size={13} className="phero-accent" />}
+            {status === 'ready' && <CheckIcon size={13} className="phero-ok" />}
+            {status === 'orphaned' && <AlertIcon size={13} className="phero-warn" />}
+            {status === 'failed' && <AlertIcon size={13} className="phero-err" />}
+          </span>
 
           {!(collapsed && status === 'idle') && (
-            <span className="text-xs font-medium tracking-tight">
-              {status === 'idle' ? 'Continue in…' : statusText}
-            </span>
+            <span>{status === 'idle' ? 'Continue in…' : statusText}</span>
           )}
 
           {status === 'idle' && !collapsed && (
-            <span className="text-[11px] text-[#A1A1AA] group-hover:text-white transition-colors" aria-hidden="true">
-              ↗
-            </span>
+            <span className="phero-muted" aria-hidden="true">↗</span>
           )}
         </button>
 
@@ -522,18 +509,14 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
             onClick={toggleCollapsed}
             aria-label="Collapse PHERO pill"
             title="Collapse"
-            className="w-6 h-6 flex items-center justify-center rounded-full bg-[#09090B]/90 border border-[#232326] text-[#A1A1AA] hover:text-white hover:border-[#36363A] text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+            className="phero-icon-btn"
           >
             –
           </button>
         )}
 
         {status === 'failed' && preparedArtifacts && (
-          <button
-            type="button"
-            onClick={handleCopyPrompt}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium bg-[#18181B] border border-[#36363A] text-rose-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer"
-          >
+          <button type="button" onClick={handleCopyPrompt} className="phero-copy-pill">
             <CopyIcon size={12} />
             <span>{copied ? 'Copied' : 'Copy prompt'}</span>
           </button>
