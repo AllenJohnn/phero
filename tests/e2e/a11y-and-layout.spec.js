@@ -17,7 +17,7 @@ async function applyTheme(page, theme) {
   await page.evaluate(t => {
     document.documentElement.setAttribute('data-theme', t);
   }, theme);
-  await page.waitForTimeout(80);
+  await page.waitForTimeout(250);
 }
 
 test.describe('Accessibility (axe-core), keyboard, visual regression & responsive layout', () => {
@@ -97,7 +97,12 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
             await page.evaluate(t => {
               document.getElementById('phero-floating-host')?.setAttribute('data-theme', t);
             }, theme);
-            await page.waitForTimeout(80);
+            const expectedBg = theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(17, 17, 19)';
+            await page.waitForFunction(bg => {
+              const host = document.getElementById('phero-floating-host');
+              const btn = host?.shadowRoot?.querySelector('.phero-pill');
+              return !btn || getComputedStyle(btn).backgroundColor === bg;
+            }, expectedBg, { timeout: 2000 });
             await checkAxeNoBlocking(page, `pill-${width}-${theme}`);
             if (width === 1280) {
               const pillEl = page.locator('#phero-floating-host button[aria-label*="Continue conversation"]').first();
