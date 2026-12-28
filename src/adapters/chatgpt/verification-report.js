@@ -112,8 +112,9 @@ export function buildVerificationReport({
   alternateVersionsCount = 0,
   methodRanges = [],
   method = 'API',
-  pheroVersion = '0.5.1',
+  pheroVersion = '0.5.2',
   apiStopInfo = null,
+  crossCheck = null,
   trace = []
 } = {}) {
   const idSource = Array.isArray(rawMessages) && rawMessages.length > 0 ? rawMessages : messages;
@@ -129,9 +130,10 @@ export function buildVerificationReport({
     tool: 0,
     hidden: 0,
     other: 0,
-    visibleTurns: messages.length,
+    visibleTurns: messages.filter(m => m?.role === 'user' || m?.role === 'assistant').length,
     totalRaw: idSource.length
   };
+  const visibleTurns = resolvedRoleCounts.visibleTurns ?? ((resolvedRoleCounts.user ?? 0) + (resolvedRoleCounts.assistant ?? 0));
 
   return {
     reportVersion: 1,
@@ -155,11 +157,13 @@ export function buildVerificationReport({
       detail: c.detail
     })),
     roleCounts: resolvedRoleCounts,
+    visibleMessages: visibleTurns,
     totalMessages: messageIdHashes.length,
     pageCount,
     pageSizes,
     elapsedMs,
     methodRanges,
+    ...(crossCheck ? { crossCheck } : {}),
     ...(apiStopInfo ? { apiStopInfo } : {}),
     ...(Array.isArray(trace) && trace.length > 0 ? { trace } : {}),
     firstMessageIdHash: messageIdHashes[0] || null,

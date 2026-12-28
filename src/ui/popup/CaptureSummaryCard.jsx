@@ -54,6 +54,9 @@ export const CaptureSummaryCard = ({
   const endDate = formatShortDate(summary?.dateRange?.end);
   const dateRangeLabel = startDate && endDate ? (startDate === endDate ? startDate : `${startDate} – ${endDate}`) : null;
   const totalMsgCount = stats.messages ?? 0;
+  const visibleMsgCount = roleCounts
+    ? ((roleCounts.user ?? 0) + (roleCounts.assistant ?? 0))
+    : totalMsgCount;
   const approxTokens = Math.max(1, Math.round((summary?.totalBytes || 0) / 4));
 
   const warnings = Array.isArray(summary?.warnings) && summary.warnings.length > 0
@@ -102,7 +105,12 @@ export const CaptureSummaryCard = ({
       <dl className="grid grid-cols-2 gap-1.5 text-[11px]">
         <div className="px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22]">
           <dt className="text-[#9494A3]">Messages</dt>
-          <dd className="text-[#F4F4F6] font-medium">{totalMsgCount}</dd>
+          <dd className="text-[#F4F4F6] font-medium">{visibleMsgCount}</dd>
+          {roleCounts && (
+            <div className="text-[10px] text-[#9494A3]">
+              {visibleMsgCount} visible: {roleCounts.user ?? 0} user, {roleCounts.assistant ?? 0} assistant
+            </div>
+          )}
         </div>
         <div className="px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22]">
           <dt className="text-[#9494A3]">Code blocks</dt>
@@ -134,12 +142,11 @@ export const CaptureSummaryCard = ({
             <span>~{approxTokens.toLocaleString()} tokens (estimate)</span>
           </div>
           <div className="flex flex-wrap gap-x-2 gap-y-0.5">
-            <span>User: <strong className="text-[#F4F4F6]">{roleCounts.user ?? 0}</strong></span>
-            <span>Assistant: <strong className="text-[#F4F4F6]">{roleCounts.assistant ?? 0}</strong></span>
-            <span>System: <strong className="text-[#F4F4F6]">{roleCounts.system ?? 0}</strong></span>
+            <span>Hidden: <strong className="text-[#F4F4F6]">{roleCounts.hidden ?? 0}</strong></span>
             <span>Tool: <strong className="text-[#F4F4F6]">{roleCounts.tool ?? 0}</strong></span>
-            {(roleCounts.hidden ?? 0) > 0 && (
-              <span>Hidden: <strong className="text-[#F4F4F6]">{roleCounts.hidden}</strong></span>
+            <span>System: <strong className="text-[#F4F4F6]">{roleCounts.system ?? 0}</strong></span>
+            {(roleCounts.other ?? 0) > 0 && (
+              <span>Other: <strong className="text-[#F4F4F6]">{roleCounts.other}</strong></span>
             )}
           </div>
           {totalMsgCount > 2 && onChangeExcludeOldestCount && (

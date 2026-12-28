@@ -66,7 +66,7 @@ describe('Markdown Renderer & Splitter', () => {
     const messages = Array.from({ length: 12 }, (_, i) => ({
       id: `m-${i}`,
       role: i % 2 === 0 ? 'user' : 'assistant',
-      content: [{ type: 'text', text: `Message ${i}: ` + 'x'.repeat(250) }]
+      content: [{ type: 'text', text: `Message ${i}: ` + 'x'.repeat(230) }]
     }));
 
     const md = renderConversationToMarkdown({
