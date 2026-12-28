@@ -181,3 +181,20 @@ Run `npm run build` and load `dist/` as an unpacked extension in `chrome://exten
 3. **Full Test Report Populated & Selector Health `ok`**:
    - On a settled ChatGPT conversation page (including pending **"Continue anyway"** or cancelled captures), open **Settings → Diagnostics → Copy full test report**.
    - **Expected**: `verificationReport` contains the latest tab capture report (or `"no capture in this tab yet"` if none has run — never `null`), `traceLast50` has `>= 8` entries after capture+handoff, and `selectorHealth.status` is `"ok"` with `composer` and `turnContainers` matched (`fileInput` marked optional when `attachButton` matches).
+
+---
+
+## 9. v0.5.2 Verification Hardening, Expiry & Attach Safety Checks
+
+1. **Chat with a regenerated answer (ChatGPT & Claude)**:
+   - Open a ChatGPT or Claude thread where at least one assistant answer was regenerated or a user message was edited.
+   - **Expected**: Only the active branch is exported in parent-chain order; summary card shows `Active branch only (n alternate answers skipped)` and `Messages` equals visible `user` + `assistant` turns with hidden, tool, and system counts listed separately.
+2. **1,000+ message chat (Strict verification & DOM lower bound)**:
+   - Keep **Strict verification** ON (default) in Settings and capture a 1,000+ message ChatGPT thread.
+   - **Expected**: If the legacy endpoint responds, PHERO cross-checks visible count and first/last ID hashes (`LEGACY_CROSS_CHECK: pass`, or merges and re-verifies if legacy is longer); if the legacy endpoint returns `404` or `413` (`conversation_length_exceeds_limit`), status stays `COMPLETE` only if all strong proofs pass, with `"not cross-checked"` in the verification report. If the open DOM shows more visible turns than captured, status is `PARTIAL` (`DOM_HAS_MORE`).
+3. **Retry after 6 minutes (sliding TTL vs 30-minute hard cap)**:
+   - Capture a conversation to handoff, wait ~4 minutes, open the destination tab (extending the sliding 5-minute TTL), then wait until ~6–7 minutes after initial capture and retry chunk retrieval / handoff.
+   - **Expected**: Handoff remains available and succeeds past the original 5-minute window as long as it is read within each 5-minute window; after 30 minutes from creation, session and IndexedDB records are purged.
+4. **Double-attach & late-chip check**:
+   - Trigger file handoff to a slow destination tab where the attachment chip takes ~3 seconds to render after file input `change`, and confirm it attaches once via `input` (no fallback duplicate via `paste`/`drop`).
+   - Re-trigger attachment for the same filename in the same tab session and verify no duplicate file chip is added.

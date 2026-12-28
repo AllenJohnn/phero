@@ -2,6 +2,28 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.5.2] — 2026-12-28
+
+### Fixed
+- **False-`COMPLETE` Verification Loophole (`api-pagination.js`, `api-parsers.js`, `verifier-client.js`, `completeness.js`)**:
+  - Made `hasPreviousPage` tri-state (`true` / explicit boolean `false` / `undefined` = unknown). Never coerces missing flags or absent cursors to `false`; returns `reason` on empty/malformed/missing-flag payloads.
+  - Preserved missing `parent` metadata through `parseFlatMessagesPayload` and `stripMessageForIpc` instead of coercing to `null`.
+  - Required explicit boolean `false` for `PAGINATION_END`; positive root evidence (`null`, `client-created-root`, or `knownRootNodeIds`) for `HEAD_IS_ROOT`; non-vacuous parent links for `CHAIN_INTEGRITY`; and at least one strong head proof + `TAIL_IS_CURRENT` + `CHAIN_INTEGRITY` for `COMPLETE`.
+  - Standardized DOM overflow failure reason code to `DOM_HAS_MORE` while keeping virtualized lower-bound DOM counts non-fatal.
+- **Count Labels & Role Breakdown (`role-counts.js`, `CaptureSummaryCard.jsx`, `verification-report.js`, `markdown-renderer.js`)**: Defined `Messages` strictly as visible `user` + `assistant` turns (excluding hidden, tool, tool-recipient assistant, and system messages); surfaced hidden, tool, and system counts separately across the summary card, verification report, and `.md` YAML front matter (`visible:`).
+- **Claude Branch Parity (`src/adapters/claude/network-capture.js`, `extractor.js`)**: Forwarded `branch: 'active'` and `alternateVersionsCount` so regenerated/edited alternates display `"Active branch only (n alternate answers skipped)"`; added out-of-order regenerated branch fixture and unit test confirming parent-walk reconstruction.
+- **Sliding Handoff Expiry (`session.js`, `handoff-idb.js`, `handoff-manager.js`)**: Extended the 5-minute TTL on both session metadata and IndexedDB manifest/part records whenever `getPendingHandoff` or a chunk read occurs, enforcing a 30-minute hard cap from creation with automatic purge.
+- **File Attach Safety (`src/shared/file-attach.js`)**: Added per-page-session duplicate-attach prevention (`WeakMap`), raised default `MutationObserver` chip wait to `6s` (configurable), and added a single baseline re-check after dispatching file input `change` before falling back to paste/drop.
+- **Markdown Multi-Part Packing (`markdown-renderer.js`)**: Fixed range-packing refinement loop discarding updated `nextRanges` when part count stayed unchanged.
+
+### Added
+- **Strict Legacy Cross-Check (`api-legacy.js`, `api-client.js`, `OptionsPanel.jsx`, `settings.js`)**: Added **Strict verification** setting (default ON). After a ChatGPT API v2 capture would be `COMPLETE`, fetches `GET /backend-api/conversation/{id}` once, walks `current_node` to root without duplicating payloads, and compares visible count and first/last id hashes. Mismatches yield `PARTIAL` (`LEGACY_MISMATCH`); longer legacy responses merge and re-verify; `404`/`413` (`conversation_length_exceeds_limit`) are recorded as `"not cross-checked"` without failing strongly proven captures.
+- **Research Note (`docs/RESEARCH-VERIFY-2026-12.md`)**: Documented ChatGPT endpoint transition, pagination pitfalls, `413` handling, large-response sizes, and exporter verification practices with explicit `UNVERIFIED` markers.
+
+### Security & Testing
+- **Playwright E2E Request Hygiene (`tests/e2e/extension-harness.js`)**: Installed a default abort-all `context.route('**/*')` handler in `launchExtensionContext()` with safe origin+path warning logs so tests never contact real provider hosts.
+- **Dependencies**: Upgraded `vitest` and `@vitest/coverage-v8` from `3.2.7` to `4.1.12` (eliminating `vitest`, `@vitest/mocker`, and `tinypool` advisories without `--force`) and ran non-force `npm audit fix` to patch `semver`. Reduced `npm audit` findings from 16 (2 critical, 2 high, 12 moderate) to 2 high dev-only (`parse5`/`jsdom`, requiring breaking `jsdom@29.1.1`); production runtime audit reports `0 vulnerabilities`.
+
 ## [0.5.1] — 2026-12-27
 
 ### Fixed
