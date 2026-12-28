@@ -111,12 +111,14 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
       <dl className="grid grid-cols-2 gap-1.5 text-[11px]">
         <div className="px-2 py-1.5 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)]">
           <dt className="text-[var(--phero-text-muted)]">Messages</dt>
-          <dd className="text-[var(--phero-text-primary)] font-semibold">{visibleMsgCount}</dd>
-          {roleCounts && (
-            <div className="text-[10px] text-[var(--phero-text-secondary)]">
-              {visibleMsgCount} visible: {roleCounts.user ?? 0} user, {roleCounts.assistant ?? 0} assistant
-            </div>
-          )}
+          <dd className="text-[var(--phero-text-primary)] font-semibold">
+            {visibleMsgCount}
+            {roleCounts && (
+              <div className="text-[10px] font-normal text-[var(--phero-text-secondary)]">
+                {visibleMsgCount} visible: {roleCounts.user ?? 0} user, {roleCounts.assistant ?? 0} assistant
+              </div>
+            )}
+          </dd>
         </div>
         <div className="px-2 py-1.5 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)]">
           <dt className="text-[var(--phero-text-muted)]">Code blocks</dt>

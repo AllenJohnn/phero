@@ -45,7 +45,7 @@ export const PopupDiagnosticsBar = ({
               type="button"
               onClick={onRunSelectorHealthCheck}
               disabled={checkingHealth}
-              className="text-[10px] font-sans font-medium text-[var(--phero-accent)] hover:underline cursor-pointer disabled:opacity-50"
+              className="text-[10px] font-sans font-medium text-[var(--phero-focus-ring)] hover:underline cursor-pointer disabled:opacity-50"
             >
               Re-check
             </button>

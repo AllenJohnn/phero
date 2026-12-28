@@ -280,7 +280,7 @@ export const OptionsPanel = ({
             <button
               type="button"
               onClick={() => onUpdateSettings({ onboardingDismissed: false })}
-              className="text-[11px] font-medium text-[var(--phero-accent)] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--phero-focus-ring)] rounded px-0.5"
+              className="text-[11px] font-medium text-[var(--phero-focus-ring)] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--phero-focus-ring)] rounded px-0.5"
             >
               Show tips again
             </button>
