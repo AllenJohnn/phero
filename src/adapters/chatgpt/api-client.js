@@ -30,7 +30,13 @@ import {
   defaultAbortableSleep,
   getCursorState
 } from './api-helpers.js';
-import { buildLegacyMappingResult, tryLegacyMappingFetch } from './api-legacy.js';
+import {
+  buildLegacyMappingResult,
+  tryLegacyMappingFetch,
+  fetchLegacyForCrossCheck,
+  summarizeLegacyMapping,
+  summarizeVisibleRawMessages
+} from './api-legacy.js';
 import { Logger } from '../../shared/logger.js';
 import { recordSanitizedApiSample } from '../../shared/sample-sanitizer.js';
 
@@ -46,6 +52,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
     maxBytes = 64 * 1024 * 1024,
     sleepFn,
     includeToolAndSystem = false,
+    strictVerification = true,
     domTurnCount = null,
     resumeFromCache = false,
     skipLegacyFallback = false,
@@ -215,6 +222,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       let hasPreviousPage = useResume ? true : firstMeta.hasPreviousPage;
       let cursor = useResume ? resumed.lastCursor : firstMeta.cursor;
       let cursorUrl = useResume ? resumed.lastCursorUrl : firstMeta.cursorUrl;
+      let paginationReason = firstMeta.reason || null;
 
       const currentNode = (useResume ? resumed.currentNode : null) || firstData.current_node || firstData.messages.at(-1)?.id || null;
       const hasVersions = Boolean(firstData.has_versions || resumed?.hasVersions);
@@ -494,6 +502,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         hasPreviousPage = nextMeta.hasPreviousPage;
         cursor = nextMeta.cursor;
         cursorUrl = nextMeta.cursorUrl;
+        if (nextMeta.reason) paginationReason = nextMeta.reason;
 
         onProgress?.({
           messagesCaptured: seenMessageIds.size,
@@ -514,7 +523,10 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       });
 
       const effectiveStopCode = stopReasonCode || (conversationModified ? REASON_CODES.CONVERSATION_MODIFIED : null);
-      const verification = await verifyChatGPTCaptureAsync({
+      if (hasPreviousPage === undefined && paginationReason) {
+        extraWarnings.push(`Pagination end could not be confirmed (${paginationReason}).`);
+      }
+      let verification = await verifyChatGPTCaptureAsync({
         rawChain: parsed.rawChain,
         rawMessages: parsed.rawMessages,
         messages: parsed.messages,
@@ -535,6 +547,156 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         stopReasonCode: effectiveStopCode
       });
 
+      let completeness = verification.status;
+      let finalReasonCode = effectiveStopCode || verification.reasonCode;
+      let crossCheck = null;
+
+      // Optional independent cross-check against legacy GET /backend-api/conversation/{id}
+      if (completeness === 'COMPLETE') {
+        if (!strictVerification) {
+          crossCheck = {
+            status: 'skipped',
+            note: 'not cross-checked (strict verification disabled)'
+          };
+          verification.checks.push({
+            id: 'LEGACY_CROSS_CHECK',
+            status: 'unknown',
+            reasonCode: REASON_CODES.NOT_CROSS_CHECKED,
+            detail: 'not cross-checked (strict verification disabled).'
+          });
+        } else {
+          let ccRes = await fetchLegacyForCrossCheck({
+            origin,
+            conversationId,
+            fetchImpl,
+            makeAuthInit,
+            signal
+          });
+          if (!ccRes.available) {
+            crossCheck = {
+              status: 'unavailable',
+              reason: ccRes.reason,
+              note: 'not cross-checked'
+            };
+            verification.checks.push({
+              id: 'LEGACY_CROSS_CHECK',
+              status: 'unknown',
+              reasonCode: REASON_CODES.NOT_CROSS_CHECKED,
+              detail: `not cross-checked (legacy endpoint unavailable: ${ccRes.reason}).`
+            });
+          } else {
+            const legacySummary = await summarizeLegacyMapping(ccRes.data);
+            const v2Summary = await summarizeVisibleRawMessages(parsed.rawMessages);
+            const countsMatch = legacySummary && legacySummary.visibleCount === v2Summary.visibleCount;
+            const firstMatch = legacySummary && legacySummary.firstVisibleIdHash === v2Summary.firstVisibleIdHash;
+            const lastMatch = legacySummary && legacySummary.lastVisibleIdHash === v2Summary.lastVisibleIdHash;
+
+            if (legacySummary && countsMatch && firstMatch && lastMatch) {
+              crossCheck = {
+                status: 'verified',
+                note: 'cross-checked',
+                apiVisibleCount: v2Summary.visibleCount,
+                legacyVisibleCount: legacySummary.visibleCount
+              };
+              verification.checks.push({
+                id: 'LEGACY_CROSS_CHECK',
+                status: 'pass',
+                reasonCode: REASON_CODES.OK,
+                detail: `Cross-checked against legacy endpoint (${legacySummary.visibleCount} visible turns match).`
+              });
+              // Release legacy JSON immediately once verified
+              ccRes = null;
+            } else if (legacySummary && legacySummary.visibleCount > v2Summary.visibleCount) {
+              // Legacy has more visible messages: flag initial PARTIAL (LEGACY_MISMATCH), merge/replace from legacy, and re-verify
+              const legacyDataRef = ccRes.data;
+              ccRes = null;
+              pushTrace({
+                stage: 'legacy_cross_check',
+                page: pageCount,
+                status: 200,
+                code: REASON_CODES.LEGACY_MISMATCH,
+                cursorState: null,
+                message: `LEGACY_MISMATCH: API had ${v2Summary.visibleCount} visible turns, legacy had ${legacySummary.visibleCount}; merging from legacy`
+              });
+              const mergeCrossCheck = {
+                status: 'merged_from_legacy',
+                initialStatus: 'PARTIAL',
+                initialReasonCode: REASON_CODES.LEGACY_MISMATCH,
+                apiVisibleCount: v2Summary.visibleCount,
+                legacyVisibleCount: legacySummary.visibleCount,
+                note: 'merged from longer legacy response after LEGACY_MISMATCH'
+              };
+              const mergedLegacyResult = await buildLegacyMappingResult({
+                legacyData: legacyDataRef,
+                conversationId,
+                includeToolAndSystem,
+                domTurnCount,
+                maxPages,
+                maxBytes,
+                startTime,
+                crossCheck: mergeCrossCheck
+              });
+              const mergedChecks = [
+                ...(mergedLegacyResult.verification?.checks || []),
+                {
+                  id: 'LEGACY_CROSS_CHECK',
+                  status: 'warning',
+                  reasonCode: REASON_CODES.LEGACY_MISMATCH,
+                  detail: `LEGACY_MISMATCH: API v2 had ${v2Summary.visibleCount} visible turns, legacy had ${legacySummary.visibleCount}; merged from legacy and re-verified.`
+                }
+              ];
+              return {
+                ...mergedLegacyResult,
+                legacyCrossCheck: mergeCrossCheck,
+                trace,
+                warnings: [
+                  ...mergedLegacyResult.warnings,
+                  `LEGACY_MISMATCH: API v2 had ${v2Summary.visibleCount} visible turns, legacy had ${legacySummary.visibleCount}; merged from legacy and re-verified.`
+                ],
+                verification: {
+                  ...mergedLegacyResult.verification,
+                  checks: mergedChecks
+                },
+                verificationReport: {
+                  ...mergedLegacyResult.verificationReport,
+                  crossCheck: mergeCrossCheck,
+                  checks: mergedChecks,
+                  trace
+                }
+              };
+            } else {
+              // Mismatch (different boundary hashes or shorter legacy) -> PARTIAL (LEGACY_MISMATCH)
+              ccRes = null;
+              crossCheck = {
+                status: 'mismatch',
+                apiVisibleCount: v2Summary.visibleCount,
+                legacyVisibleCount: legacySummary?.visibleCount ?? null,
+                note: 'LEGACY_MISMATCH'
+              };
+              verification = {
+                ...verification,
+                status: 'PARTIAL',
+                reasonCode: REASON_CODES.LEGACY_MISMATCH,
+                checks: [
+                  ...verification.checks,
+                  {
+                    id: 'LEGACY_CROSS_CHECK',
+                    status: 'fail',
+                    reasonCode: REASON_CODES.LEGACY_MISMATCH,
+                    detail: `LEGACY_MISMATCH: API v2 (${v2Summary.visibleCount} visible) did not match legacy (${legacySummary?.visibleCount ?? 'invalid'} visible).`
+                  }
+                ]
+              };
+              completeness = 'PARTIAL';
+              finalReasonCode = REASON_CODES.LEGACY_MISMATCH;
+              extraWarnings.push(
+                `LEGACY_MISMATCH: API v2 (${v2Summary.visibleCount} visible) did not match legacy (${legacySummary?.visibleCount ?? 'invalid'} visible).`
+              );
+            }
+          }
+        }
+      }
+
       const elapsedMs = Date.now() - startTime;
       const methodRanges = [{ method: 'API_V2', startIndex: 0, endIndex: Math.max(0, parsed.messages.length - 1), count: parsed.messages.length }];
       const verificationReport = await buildChatGPTReportAsync({
@@ -551,16 +713,16 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         methodRanges,
         method: 'API',
         apiStopInfo,
+        crossCheck,
         trace
       });
 
       const failDetails = verification.checks.filter(c => c.status === 'fail' || c.status === 'warning').map(c => c.detail);
       const allWarnings = [...new Set([...extraWarnings, ...failDetails])];
-      const completeness = verification.status;
 
       if (completeness === 'COMPLETE') {
         clearPartialCaptureResume(conversationId);
-      } else if (hasPreviousPage || cursor || cursorUrl) {
+      } else if (hasPreviousPage === true || cursor || cursorUrl) {
         savePartialCaptureResume(conversationId, {
           title: parsed.title,
           currentNode,
@@ -576,7 +738,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         });
       }
 
-      if (completeness === 'PARTIAL' && !skipLegacyFallback && effectiveStopCode !== REASON_CODES.AUTH_EXPIRED) {
+      if (completeness === 'PARTIAL' && !skipLegacyFallback && effectiveStopCode !== REASON_CODES.AUTH_EXPIRED && finalReasonCode !== REASON_CODES.LEGACY_MISMATCH) {
         const stopCode = apiStopInfo?.code || effectiveStopCode || 'PARTIAL';
         const switchMsg = `API stopped at page ${pageCount}: ${stopCode}, switching to legacy`;
         pushTrace({
@@ -637,9 +799,10 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         rawMessages: parsed.rawMessages,
         rawChain: parsed.rawChain,
         completeness,
-        reasonCode: effectiveStopCode || verification.reasonCode,
+        reasonCode: finalReasonCode,
         ...(unresolvedReason ? { reason: unresolvedReason } : {}),
         ...(apiStopInfo ? { apiStopInfo } : {}),
+        ...(crossCheck ? { legacyCrossCheck: crossCheck } : {}),
         trace,
         warnings: allWarnings,
         branch: parsed.branch,

@@ -2,7 +2,126 @@ import { CHATGPT_API_ENDPOINTS } from './api-constants.js';
 import { fetchWithRetry } from './api-backoff.js';
 import { parseLegacyMappingPayload } from './api-parsers.js';
 import { verifyChatGPTCaptureAsync, buildChatGPTReportAsync } from '../../core/capture/verifier-client.js';
+import { isVisibleUserOrAssistantMessage } from '../../core/capture/role-counts.js';
 import { estimateByteLength } from './api-helpers.js';
+
+async function sha256HexBrowser(value) {
+  const input = String(value);
+  if (typeof globalThis.crypto?.subtle?.digest === 'function' && typeof TextEncoder !== 'undefined') {
+    const buf = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+    return Array.from(new Uint8Array(buf))
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  // Minimal deterministic fallback if WebCrypto is unavailable in a host environment.
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `fnv_${(h >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export async function summarizeLegacyMapping(legacyData) {
+  const mapping = legacyData?.mapping;
+  const currentNode = legacyData?.current_node;
+  if (!mapping || typeof mapping !== 'object' || !currentNode || !mapping[currentNode]) {
+    return null;
+  }
+
+  let curr = currentNode;
+  let totalNodes = 0;
+  let visibleCount = 0;
+  let firstVisibleId = null;
+  let lastVisibleId = null;
+  const visited = new Set();
+
+  // Walk leaf -> root once without copying message payloads.
+  while (curr && mapping[curr] && !visited.has(curr)) {
+    visited.add(curr);
+    const node = mapping[curr];
+    const msg = node?.message;
+    if (msg) {
+      totalNodes++;
+      if (isVisibleUserOrAssistantMessage(msg)) {
+        visibleCount++;
+        const id = msg.id || node.id;
+        if (lastVisibleId === null && id) lastVisibleId = id;
+        if (id) firstVisibleId = id;
+      }
+    }
+    curr = node.parent;
+  }
+
+  return {
+    totalNodes,
+    visibleCount,
+    firstVisibleIdHash: firstVisibleId ? await sha256HexBrowser(firstVisibleId) : null,
+    lastVisibleIdHash: lastVisibleId ? await sha256HexBrowser(lastVisibleId) : null
+  };
+}
+
+export async function summarizeVisibleRawMessages(rawMessages = []) {
+  let visibleCount = 0;
+  let firstVisibleId = null;
+  let lastVisibleId = null;
+  for (const msg of rawMessages) {
+    if (!isVisibleUserOrAssistantMessage(msg)) continue;
+    visibleCount++;
+    const id = msg.id;
+    if (firstVisibleId === null && id) firstVisibleId = id;
+    if (id) lastVisibleId = id;
+  }
+  return {
+    visibleCount,
+    firstVisibleIdHash: firstVisibleId ? await sha256HexBrowser(firstVisibleId) : null,
+    lastVisibleIdHash: lastVisibleId ? await sha256HexBrowser(lastVisibleId) : null
+  };
+}
+
+export async function fetchLegacyForCrossCheck({
+  origin,
+  conversationId,
+  fetchImpl = globalThis.fetch,
+  makeAuthInit,
+  signal
+}) {
+  try {
+    const url = `${origin}${CHATGPT_API_ENDPOINTS.CONVERSATION_LEGACY(conversationId)}`;
+    const init = {
+      ...makeAuthInit(),
+      ...(signal ? { signal } : {})
+    };
+    const res = await fetchImpl(url, init);
+    if (!res) {
+      return { available: false, reason: 'NO_RESPONSE' };
+    }
+    if (res.status === 413) {
+      return { available: false, reason: 'HTTP_413_LENGTH_EXCEEDED' };
+    }
+    if (res.status === 404 || res.status === 405) {
+      return { available: false, reason: `HTTP_${res.status}` };
+    }
+    if (!res.ok) {
+      return { available: false, reason: `HTTP_${res.status}` };
+    }
+    const data = await res.json();
+    if (!data || typeof data !== 'object') {
+      return { available: false, reason: 'MALFORMED_LEGACY_PAYLOAD' };
+    }
+    const errText = `${data.detail || ''} ${data.error || ''} ${data.code || ''}`;
+    if (errText.includes('conversation_length_exceeds_limit')) {
+      return { available: false, reason: 'CONVERSATION_LENGTH_EXCEEDS_LIMIT' };
+    }
+    if (!data.mapping || !data.current_node) {
+      return { available: false, reason: 'MISSING_LEGACY_MAPPING' };
+    }
+    return { available: true, data };
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    return { available: false, reason: 'NETWORK_ERROR' };
+  }
+}
 
 export async function buildLegacyMappingResult({
   legacyData,
@@ -11,7 +130,8 @@ export async function buildLegacyMappingResult({
   domTurnCount = null,
   maxPages,
   maxBytes,
-  startTime
+  startTime,
+  crossCheck = null
 }) {
   const parsed = parseLegacyMappingPayload(legacyData, { includeToolAndSystem });
   const elapsedMs = Date.now() - startTime;
@@ -21,6 +141,7 @@ export async function buildLegacyMappingResult({
     rawMessages: parsed.rawMessages,
     messages: parsed.messages,
     roleCounts: parsed.roleCounts,
+    knownRootNodeIds: parsed.knownRootNodeIds,
     hasPreviousPage: false,
     currentNode: parsed.tailMessageId || parsed.currentNode,
     domTurnCount,
@@ -43,7 +164,8 @@ export async function buildLegacyMappingResult({
     branch: parsed.branch,
     alternateVersionsCount: parsed.alternateVersionsCount,
     methodRanges,
-    method: 'API'
+    method: 'API',
+    crossCheck
   });
   const warnings = verification.checks.filter(c => c.status === 'fail' || c.status === 'warning').map(c => c.detail);
   return {

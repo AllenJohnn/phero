@@ -19,6 +19,7 @@ describe('Settings & Delivery Mode Storage', () => {
     const settings = await getSettings();
     expect(settings).toEqual(DEFAULT_SETTINGS);
     expect(settings.includeThinkingAndTools).toBe(false);
+    expect(settings.strictVerification).toBe(true);
     expect(settings.debugLogging).toBe(false);
     expect(settings.experimentalGeminiRpc).toBe(false);
   });

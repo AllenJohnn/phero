@@ -4,7 +4,8 @@ import path from 'path';
 import { fetchChatGPTConversationViaApi } from '@/adapters/chatgpt/api-client.js';
 import {
   CURSOR_PARAM_STORAGE_KEY,
-  clearCachedCursorParam
+  clearCachedCursorParam,
+  discoverPaginationInfo
 } from '@/adapters/chatgpt/api-pagination.js';
 
 function jsonResponse(status, body, headers = {}) {
@@ -357,5 +358,177 @@ describe('ChatGPT API Client', () => {
     expect(res.ok).toBe(true);
     expect(res.completeness).toBe('PARTIAL');
     expect(res.warnings.some(w => w.includes('pagination cap'))).toBe(true);
+  });
+
+  it('keeps hasPreviousPage tri-state in discoverPaginationInfo and returns UNKNOWN when flags are missing', async () => {
+    expect(discoverPaginationInfo(null)).toMatchObject({
+      hasPreviousPage: undefined,
+      cursor: null,
+      cursorUrl: null,
+      reason: 'EMPTY_OR_MALFORMED_RESPONSE'
+    });
+    expect(discoverPaginationInfo([])).toMatchObject({
+      hasPreviousPage: undefined,
+      reason: 'EMPTY_OR_MALFORMED_RESPONSE'
+    });
+    expect(discoverPaginationInfo({ messages: [] })).toMatchObject({
+      hasPreviousPage: undefined,
+      cursor: null,
+      cursorUrl: null,
+      reason: 'MISSING_PAGINATION_FLAG'
+    });
+    // Cursor present without explicit boolean sets true
+    expect(discoverPaginationInfo({ page_info: { start_cursor: 'abc' } })).toMatchObject({
+      hasPreviousPage: true,
+      cursor: 'abc'
+    });
+    // Explicit boolean false stays false
+    expect(discoverPaginationInfo({ page_info: { has_previous_page: false } }).hasPreviousPage).toBe(false);
+    // Unrecognized cursor key with no boolean stays undefined
+    expect(discoverPaginationInfo({ weird_opaque_marker: 'xyz', messages: [] })).toMatchObject({
+      hasPreviousPage: undefined,
+      reason: 'MISSING_PAGINATION_FLAG'
+    });
+
+    // End-to-end: v2 response with no page_info and no flags -> UNKNOWN (never COMPLETE)
+    const fetchNoFlags = vi.fn(async url => {
+      if (url.endsWith('/api/auth/session')) return jsonResponse(200, { accessToken: 'tok-noflags' });
+      return jsonResponse(200, {
+        current_node: 'm2',
+        messages: [
+          { id: 'm1', parent: null, create_time: 10, author: { role: 'user' }, content: { content_type: 'text', parts: ['hi'] } },
+          { id: 'm2', parent: 'm1', create_time: 20, author: { role: 'assistant' }, content: { content_type: 'text', parts: ['yo'] } }
+        ]
+      });
+    });
+    const noFlagsRes = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/conv-noflags', { fetchImpl: fetchNoFlags });
+    expect(noFlagsRes.completeness).toBe('UNKNOWN');
+    expect(noFlagsRes.reasonCode).toBe('PAGINATION_UNKNOWN');
+  });
+
+  it('handles unrecognized cursor key as UNKNOWN/PARTIAL (never COMPLETE)', async () => {
+    const fetchImpl = vi.fn(async url => {
+      if (url.endsWith('/api/auth/session')) return jsonResponse(200, { accessToken: 'tok-unrec' });
+      return jsonResponse(200, {
+        current_node: 'm2',
+        weird_paging_key: 'opaque-cursor-123',
+        messages: [
+          { id: 'm1', parent: 'm0', create_time: 10, author: { role: 'user' }, content: { content_type: 'text', parts: ['hi'] } },
+          { id: 'm2', parent: 'm1', create_time: 20, author: { role: 'assistant' }, content: { content_type: 'text', parts: ['yo'] } }
+        ]
+      });
+    });
+    const res = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/conv-unrec', { fetchImpl });
+    expect(res.completeness).not.toBe('COMPLETE');
+    expect(['UNKNOWN', 'PARTIAL']).toContain(res.completeness);
+  });
+
+  it('cross-checks against legacy endpoint: merges when legacy is longer and reports LEGACY_MISMATCH', async () => {
+    const fetchImpl = vi.fn(async url => {
+      const u = new URL(url);
+      if (u.pathname === '/api/auth/session') return jsonResponse(200, { accessToken: 'tok-cc' });
+      if (u.pathname === '/backend-api/conversations/conv-cc-longer') {
+        return jsonResponse(200, {
+          title: 'Longer Legacy',
+          current_node: 'm4',
+          page_info: { has_previous_page: false },
+          messages: [
+            { id: 'm3', parent: null, create_time: 30, author: { role: 'user' }, content: { content_type: 'text', parts: ['3'] } },
+            { id: 'm4', parent: 'm3', create_time: 40, author: { role: 'assistant' }, content: { content_type: 'text', parts: ['4'] } }
+          ]
+        });
+      }
+      if (u.pathname === '/backend-api/conversation/conv-cc-longer') {
+        return jsonResponse(200, {
+          title: 'Longer Legacy',
+          current_node: 'n4',
+          mapping: {
+            root: { id: 'root', parent: null, children: ['n1'], message: null },
+            n1: { id: 'n1', parent: 'root', children: ['n2'], message: { id: 'm1', create_time: 10, author: { role: 'user' }, content: { content_type: 'text', parts: ['1'] } } },
+            n2: { id: 'n2', parent: 'n1', children: ['n3'], message: { id: 'm2', create_time: 20, author: { role: 'assistant' }, content: { content_type: 'text', parts: ['2'] } } },
+            n3: { id: 'n3', parent: 'n2', children: ['n4'], message: { id: 'm3', create_time: 30, author: { role: 'user' }, content: { content_type: 'text', parts: ['3'] } } },
+            n4: { id: 'n4', parent: 'n3', children: [], message: { id: 'm4', create_time: 40, author: { role: 'assistant' }, content: { content_type: 'text', parts: ['4'] } } }
+          }
+        });
+      }
+      return jsonResponse(404, {});
+    });
+
+    const res = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/conv-cc-longer', { fetchImpl });
+    expect(res.ok).toBe(true);
+    expect(res.legacyCrossCheck).toMatchObject({
+      status: 'merged_from_legacy',
+      initialStatus: 'PARTIAL',
+      initialReasonCode: 'LEGACY_MISMATCH',
+      apiVisibleCount: 2,
+      legacyVisibleCount: 4
+    });
+    expect(res.messages.map(m => m.id)).toEqual(['m1', 'm2', 'm3', 'm4']);
+    expect(res.completeness).toBe('COMPLETE');
+  });
+
+  it('returns PARTIAL (LEGACY_MISMATCH) when legacy hashes disagree without being longer', async () => {
+    const fetchImpl = vi.fn(async url => {
+      const u = new URL(url);
+      if (u.pathname === '/api/auth/session') return jsonResponse(200, { accessToken: 'tok-mm' });
+      if (u.pathname === '/backend-api/conversations/conv-cc-mismatch') {
+        return jsonResponse(200, {
+          current_node: 'm2',
+          page_info: { has_previous_page: false },
+          messages: [
+            { id: 'm1', parent: null, create_time: 10, author: { role: 'user' }, content: { content_type: 'text', parts: ['1'] } },
+            { id: 'm2', parent: 'm1', create_time: 20, author: { role: 'assistant' }, content: { content_type: 'text', parts: ['2'] } }
+          ]
+        });
+      }
+      if (u.pathname === '/backend-api/conversation/conv-cc-mismatch') {
+        return jsonResponse(200, {
+          current_node: 'n2',
+          mapping: {
+            root: { id: 'root', parent: null, children: ['n1'], message: null },
+            n1: { id: 'n1', parent: 'root', children: ['n2'], message: { id: 'other-1', create_time: 10, author: { role: 'user' }, content: { content_type: 'text', parts: ['1'] } } },
+            n2: { id: 'n2', parent: 'n1', children: [], message: { id: 'm2', create_time: 20, author: { role: 'assistant' }, content: { content_type: 'text', parts: ['2'] } } }
+          }
+        });
+      }
+      return jsonResponse(404, {});
+    });
+
+    const res = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/conv-cc-mismatch', { fetchImpl });
+    expect(res.completeness).toBe('PARTIAL');
+    expect(res.reasonCode).toBe('LEGACY_MISMATCH');
+  });
+
+  it('keeps COMPLETE with "not cross-checked" note when legacy returns 413 conversation_length_exceeds_limit', async () => {
+    const fetchImpl = vi.fn(async url => {
+      const u = new URL(url);
+      if (u.pathname === '/api/auth/session') return jsonResponse(200, { accessToken: 'tok-413' });
+      if (u.pathname === '/backend-api/conversations/conv-cc-413') {
+        return jsonResponse(200, {
+          current_node: 'm2',
+          page_info: { has_previous_page: false },
+          messages: [
+            { id: 'm1', parent: null, create_time: 10, author: { role: 'user' }, content: { content_type: 'text', parts: ['1'] } },
+            { id: 'm2', parent: 'm1', create_time: 20, author: { role: 'assistant' }, content: { content_type: 'text', parts: ['2'] } }
+          ]
+        });
+      }
+      if (u.pathname === '/backend-api/conversation/conv-cc-413') {
+        return jsonResponse(413, { detail: 'conversation_length_exceeds_limit' });
+      }
+      return jsonResponse(404, {});
+    });
+
+    const res = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/conv-cc-413', { fetchImpl });
+    expect(res.completeness).toBe('COMPLETE');
+    expect(res.legacyCrossCheck).toMatchObject({
+      status: 'unavailable',
+      note: 'not cross-checked'
+    });
+    expect(res.verificationReport.crossCheck).toMatchObject({
+      status: 'unavailable',
+      note: 'not cross-checked'
+    });
+    expect(res.verification.checks.find(c => c.id === 'LEGACY_CROSS_CHECK').detail).toContain('not cross-checked');
   });
 });

@@ -26,12 +26,15 @@ export function migrateSettings(raw = {}, defaults = {}) {
     delete next.onboardingComplete;
   }
 
-  // v0.3 -> v0.4+: ensure verboseDiagnostics and schemaVersion exist
+  // v0.3 -> v0.4+: ensure verboseDiagnostics, strictVerification, and schemaVersion exist
   if (version < 2) {
     if (typeof next.verboseDiagnostics !== 'boolean') {
       next.verboseDiagnostics = false;
     }
     next.schemaVersion = CURRENT_SCHEMA_VERSION;
+  }
+  if (typeof next.strictVerification !== 'boolean') {
+    next.strictVerification = true;
   }
 
   return next;

@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS = {
   largeChatRecentCount: DEFAULT_LARGE_CHAT_RECENT_COUNT,
   includeThinkingAndTools: false,
   includeToolAndSystem: false,
+  strictVerification: true,
   debugLogging: false,
   experimentalGeminiRpc: false,
   onboardingDismissed: false,

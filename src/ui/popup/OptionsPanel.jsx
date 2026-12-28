@@ -67,6 +67,19 @@ export const OptionsPanel = ({
           <label className="flex items-start gap-2 cursor-pointer">
             <input
               type="checkbox"
+              checked={settings.strictVerification !== false}
+              onChange={e => onUpdateSettings({ strictVerification: e.target.checked })}
+              className="mt-0.5 accent-[#3B82F6] focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+            />
+            <span>
+              <span className="block text-[11px] font-medium text-[#F4F4F6]">Strict verification</span>
+              <span className="block text-[10px] text-[#9494A3]">Cross-check completed ChatGPT API captures against the legacy endpoint</span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
               checked={Boolean(settings.includeToolAndSystem)}
               onChange={e => onUpdateSettings({ includeToolAndSystem: e.target.checked })}
               className="mt-0.5 accent-[#3B82F6] focus-visible:ring-2 focus-visible:ring-[#3B82F6]"

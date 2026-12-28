@@ -240,6 +240,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
           maxBytes: options.maxBytes,
           sleepFn: options.sleepFn,
           includeToolAndSystem: options.includeToolAndSystem,
+          strictVerification: options.strictVerification,
           domTurnCount,
           resumeFromCache: options.resumeFromCache,
           skipLegacyFallback: options.skipLegacyFallback,
