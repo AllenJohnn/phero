@@ -1,0 +1,63 @@
+{
+  "uuid": "claude-conv-ooo-001",
+  "name": "Out-of-Order Regenerated Branch",
+  "current_leaf_message_uuid": "msg-a2-active",
+  "chat_messages": [
+    {
+      "uuid": "msg-a2-active",
+      "parent_message_uuid": "msg-u2-edited",
+      "sender": "assistant",
+      "index": 4,
+      "created_at": "2026-12-01T10:04:00Z",
+      "content": [{ "type": "text", "text": "Active final answer from edited branch." }]
+    },
+    {
+      "uuid": "msg-a1-old",
+      "parent_message_uuid": "msg-u1",
+      "sender": "assistant",
+      "index": 1,
+      "created_at": "2026-12-01T10:01:00Z",
+      "content": [{ "type": "text", "text": "Skipped regenerated answer #1." }]
+    },
+    {
+      "uuid": "msg-a2-old",
+      "parent_message_uuid": "msg-u2-orig",
+      "sender": "assistant",
+      "index": 3,
+      "created_at": "2026-12-01T10:03:00Z",
+      "content": [{ "type": "text", "text": "Skipped answer on original user turn." }]
+    },
+    {
+      "uuid": "msg-u1",
+      "parent_message_uuid": "00000000-0000-4000-8000-000000000000",
+      "sender": "human",
+      "index": 0,
+      "created_at": "2026-12-01T10:00:00Z",
+      "content": [{ "type": "text", "text": "First prompt" }]
+    },
+    {
+      "uuid": "msg-u2-orig",
+      "parent_message_uuid": "msg-a1-old",
+      "sender": "human",
+      "index": 2,
+      "created_at": "2026-12-01T10:02:00Z",
+      "content": [{ "type": "text", "text": "Original second prompt (abandoned branch)" }]
+    },
+    {
+      "uuid": "msg-u2-edited",
+      "parent_message_uuid": "msg-a1-active",
+      "sender": "human",
+      "index": 2,
+      "created_at": "2026-12-01T10:02:30Z",
+      "content": [{ "type": "text", "text": "Edited second prompt (active branch)" }]
+    },
+    {
+      "uuid": "msg-a1-active",
+      "parent_message_uuid": "msg-u1",
+      "sender": "assistant",
+      "index": 1,
+      "created_at": "2026-12-01T10:01:30Z",
+      "content": [{ "type": "text", "text": "Active first answer." }]
+    }
+  ]
+}

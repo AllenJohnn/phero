@@ -6,6 +6,7 @@ import {
 } from '@/adapters/claude/network-capture.js';
 import claudeFixture from '../fixtures/claude-api.json';
 import branchedFixture from '../fixtures/claude-branched-tools.json';
+import outOfOrderFixture from '../fixtures/claude-regenerated-out-of-order.json';
 import { extractClaudeConversation } from '@/adapters/claude/extractor.js';
 import { renderConversationToMarkdown } from '@/core/context/markdown-renderer.js';
 
@@ -207,6 +208,8 @@ describe('Claude same-origin API capture', () => {
       totalBranches: 3,
       alternateCount: 2
     });
+    expect(offRes.branch).toBe('active');
+    expect(offRes.alternateVersionsCount).toBe(2);
     expect(offRes.stats.branches).toBe(3);
     const mdOff = renderConversationToMarkdown(offRes.conversation, { completeness: offRes.completeness });
     expect(mdOff).toContain('Branch 2 of 3 (2 alternates)');
@@ -222,5 +225,35 @@ describe('Claude same-origin API capture', () => {
     expect(mdOn).toContain('```tool_use');
     expect(mdOn).toContain('sql_inspect');
     expect(mdOn).toContain('```tool_result');
+  });
+
+  it('reconstructs active branch by parent walk even when chat_messages is out of order', async () => {
+    const fetchMock = vi.fn(async url => {
+      if (url.endsWith('/api/organizations')) {
+        return { ok: true, status: 200, json: async () => [{ uuid: 'org-ooo', capabilities: ['chat'] }] };
+      }
+      return { ok: true, status: 200, json: async () => outOfOrderFixture };
+    });
+
+    const { JSDOM } = await import('jsdom');
+    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', {
+      url: 'https://claude.ai/chat/claude-conv-ooo-001'
+    });
+
+    const res = await extractClaudeConversation(dom.window.document, { fetchImpl: fetchMock });
+    expect(res.completeness).toBe('COMPLETE');
+    expect(res.conversation.messages.map(m => m.id)).toEqual([
+      'msg-u1',
+      'msg-a1-active',
+      'msg-u2-edited',
+      'msg-a2-active'
+    ]);
+    expect(res.branch).toBe('active');
+    expect(res.alternateVersionsCount).toBe(1);
+    expect(res.branchInfo).toMatchObject({
+      exportedBranchId: 'msg-a2-active',
+      totalBranches: 2,
+      alternateCount: 1
+    });
   });
 });
