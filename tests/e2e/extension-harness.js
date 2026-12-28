@@ -3,8 +3,25 @@ import { chromium } from '@playwright/test';
 
 const DIST_DIR = path.resolve(process.cwd(), 'dist');
 
+function isInternalAllowedUrl(url) {
+  return url.startsWith('chrome-extension://')
+    || url.startsWith('about:')
+    || url.startsWith('data:')
+    || url.startsWith('blob:');
+}
+
+function safeUrlLabel(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return 'invalid-url';
+  }
+}
+
 /**
  * Launches headless Chromium with the built MV3 extension loaded from `dist/`.
+ * Installs a default abort-all route so tests can never contact real provider hosts.
  */
 export async function launchExtensionContext() {
   const context = await chromium.launchPersistentContext('', {
@@ -16,6 +33,15 @@ export async function launchExtensionContext() {
       `--load-extension=${DIST_DIR}`,
       '--host-resolver-rules=MAP chatgpt.com ~NOTFOUND, MAP chat.openai.com ~NOTFOUND, MAP claude.ai ~NOTFOUND, MAP gemini.google.com ~NOTFOUND, MAP *.anthropic.com ~NOTFOUND, MAP *.openai.com ~NOTFOUND'
     ]
+  });
+
+  await context.route('**/*', async route => {
+    const url = route.request().url();
+    if (isInternalAllowedUrl(url)) {
+      return route.continue();
+    }
+    console.warn(`[E2E] Aborted unrouted request: ${safeUrlLabel(url)}`);
+    return route.abort();
   });
 
   let [serviceWorker] = context.serviceWorkers();
@@ -41,11 +67,12 @@ export async function launchExtensionContext() {
 export async function installProviderRoutes(context, handlers) {
   await context.route('**/*', async route => {
     const url = route.request().url();
-    if (url.startsWith('chrome-extension://') || url.startsWith('about:') || url.startsWith('data:') || url.startsWith('blob:')) {
+    if (isInternalAllowedUrl(url)) {
       return route.continue();
     }
     const result = await handlers(url, route.request());
     if (result === null || result === undefined) {
+      console.warn(`[E2E] Aborted unrouted request: ${safeUrlLabel(url)}`);
       return route.abort();
     }
     return route.fulfill({

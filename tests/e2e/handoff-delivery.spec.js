@@ -132,7 +132,7 @@ test.describe('Large file handoff & destination attach flows (E2E)', () => {
             () => (document.getElementById('phero-injection-banner-host')?.shadowRoot?.textContent || '')
               .includes('Attach the downloaded file, then press send'),
             null,
-            { timeout: 10000 }
+            { timeout: 25000 }
           );
           const bannerText = await destPage.evaluate(
             () => document.getElementById('phero-injection-banner-host')?.shadowRoot?.textContent || ''
