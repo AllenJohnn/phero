@@ -48,8 +48,13 @@ describe('Content Script Lifecycle', () => {
       writable: true
     });
   });
-  afterEach(() => {
+  afterEach(async () => {
+    try {
+      const bridge = await import('../src/content/diagnostics-bridge.js');
+      bridge.stopFirstTurnObserver?.();
+    } catch {}
     vi.clearAllTimers();
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.resetModules();
   });

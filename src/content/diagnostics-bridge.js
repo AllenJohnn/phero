@@ -2,6 +2,18 @@ import { checkSelectorHealth, getTurnElementsForProvider, PROVIDER_CONFIGS } fro
 
 export const scriptLoadedAt = Date.now();
 let firstTurnObserver = null;
+let firstTurnTimer = null;
+
+export function stopFirstTurnObserver() {
+  if (firstTurnTimer) {
+    clearTimeout(firstTurnTimer);
+    firstTurnTimer = null;
+  }
+  if (firstTurnObserver) {
+    firstTurnObserver.disconnect();
+    firstTurnObserver = null;
+  }
+}
 
 export function sendTraceToBg(entry) {
   try {
@@ -42,10 +54,7 @@ export function runBackgroundSelectorHealth(providerId) {
 }
 
 export function observeFirstTurnMount(providerId) {
-  if (firstTurnObserver) {
-    firstTurnObserver.disconnect();
-    firstTurnObserver = null;
-  }
+  stopFirstTurnObserver();
   if (!providerId || typeof document === 'undefined' || !document.body) return;
   if (getTurnElementsForProvider(document, providerId).length > 0) {
     runBackgroundSelectorHealth(providerId);
@@ -57,19 +66,24 @@ export function observeFirstTurnMount(providerId) {
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    firstTurnObserver?.disconnect();
-    firstTurnObserver = null;
+    stopFirstTurnObserver();
   };
   firstTurnObserver = new MutationObs(() => {
+    if (typeof document === 'undefined' || !document.body) {
+      stop();
+      return;
+    }
     if (getTurnElementsForProvider(document, providerId).length > 0) {
       runBackgroundSelectorHealth(providerId);
       stop();
     }
   });
   firstTurnObserver.observe(document.body, { childList: true, subtree: true });
-  setTimeout(() => {
+  firstTurnTimer = setTimeout(() => {
     if (!stopped) {
-      runBackgroundSelectorHealth(providerId);
+      if (typeof document !== 'undefined' && document.body) {
+        runBackgroundSelectorHealth(providerId);
+      }
       stop();
     }
   }, 15000);

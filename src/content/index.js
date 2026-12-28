@@ -6,7 +6,7 @@ import { InjectionCoordinator } from './injection-coordinator.js';
 import { Logger } from '../shared/logger.js';
 import { getSettings } from '../core/storage/settings.js';
 import { launchPreparedHandoffViaBg } from './handoff-bg-client.js';
-import { sendTraceToBg, saveTabReportToBg, observeFirstTurnMount } from './diagnostics-bridge.js';
+import { sendTraceToBg, saveTabReportToBg, observeFirstTurnMount, stopFirstTurnObserver } from './diagnostics-bridge.js';
 import { createContentMessageHandler } from './message-router.js';
 
 function hasExtensionRuntimeId() {
@@ -73,6 +73,7 @@ function handleOrphanedContext() {
   activeFinishEarlyController = null;
   activeHandoffController?.abort();
   activeHandoffController = null;
+  try { stopFirstTurnObserver(); } catch {}
   try { resetDiagnostics(); } catch {}
   try {
     if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
@@ -92,6 +93,7 @@ function cleanupOnUnload() {
     clearInterval(lifecycleIntervalId);
     lifecycleIntervalId = null;
   }
+  try { stopFirstTurnObserver(); } catch {}
   try { resetDiagnostics(); } catch {}
   if (currentUnmount) {
     try { currentUnmount(); } catch {}

@@ -11,13 +11,36 @@ registerLocalVerifiers({
   verifyGeminiCapture
 });
 
-// JSDOM scroll polyfills
-if (typeof window !== 'undefined') {
-  if (!window.scrollTo) {
-    window.scrollTo = vi.fn();
+// JSDOM scroll & matchMedia polyfills (covers both global window and standalone `new JSDOM()` instances)
+import { JSDOM } from 'jsdom';
+try {
+  const sampleWin = new JSDOM('').window;
+  const winProto = Object.getPrototypeOf(sampleWin);
+  if (winProto) {
+    winProto.scrollTo = vi.fn();
+    winProto.scrollBy = vi.fn();
   }
-  if (!window.scrollBy) {
-    window.scrollBy = vi.fn();
+  const elProto = sampleWin.Element?.prototype;
+  if (elProto && !elProto.scrollIntoView) {
+    elProto.scrollIntoView = vi.fn();
+  }
+  sampleWin.close?.();
+} catch {}
+
+if (typeof window !== 'undefined') {
+  window.scrollTo = vi.fn();
+  window.scrollBy = vi.fn();
+  if (!window.matchMedia) {
+    window.matchMedia = vi.fn(query => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }));
   }
 }
 
