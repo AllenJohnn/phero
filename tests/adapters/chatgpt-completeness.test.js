@@ -223,7 +223,7 @@ describe('ChatGPT verifyCapture completeness engine', () => {
     expect(domSmaller.checks.find(c => c.id === 'COUNT_CONSISTENCY').status).toBe(CHECK_STATUS.UNKNOWN);
     expect(domSmaller.status).toBe(COMPLETENESS.COMPLETE);
 
-    // DOM count higher than captured -> fail / PARTIAL
+    // DOM count higher than captured -> fail / PARTIAL (DOM_HAS_MORE)
     const domHigher = verifyCapture({
       rawChain,
       rawMessages: rawChain,
@@ -231,8 +231,91 @@ describe('ChatGPT verifyCapture completeness engine', () => {
       currentNode: 'm-3',
       domTurnCount: 10
     });
-    expect(domHigher.checks.find(c => c.id === 'COUNT_CONSISTENCY').reasonCode).toBe(REASON_CODES.DOM_COUNT_HIGHER);
+    expect(domHigher.checks.find(c => c.id === 'COUNT_CONSISTENCY').reasonCode).toBe(REASON_CODES.DOM_HAS_MORE);
     expect(domHigher.status).toBe(COMPLETENESS.PARTIAL);
+    expect(domHigher.reasonCode).toBe(REASON_CODES.DOM_HAS_MORE);
+  });
+
+  it('never passes HEAD_IS_ROOT or CHAIN_INTEGRITY when parent metadata is missing', () => {
+    const noParentChain = [
+      { id: 'm-0', create_time: 10, author: { role: 'user' } },
+      { id: 'm-1', create_time: 20, author: { role: 'assistant' } }
+    ];
+    const res = verifyCapture({
+      rawChain: noParentChain,
+      rawMessages: noParentChain,
+      hasPreviousPage: false,
+      currentNode: 'm-1'
+    });
+    expect(res.checks.find(c => c.id === 'HEAD_IS_ROOT').status).toBe(CHECK_STATUS.UNKNOWN);
+    expect(res.checks.find(c => c.id === 'CHAIN_INTEGRITY').status).toBe(CHECK_STATUS.UNKNOWN);
+    expect(res.status).toBe(COMPLETENESS.UNKNOWN);
+
+    // Single message without parent metadata must not vacuously pass CHAIN_INTEGRITY
+    const singleNoParent = [{ id: 'm-0', create_time: 10, author: { role: 'user' } }];
+    const singleRes = verifyCapture({
+      rawChain: singleNoParent,
+      rawMessages: singleNoParent,
+      hasPreviousPage: false,
+      currentNode: 'm-0'
+    });
+    expect(singleRes.checks.find(c => c.id === 'HEAD_IS_ROOT').status).toBe(CHECK_STATUS.UNKNOWN);
+    expect(singleRes.checks.find(c => c.id === 'CHAIN_INTEGRITY').status).toBe(CHECK_STATUS.UNKNOWN);
+    expect(singleRes.status).toBe(COMPLETENESS.UNKNOWN);
+  });
+
+  it('accepts client-created-root and knownRootNodeIds as positive HEAD_IS_ROOT evidence', () => {
+    const clientRoot = makeChain(2, { rootParent: 'client-created-root' });
+    expect(verifyCapture({
+      rawChain: clientRoot,
+      rawMessages: clientRoot,
+      hasPreviousPage: false,
+      currentNode: 'm-1'
+    }).status).toBe(COMPLETENESS.COMPLETE);
+
+    const knownRoot = makeChain(2, { rootParent: 'custom-root-node-id' });
+    expect(verifyCapture({
+      rawChain: knownRoot,
+      rawMessages: knownRoot,
+      hasPreviousPage: false,
+      currentNode: 'm-1',
+      knownRootNodeIds: ['custom-root-node-id']
+    }).status).toBe(COMPLETENESS.COMPLETE);
+
+    // Without knownRootNodeIds, an unrecognized parent string fails HEAD_IS_ROOT
+    expect(verifyCapture({
+      rawChain: knownRoot,
+      rawMessages: knownRoot,
+      hasPreviousPage: false,
+      currentNode: 'm-1'
+    }).status).toBe(COMPLETENESS.PARTIAL);
+  });
+
+  it('excludes tool-recipient assistant messages and user_editable_context system messages from visibleTurns', () => {
+    const rawMessages = [
+      { id: 's1', parent: null, author: { role: 'system' }, metadata: { is_user_system_message: true }, content: { content_type: 'user_editable_context' } },
+      { id: 'u1', parent: 's1', author: { role: 'user' }, content: { content_type: 'text' } },
+      { id: 'a-tool', parent: 'u1', author: { role: 'assistant' }, recipient: 'python', content: { content_type: 'code' } },
+      { id: 't1', parent: 'a-tool', author: { role: 'tool' }, content: { content_type: 'execution_output' } },
+      { id: 'h1', parent: 't1', author: { role: 'assistant' }, metadata: { is_visually_hidden_from_conversation: true }, content: { content_type: 'text' } },
+      { id: 'a1', parent: 'h1', author: { role: 'assistant' }, content: { content_type: 'text' } }
+    ];
+    const res = verifyCapture({
+      rawChain: rawMessages,
+      rawMessages,
+      hasPreviousPage: false,
+      currentNode: 'a1'
+    });
+    expect(res.stats.roleCounts).toEqual({
+      user: 1,
+      assistant: 1,
+      system: 1,
+      tool: 2,
+      hidden: 1,
+      other: 0,
+      visibleTurns: 2,
+      totalRaw: 6
+    });
   });
 
   it('counts roles including hidden, tool, system, and visibleTurns accurately', () => {

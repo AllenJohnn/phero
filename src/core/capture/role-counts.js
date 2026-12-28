@@ -23,9 +23,12 @@ export const REASON_CODES = {
   CURSOR_MISSING: 'CURSOR_MISSING',
   PAGE_LIMIT_EXCEEDED: 'PAGE_LIMIT_EXCEEDED',
   BYTE_LIMIT_EXCEEDED: 'BYTE_LIMIT_EXCEEDED',
+  DOM_HAS_MORE: 'DOM_HAS_MORE',
   DOM_COUNT_HIGHER: 'DOM_COUNT_HIGHER',
   DOM_COUNT_DIFFERS: 'DOM_COUNT_DIFFERS',
   DOM_COUNT_UNAVAILABLE: 'DOM_COUNT_UNAVAILABLE',
+  LEGACY_MISMATCH: 'LEGACY_MISMATCH',
+  NOT_CROSS_CHECKED: 'NOT_CROSS_CHECKED',
   EMPTY_CAPTURE: 'EMPTY_CAPTURE',
   AUTH_EXPIRED: 'AUTH_EXPIRED',
   NETWORK_ERROR: 'NETWORK_ERROR',
@@ -35,6 +38,20 @@ export const REASON_CODES = {
   USER_FINISHED_EARLY: 'USER_FINISHED_EARLY',
   DOM_NO_PROGRESS: 'DOM_NO_PROGRESS'
 };
+
+export function isToolCallAssistantMessage(msg) {
+  if (!msg) return false;
+  const role = msg.author?.role ?? msg.role;
+  return role === 'assistant' && typeof msg.recipient === 'string' && msg.recipient.trim() !== '' && msg.recipient !== 'all';
+}
+
+export function isVisibleUserOrAssistantMessage(msg) {
+  if (!msg) return false;
+  if (msg.metadata?.is_visually_hidden_from_conversation === true) return false;
+  if (isToolCallAssistantMessage(msg)) return false;
+  const role = msg.author?.role ?? msg.role;
+  return role === 'user' || role === 'assistant';
+}
 
 export function computeRoleCounts(rawMessages = [], normalizedMessages = []) {
   const counts = {
@@ -57,7 +74,9 @@ export function computeRoleCounts(rawMessages = [], normalizedMessages = []) {
         continue;
       }
       const role = msg.author?.role ?? msg.role;
-      if (role === 'user') {
+      if (role === 'tool' || isToolCallAssistantMessage(msg)) {
+        counts.tool++;
+      } else if (role === 'user') {
         counts.user++;
         counts.visibleTurns++;
       } else if (role === 'assistant') {
@@ -65,11 +84,6 @@ export function computeRoleCounts(rawMessages = [], normalizedMessages = []) {
         counts.visibleTurns++;
       } else if (role === 'system') {
         counts.system++;
-        if (msg.metadata?.is_user_system_message || msg.content?.content_type === 'user_editable_context') {
-          counts.visibleTurns++;
-        }
-      } else if (role === 'tool') {
-        counts.tool++;
       } else {
         counts.other++;
       }

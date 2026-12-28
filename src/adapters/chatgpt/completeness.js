@@ -5,7 +5,6 @@ import { sha256HexSync } from './verification-report.js';
 
 export { CHECK_STATUS, REASON_CODES, computeRoleCounts };
 
-const ROOT_LIKE_ROLES = new Set(['system']);
 const ORDER_TOLERANCE_SECONDS = 2;
 
 function getMessageRole(msg) {
@@ -60,14 +59,12 @@ function orderChainByParentLinks(chainSource, currentNode) {
 
 function isRootOrSystemParent(firstMsg, knownNodeIds = new Set()) {
   if (!firstMsg) return false;
+  if (firstMsg.parentIsRoot === true) return true;
   const parent = firstMsg.parent;
-  if (parent === null || parent === undefined || parent === '') return true;
-  if (typeof parent === 'string') {
-    if (parent === 'root' || parent.startsWith('client-created-root')) return true;
-    // Legacy mapping nodes can have a message-less root node whose id is flagged explicitly
-    if (firstMsg.parentIsRoot === true) return true;
-    // If the parent is an omitted system/root node explicitly recorded in metadata
-    if (knownNodeIds.has(parent) && firstMsg.parentRole && ROOT_LIKE_ROLES.has(firstMsg.parentRole)) return true;
+  if (parent === null) return true;
+  if (typeof parent === 'string' && parent.length > 0) {
+    if (parent === 'root' || parent === 'client-created-root' || parent.startsWith('client-created-root')) return true;
+    if (knownNodeIds.has(parent)) return true;
   }
   return false;
 }
@@ -124,6 +121,14 @@ export function verifyCapture(capture = {}) {
   const checks = [];
   const roleCounts = capture.roleCounts || computeRoleCounts(rawMessages, messages);
 
+  const knownRootNodeIds = new Set(
+    Array.isArray(capture.knownRootNodeIds)
+      ? capture.knownRootNodeIds
+      : capture.knownRootNodeIds instanceof Set
+        ? Array.from(capture.knownRootNodeIds)
+        : []
+  );
+
   // a) PAGINATION_END
   if (hasPreviousPage === false && !hitPageCap && !hitByteCap && !unresolvedCursor && !stopReasonCode) {
     checks.push({
@@ -149,7 +154,7 @@ export function verifyCapture(capture = {}) {
       id: 'PAGINATION_END',
       status: CHECK_STATUS.UNKNOWN,
       reasonCode: REASON_CODES.PAGINATION_UNKNOWN,
-      detail: 'has_previous_page flag was not provided by the source endpoint.'
+      detail: 'has_previous_page flag was not provided as an explicit boolean by the source endpoint.'
     });
   }
 
@@ -163,26 +168,24 @@ export function verifyCapture(capture = {}) {
     });
   } else {
     const first = chainSource[0];
-    const hasParentField = Object.prototype.hasOwnProperty.call(first, 'parent')
-      || Object.prototype.hasOwnProperty.call(first, 'parent_id')
-      || first.parentIsRoot === true;
+    const parentVal = first.parent !== undefined ? first.parent : first.parent_id;
     const normalizedFirst = {
       ...first,
-      parent: first.parent !== undefined ? first.parent : first.parent_id
+      parent: parentVal
     };
-    if (!hasParentField && hasPreviousPage === undefined) {
+    if (isRootOrSystemParent(normalizedFirst, knownRootNodeIds)) {
+      checks.push({
+        id: 'HEAD_IS_ROOT',
+        status: CHECK_STATUS.PASS,
+        reasonCode: REASON_CODES.OK,
+        detail: 'Oldest captured message has positive root evidence (explicit null, client-created-root, or known root node).'
+      });
+    } else if (parentVal === undefined || parentVal === '') {
       checks.push({
         id: 'HEAD_IS_ROOT',
         status: CHECK_STATUS.UNKNOWN,
         reasonCode: REASON_CODES.HEAD_UNKNOWN,
         detail: 'Oldest captured message lacks parent metadata.'
-      });
-    } else if (isRootOrSystemParent(normalizedFirst)) {
-      checks.push({
-        id: 'HEAD_IS_ROOT',
-        status: CHECK_STATUS.PASS,
-        reasonCode: REASON_CODES.OK,
-        detail: 'Oldest captured message has no unloaded parent.'
       });
     } else {
       checks.push({
@@ -236,17 +239,35 @@ export function verifyCapture(capture = {}) {
       reasonCode: REASON_CODES.EMPTY_CAPTURE,
       detail: 'No messages were captured.'
     });
+  } else if (chainSource.length === 1) {
+    const firstParent = chainSource[0]?.parent !== undefined ? chainSource[0].parent : chainSource[0]?.parent_id;
+    if (firstParent === undefined && chainSource[0]?.parentIsRoot !== true) {
+      checks.push({
+        id: 'CHAIN_INTEGRITY',
+        status: CHECK_STATUS.UNKNOWN,
+        reasonCode: REASON_CODES.CHAIN_UNKNOWN,
+        detail: 'Single captured message lacks parent metadata.'
+      });
+    } else {
+      checks.push({
+        id: 'CHAIN_INTEGRITY',
+        status: CHECK_STATUS.PASS,
+        reasonCode: REASON_CODES.OK,
+        detail: 'Single message chain has explicit parent metadata.'
+      });
+    }
   } else {
     let firstBreakIndex = -1;
-    let sawAnyParentField = false;
+    let missingParentCount = 0;
     for (let i = 1; i < chainSource.length; i++) {
       const prev = chainSource[i - 1];
       const curr = chainSource[i];
       const parentId = curr?.parent !== undefined ? curr.parent : curr?.parent_id;
-      if (parentId !== undefined) {
-        sawAnyParentField = true;
+      if (parentId === undefined || parentId === '') {
+        missingParentCount++;
+        continue;
       }
-      if (parentId !== undefined && parentId !== null && parentId !== prev?.id) {
+      if (parentId === null || parentId !== prev?.id) {
         firstBreakIndex = i;
         break;
       }
@@ -259,19 +280,20 @@ export function verifyCapture(capture = {}) {
         firstBreakIndex,
         detail: `Parent chain link broke at index ${firstBreakIndex}.`
       });
-    } else if (chainSource.length > 1 && !sawAnyParentField) {
+    } else if (missingParentCount > 0) {
       checks.push({
         id: 'CHAIN_INTEGRITY',
         status: CHECK_STATUS.UNKNOWN,
         reasonCode: REASON_CODES.CHAIN_UNKNOWN,
-        detail: 'No parent_id links were present on captured messages.'
+        missingParentCount,
+        detail: `${missingParentCount} message(s) lack parent_id links; chain integrity cannot be fully verified.`
       });
     } else {
       checks.push({
         id: 'CHAIN_INTEGRITY',
         status: CHECK_STATUS.PASS,
         reasonCode: REASON_CODES.OK,
-        detail: 'Every message with a parent_id links to the previous message.'
+        detail: 'Every message links to the previous message via parent_id.'
       });
     }
   }
@@ -481,7 +503,7 @@ export function verifyCapture(capture = {}) {
     checks.push({
       id: 'COUNT_CONSISTENCY',
       status: CHECK_STATUS.FAIL,
-      reasonCode: REASON_CODES.DOM_COUNT_HIGHER,
+      reasonCode: REASON_CODES.DOM_HAS_MORE,
       domTurnCount,
       capturedVisibleCount: roleCounts.visibleTurns,
       detail: `DOM shows ${domTurnCount} visible turns, more than ${roleCounts.visibleTurns} captured.`
@@ -506,15 +528,26 @@ export function verifyCapture(capture = {}) {
     });
   }
 
-  // Final status strictly determined by checks a-e (excluding ORDER, which produces a warning when alone).
+  // Final status strictly requires:
+  // - No FAIL in core checks, CURSOR_PROGRESS, or COUNT_CONSISTENCY
+  // - No UNKNOWN in core checks (PAGINATION_END, HEAD_IS_ROOT, TAIL_IS_CURRENT, CHAIN_INTEGRITY, NO_DUPLICATES)
+  // - At least one strong head proof (explicit has_previous_page === false OR positive HEAD_IS_ROOT)
+  // - TAIL_IS_CURRENT === pass AND non-vacuous CHAIN_INTEGRITY === pass
   const coreIds = new Set(['PAGINATION_END', 'HEAD_IS_ROOT', 'TAIL_IS_CURRENT', 'CHAIN_INTEGRITY', 'NO_DUPLICATES']);
   const coreChecks = checks.filter(c => coreIds.has(c.id));
   const firstFail = coreChecks.find(c => c.status === CHECK_STATUS.FAIL);
   const firstUnknown = coreChecks.find(c => c.status === CHECK_STATUS.UNKNOWN);
 
-  // Also fail if CURSOR_PROGRESS explicitly failed (repeated cursor / no progress / limit exceeded)
+  const paginationCheck = checks.find(c => c.id === 'PAGINATION_END');
+  const headCheck = checks.find(c => c.id === 'HEAD_IS_ROOT');
+  const tailCheck = checks.find(c => c.id === 'TAIL_IS_CURRENT');
+  const chainCheck = checks.find(c => c.id === 'CHAIN_INTEGRITY');
   const cursorCheck = checks.find(c => c.id === 'CURSOR_PROGRESS');
   const countCheck = checks.find(c => c.id === 'COUNT_CONSISTENCY');
+
+  const hasStrongHeadProof = paginationCheck?.status === CHECK_STATUS.PASS || headCheck?.status === CHECK_STATUS.PASS;
+  const hasTailProof = tailCheck?.status === CHECK_STATUS.PASS;
+  const hasChainProof = chainCheck?.status === CHECK_STATUS.PASS;
 
   let status;
   let reasonCode;
@@ -530,6 +563,13 @@ export function verifyCapture(capture = {}) {
   } else if (firstUnknown) {
     status = COMPLETENESS.UNKNOWN;
     reasonCode = firstUnknown.reasonCode;
+  } else if (!hasStrongHeadProof || !hasTailProof || !hasChainProof) {
+    status = COMPLETENESS.UNKNOWN;
+    reasonCode = !hasStrongHeadProof
+      ? REASON_CODES.HEAD_UNKNOWN
+      : !hasTailProof
+        ? REASON_CODES.TAIL_UNKNOWN
+        : REASON_CODES.CHAIN_UNKNOWN;
   } else {
     status = COMPLETENESS.COMPLETE;
     reasonCode = REASON_CODES.OK;
