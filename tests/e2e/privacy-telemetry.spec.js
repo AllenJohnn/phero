@@ -76,3 +76,43 @@ test('privacy: zero requests go to any third-party host during a full handoff', 
     await close();
   }
 });
+
+test('network isolation: blocks unrouted non-local hosts in pages and extension service worker', async () => {
+  const harness = await launchExtensionContext();
+  const { context, serviceWorker, unroutedRequests, escapedRequests, close } = harness;
+  try {
+    // Attempt an unrouted page fetch to an external host (aborted by default route + host-resolver-rules)
+    const page = await context.newPage();
+    const pageFetchFailed = await page.evaluate(async () => {
+      try {
+        await fetch('https://example.invalid/ping');
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    expect(pageFetchFailed).toBe(true);
+    expect(unroutedRequests.some(r => r.url.includes('example.invalid'))).toBe(true);
+
+    // Attempt a fetch directly from the extension service worker (not intercepted by context.route, blocked by MAP * ~NOTFOUND)
+    const swBlocked = await serviceWorker.evaluate(async () => {
+      const results = [];
+      for (const target of ['https://chatgpt.com/robots.txt', 'https://gemini.google.com/robots.txt', 'https://example.org/']) {
+        try {
+          await fetch(target);
+          results.push({ target, blocked: false });
+        } catch {
+          results.push({ target, blocked: true });
+        }
+      }
+      return results;
+    });
+    for (const r of swBlocked) {
+      expect(r.blocked, `Expected service worker request to ${r.target} to be blocked`).toBe(true);
+    }
+
+    expect(escapedRequests).toEqual([]);
+  } finally {
+    await close();
+  }
+});
