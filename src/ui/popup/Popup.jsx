@@ -56,10 +56,17 @@ const PopupInner = () => {
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [recordedSample, setRecordedSample] = useState(false);
 
+  const lastProgressUpdateRef = React.useRef(0);
   useEffect(() => {
     const listener = message => {
       if (message?.type === 'PHERO_CAPTURE_PROGRESS' && message.progress) {
-        setCaptureProgress(message.progress);
+        const now = Date.now();
+        // Throttle live capture progress updates to <= 4 per second to avoid jank
+        const isStageBoundary = Boolean(message.progress.statusText) || message.progress.phase === 'complete';
+        if (isStageBoundary || now - lastProgressUpdateRef.current >= 250) {
+          lastProgressUpdateRef.current = now;
+          setCaptureProgress(message.progress);
+        }
       }
     };
     chrome.runtime?.onMessage?.addListener?.(listener);
@@ -423,7 +430,10 @@ const PopupInner = () => {
     : [];
 
   return (
-    <div className="w-[320px] bg-[#09090B] text-[#F4F4F6] p-3.5 font-sans antialiased select-none border border-[#232326] rounded-xl shadow-2xl">
+    <main className="w-[320px] min-h-[340px] bg-[var(--phero-bg)] text-[var(--phero-text-primary)] p-3.5 font-sans antialiased select-none border border-[var(--phero-border)] rounded-[var(--phero-r-lg)] shadow-lg">
+      <div className="sr-only" aria-live="polite">
+        {capturing ? 'Capturing conversation' : capturedSummary ? `Capture ${capturedSummary.completeness || 'complete'}` : ''}
+      </div>
       <PopupHeader
         providerId={providerId}
         showOptions={showOptions}
@@ -475,30 +485,33 @@ const PopupInner = () => {
         />
       ) : loading ? (
         <div className="space-y-2 py-2" role="status" aria-label="Detecting workspace">
-          <div className="h-10 rounded-lg bg-[#141416] border border-[#1E1E22] animate-pulse motion-reduce:animate-none" />
-          <div className="h-9 rounded-lg bg-[#141416] border border-[#1E1E22] animate-pulse motion-reduce:animate-none" />
-          <div className="h-9 rounded-lg bg-[#141416] border border-[#1E1E22] animate-pulse motion-reduce:animate-none" />
+          <div className="h-10 rounded-[var(--phero-r-md)] bg-[var(--phero-card)] border border-[var(--phero-border)] animate-pulse motion-reduce:animate-none" />
+          <div className="h-9 rounded-[var(--phero-r-md)] bg-[var(--phero-card)] border border-[var(--phero-border)] animate-pulse motion-reduce:animate-none" />
+          <div className="h-9 rounded-[var(--phero-r-md)] bg-[var(--phero-card)] border border-[var(--phero-border)] animate-pulse motion-reduce:animate-none" />
           <span className="sr-only">Detecting workspace...</span>
         </div>
       ) : !providerId ? (
-        <div className="py-3 px-1 text-center text-xs text-[#A1A1AA] leading-relaxed">
-          Open a ChatGPT, Claude or Gemini conversation to begin.
+        <div className="p-3 rounded-[var(--phero-r-md)] bg-[var(--phero-card)] border border-[var(--phero-border)] text-center space-y-1.5">
+          <div className="text-xs font-semibold text-[var(--phero-text-primary)]">No conversation open</div>
+          <p className="text-[11px] text-[var(--phero-text-secondary)] leading-relaxed">
+            Open a ChatGPT, Claude, or Gemini chat tab to capture and continue seamlessly.
+          </p>
         </div>
       ) : (
         <div className="space-y-2.5">
           {settings && !settings.onboardingDismissed && !capturing && !capturedSummary && (
-            <div className="p-2.5 rounded-lg bg-[#141416] border border-[#3B82F6]/30 text-[11px] space-y-1.5" role="region" aria-label="Quick start tips">
+            <div className="p-2.5 rounded-[var(--phero-r-md)] bg-[var(--phero-card)] border border-[var(--phero-accent)]/40 text-[11px] space-y-1.5" role="region" aria-label="Quick start tips">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[#F4F4F6]">Quick start</span>
+                <span className="font-semibold text-[var(--phero-text-primary)]">Quick start</span>
                 <button
                   type="button"
                   onClick={() => handleUpdateSettings({ onboardingDismissed: true })}
-                  className="text-[10px] text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded px-1"
+                  className="text-[10px] text-[var(--phero-text-secondary)] hover:text-[var(--phero-text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--phero-focus-ring)] rounded px-1"
                 >
                   Dismiss
                 </button>
               </div>
-              <ol className="list-decimal list-inside text-[#D4D4D8] space-y-0.5 text-[10px]">
+              <ol className="list-decimal list-inside text-[var(--phero-text-secondary)] space-y-0.5 text-[10px]">
                 <li>Capture the active conversation</li>
                 <li>Choose destination (Claude, Gemini, ChatGPT)</li>
                 <li>Review the handoff &amp; press Send</li>
@@ -506,14 +519,14 @@ const PopupInner = () => {
             </div>
           )}
           {conversationState && conversationState.isInConversation && !capturing && !capturedSummary && (
-            <div className="p-2.5 rounded-lg bg-[#141416] border border-[#232326]">
-              <div className="text-[13px] font-medium text-[#F4F4F6] truncate mb-1">
+            <div className="p-2.5 rounded-[var(--phero-r-md)] bg-[var(--phero-card)] border border-[var(--phero-border)]">
+              <div className="text-[13px] font-medium text-[var(--phero-text-primary)] truncate mb-1">
                 {conversationState.title || 'Current Conversation'}
               </div>
-              <div className="text-[11px] text-[#A1A1AA] flex items-center justify-between">
+              <div className="text-[11px] text-[var(--phero-text-secondary)] flex items-center justify-between">
                 <span>{conversationState.messageCount} messages</span>
                 {conversationState.isStreaming && (
-                  <span className="text-[#F59E0B] flex items-center gap-1">
+                  <span className="text-[var(--phero-warn-text)] flex items-center gap-1">
                     <SpinnerIcon size={10} />
                     Generating...
                   </span>
@@ -600,7 +613,7 @@ const PopupInner = () => {
           />
         </div>
       )}
-    </div>
+    </main>
   );
 };
 

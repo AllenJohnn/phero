@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, memo } from 'react';
 import { AlertIcon, CheckIcon, SpinnerIcon, TransitArrow, CopyIcon } from '../icons/index.jsx';
 import { formatReasonCodePlainEnglish } from './error-helper.js';
+import { Badge, Button, Card, Disclosure, Toast } from '../components/primitives.jsx';
 
 function formatBytes(bytes = 0) {
   if (!bytes || bytes < 1024) return `${bytes || 0} B`;
@@ -23,7 +24,13 @@ function formatShortDate(ms) {
   }
 }
 
-export const CaptureSummaryCard = ({
+const VERDICT_COPY = {
+  COMPLETE: 'Full conversation verified and ready.',
+  PARTIAL: 'Capture stopped early; some older messages may be missing.',
+  UNKNOWN: 'Completeness could not be fully confirmed.'
+};
+
+export const CaptureSummaryCard = memo(function CaptureSummaryCard({
   summary,
   destinationName,
   deliveryMode,
@@ -36,7 +43,7 @@ export const CaptureSummaryCard = ({
   onRetryCapture,
   onCancel,
   sending = false
-}) => {
+}) {
   const [showChecks, setShowChecks] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
 
@@ -74,57 +81,56 @@ export const CaptureSummaryCard = ({
     } catch {}
   };
 
-  const badgeClasses = isComplete
-    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-    : isUnknown
-    ? 'bg-zinc-500/20 text-zinc-200 border border-zinc-500/40'
-    : 'bg-amber-500/15 text-amber-300 border border-amber-500/30';
+  const badgeTone = isComplete ? 'success' : isUnknown ? 'neutral' : 'warn';
 
   return (
-    <div className="p-3 rounded-lg bg-[#141416] border border-[#232326] space-y-2.5" aria-live="polite">
+    <Card className="space-y-2.5" aria-live="polite">
+      {/* Verdict-first header */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-xs font-semibold text-[#F4F4F6] truncate">
+          <div className="text-xs font-semibold text-[var(--phero-text-primary)] truncate">
             {summary?.title || 'Captured Conversation'}
           </div>
-          <div className="text-[11px] text-[#A1A1AA] mt-0.5">
-            Ready to transfer to {destinationName}
+          <div className="text-[11px] text-[var(--phero-text-secondary)] mt-0.5">
+            {VERDICT_COPY[completeness] || VERDICT_COPY.UNKNOWN}
+          </div>
+          <div className="text-[10px] text-[var(--phero-text-muted)] mt-0.5">
+            To {destinationName}
             {summary?.method ? ` · ${summary.method}` : ''}
             {durationLabel ? ` · ${durationLabel}` : ''}
+            {dateRangeLabel ? ` · ${dateRangeLabel}` : ''}
           </div>
-          {dateRangeLabel && (
-            <div className="text-[10px] text-[#9494A3] mt-0.5">{dateRangeLabel}</div>
-          )}
         </div>
-        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold shrink-0 ${badgeClasses}`}>
+        <Badge tone={badgeTone}>
           {isComplete ? <CheckIcon size={11} /> : <AlertIcon size={11} />}
           <span>{completeness}</span>
-        </span>
+        </Badge>
       </div>
 
+      {/* Key counts */}
       <dl className="grid grid-cols-2 gap-1.5 text-[11px]">
-        <div className="px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22]">
-          <dt className="text-[#9494A3]">Messages</dt>
-          <dd className="text-[#F4F4F6] font-medium">{visibleMsgCount}</dd>
+        <div className="px-2 py-1.5 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)]">
+          <dt className="text-[var(--phero-text-muted)]">Messages</dt>
+          <dd className="text-[var(--phero-text-primary)] font-semibold">{visibleMsgCount}</dd>
           {roleCounts && (
-            <div className="text-[10px] text-[#9494A3]">
+            <div className="text-[10px] text-[var(--phero-text-secondary)]">
               {visibleMsgCount} visible: {roleCounts.user ?? 0} user, {roleCounts.assistant ?? 0} assistant
             </div>
           )}
         </div>
-        <div className="px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22]">
-          <dt className="text-[#9494A3]">Code blocks</dt>
-          <dd className="text-[#F4F4F6] font-medium">{stats.codeBlocks ?? 0}</dd>
+        <div className="px-2 py-1.5 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)]">
+          <dt className="text-[var(--phero-text-muted)]">Code blocks</dt>
+          <dd className="text-[var(--phero-text-primary)] font-semibold">{stats.codeBlocks ?? 0}</dd>
         </div>
-        <div className="px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22]">
-          <dt className="text-[#9494A3]">Estimated size</dt>
-          <dd className="text-[#F4F4F6] font-medium">
+        <div className="px-2 py-1.5 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)]">
+          <dt className="text-[var(--phero-text-muted)]">Estimated size</dt>
+          <dd className="text-[var(--phero-text-primary)] font-medium">
             {formatBytes(summary?.totalBytes)} ({summary?.partCount || 1} {(summary?.partCount || 1) === 1 ? 'part' : 'parts'})
           </dd>
         </div>
-        <div className="px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22]">
-          <dt className="text-[#9494A3]">Media &amp; branches</dt>
-          <dd className="text-[#F4F4F6] font-medium">
+        <div className="px-2 py-1.5 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)]">
+          <dt className="text-[var(--phero-text-muted)]">Media &amp; branches</dt>
+          <dd className="text-[var(--phero-text-primary)] font-medium">
             {(stats.images || 0) + (stats.files || 0)} files
             {summary?.branchInfo && summary.branchInfo.alternateCount > 0
               ? ` · Branch ${summary.branchInfo.exportedBranchIndex}/${summary.branchInfo.totalBranches} (${summary.branchInfo.alternateCount} ${summary.branchInfo.alternateCount === 1 ? 'alternate' : 'alternates'})`
@@ -136,21 +142,21 @@ export const CaptureSummaryCard = ({
       </dl>
 
       {roleCounts && (
-        <div className="px-2 py-1.5 rounded bg-[#09090B] border border-[#1E1E22] text-[10px] text-[#A1A1AA] space-y-1">
-          <div className="flex items-center justify-between text-[#D4D4D8] font-medium">
+        <div className="px-2 py-1.5 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)] text-[10px] text-[var(--phero-text-secondary)] space-y-1">
+          <div className="flex items-center justify-between text-[var(--phero-text-primary)] font-medium">
             <span>What gets sent</span>
             <span>~{approxTokens.toLocaleString()} tokens (estimate)</span>
           </div>
           <div className="flex flex-wrap gap-x-2 gap-y-0.5">
-            <span>Hidden: <strong className="text-[#F4F4F6]">{roleCounts.hidden ?? 0}</strong></span>
-            <span>Tool: <strong className="text-[#F4F4F6]">{roleCounts.tool ?? 0}</strong></span>
-            <span>System: <strong className="text-[#F4F4F6]">{roleCounts.system ?? 0}</strong></span>
+            <span>Hidden: <strong className="text-[var(--phero-text-primary)]">{roleCounts.hidden ?? 0}</strong></span>
+            <span>Tool: <strong className="text-[var(--phero-text-primary)]">{roleCounts.tool ?? 0}</strong></span>
+            <span>System: <strong className="text-[var(--phero-text-primary)]">{roleCounts.system ?? 0}</strong></span>
             {(roleCounts.other ?? 0) > 0 && (
-              <span>Other: <strong className="text-[#F4F4F6]">{roleCounts.other}</strong></span>
+              <span>Other: <strong className="text-[var(--phero-text-primary)]">{roleCounts.other}</strong></span>
             )}
           </div>
           {totalMsgCount > 2 && onChangeExcludeOldestCount && (
-            <label className="flex items-center justify-between gap-2 pt-1 border-t border-[#1E1E22] text-[10px] text-[#A1A1AA]">
+            <label className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--phero-border)] text-[10px] text-[var(--phero-text-secondary)]">
               <span>Exclude oldest messages</span>
               <input
                 type="number"
@@ -162,12 +168,12 @@ export const CaptureSummaryCard = ({
                   const n = Math.max(0, Math.min(totalMsgCount - 1, Math.floor(Number(e.target.value) || 0)));
                   onChangeExcludeOldestCount(n);
                 }}
-                className="w-16 px-1.5 py-0.5 rounded bg-[#141416] border border-[#232326] text-[11px] text-[#F4F4F6] text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+                className="w-16 px-1.5 py-0.5 rounded bg-[var(--phero-surface)] border border-[var(--phero-border)] text-[11px] text-[var(--phero-text-primary)] text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--phero-focus-ring)]"
               />
             </label>
           )}
           {excludeOldestCount > 0 && (
-            <div className="text-[10px] text-amber-300">
+            <div className="text-[10px] font-medium text-[var(--phero-warn-text)]">
               Sending {Math.max(1, totalMsgCount - excludeOldestCount)} of {totalMsgCount} messages
             </div>
           )}
@@ -175,7 +181,7 @@ export const CaptureSummaryCard = ({
       )}
 
       {altVersions > 0 && (
-        <div className="text-[10px] text-[#A1A1AA] px-0.5">
+        <div className="text-[10px] text-[var(--phero-text-secondary)] px-0.5">
           Active branch only ({altVersions} alternate {altVersions === 1 ? 'answer' : 'answers'} skipped)
         </div>
       )}
@@ -184,45 +190,45 @@ export const CaptureSummaryCard = ({
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">
             {checks.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowChecks(prev => !prev)}
-                aria-expanded={showChecks}
-                className="text-[11px] font-medium text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded px-0.5"
+              <Disclosure
+                label="Details · How we verified this"
+                open={showChecks}
+                onToggle={() => setShowChecks(prev => !prev)}
               >
-                {showChecks ? '▾ How we verified this' : '▸ How we verified this'}
-              </button>
+                <ul className="p-2 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)] space-y-1 text-[10px]">
+                  {checks.map(chk => (
+                    <li key={chk.id} className="flex items-start gap-1.5">
+                      <span
+                        className={
+                          chk.status === 'pass'
+                            ? 'text-[var(--phero-success-border)]'
+                            : (chk.status === 'fail' || chk.status === 'warning')
+                              ? 'text-[var(--phero-warn-border)]'
+                              : 'text-[var(--phero-text-muted)]'
+                        }
+                      >
+                        {chk.status === 'pass' ? '✓' : chk.status === 'warning' ? '⚠' : chk.status === 'fail' ? '✕' : '?'}
+                      </span>
+                      <span className="text-[var(--phero-text-primary)]">
+                        <strong>{chk.id}</strong>{chk.status === 'warning' ? ' (warning)' : ''}: {chk.detail}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </Disclosure>
             )}
             {summary?.verificationReport && (
-              <button
-                type="button"
-                onClick={handleCopyReport}
-                className="inline-flex items-center gap-1 text-[10px] font-medium text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded px-1 py-0.5"
-              >
+              <Button variant="ghost" size="sm" onClick={handleCopyReport} className="text-[10px] px-1.5 py-0.5 shrink-0 self-start">
                 <CopyIcon size={10} />
                 <span>{copiedReport ? 'Report copied' : 'Copy verification report'}</span>
-              </button>
+              </Button>
             )}
           </div>
-          {showChecks && (
-            <ul className="p-2 rounded bg-[#09090B] border border-[#1E1E22] space-y-1 text-[10px]">
-              {checks.map(chk => (
-                <li key={chk.id} className="flex items-start gap-1.5">
-                  <span className={chk.status === 'pass' ? 'text-emerald-400' : (chk.status === 'fail' || chk.status === 'warning') ? 'text-amber-400' : 'text-zinc-400'}>
-                    {chk.status === 'pass' ? '✓' : chk.status === 'warning' ? '⚠' : chk.status === 'fail' ? '✕' : '?'}
-                  </span>
-                  <span className="text-[#D4D4D8]">
-                    <strong>{chk.id}</strong>{chk.status === 'warning' ? ' (warning)' : ''}: {chk.detail}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       )}
 
       {(reasonText || warnings.length > 0) && (
-        <div className="p-2 rounded bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300 space-y-1">
+        <Toast tone="warn" role="status" className="space-y-1">
           {reasonText && (
             <div className="flex items-start gap-1.5 font-medium">
               <AlertIcon size={12} className="shrink-0 mt-0.5" />
@@ -235,58 +241,54 @@ export const CaptureSummaryCard = ({
               <span>{w}</span>
             </div>
           ))}
-        </div>
+        </Toast>
       )}
 
       {summary?.isVeryLarge && (
-        <div
-          className="p-2 rounded bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 space-y-1.5"
-          role="radiogroup"
-          aria-label="Very large chat options"
-        >
-          <div className="flex items-start gap-1.5 font-medium text-amber-300">
+        <Toast tone="warn" role="radiogroup" className="space-y-1.5">
+          <div className="flex items-start gap-1.5 font-medium">
             <AlertIcon size={12} className="shrink-0 mt-0.5" />
             <span>
               Very large chat ({formatBytes(summary.totalBytes)}, {summary.partCount} parts)
             </span>
           </div>
-          <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#F4F4F6]">
+          <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-[var(--phero-text-primary)]">
             <input
               type="radio"
               name="phero-large-chat-strategy"
               checked={largeChatStrategy !== 'outline'}
               onChange={() => onChangeLargeChatStrategy?.('all')}
-              className="accent-[#3B82F6]"
+              className="accent-[var(--phero-accent)]"
             />
             <span>Send all parts</span>
           </label>
-          <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#F4F4F6]">
+          <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-[var(--phero-text-primary)]">
             <input
               type="radio"
               name="phero-large-chat-strategy"
               checked={largeChatStrategy === 'outline'}
               onChange={() => onChangeLargeChatStrategy?.('outline')}
-              className="accent-[#3B82F6]"
+              className="accent-[var(--phero-accent)]"
             />
             <span>
               Send recent {summary.recentMessagesCount || 20} messages + outline of older ones
             </span>
           </label>
-        </div>
+        </Toast>
       )}
 
       <div className="space-y-1">
-        <div className="text-[11px] font-medium text-[#A1A1AA]">Delivery method</div>
+        <div className="text-[11px] font-medium text-[var(--phero-text-secondary)]">Delivery method</div>
         <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Delivery method">
           <button
             type="button"
             role="radio"
             aria-checked={deliveryMode === 'file'}
             onClick={() => onChangeDeliveryMode('file')}
-            className={`px-2 py-1.5 rounded-md text-[11px] font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+            className={`px-2 py-1.5 rounded-[var(--phero-r-sm)] text-[11px] font-medium border phero-transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--phero-focus-ring)] ${
               deliveryMode === 'file'
-                ? 'bg-[#3B82F6]/20 border-[#3B82F6] text-[#F4F4F6]'
-                : 'bg-[#09090B] border-[#232326] text-[#A1A1AA] hover:text-[#F4F4F6]'
+                ? 'bg-[var(--phero-accent-soft)] border-[var(--phero-accent)] text-[var(--phero-text-primary)]'
+                : 'bg-[var(--phero-bg)] border-[var(--phero-border)] text-[var(--phero-text-secondary)] hover:text-[var(--phero-text-primary)]'
             }`}
           >
             Attach as .md file
@@ -298,10 +300,10 @@ export const CaptureSummaryCard = ({
             disabled={summary?.canInlineText === false}
             title={summary?.canInlineText === false ? 'Too large for inline paste; use .md file attachment' : ''}
             onClick={() => onChangeDeliveryMode('text')}
-            className={`px-2 py-1.5 rounded-md text-[11px] font-medium border transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
+            className={`px-2 py-1.5 rounded-[var(--phero-r-sm)] text-[11px] font-medium border phero-transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--phero-focus-ring)] ${
               deliveryMode === 'text'
-                ? 'bg-[#3B82F6]/20 border-[#3B82F6] text-[#F4F4F6]'
-                : 'bg-[#09090B] border-[#232326] text-[#A1A1AA] hover:text-[#F4F4F6]'
+                ? 'bg-[var(--phero-accent-soft)] border-[var(--phero-accent)] text-[var(--phero-text-primary)]'
+                : 'bg-[var(--phero-bg)] border-[var(--phero-border)] text-[var(--phero-text-secondary)] hover:text-[var(--phero-text-primary)]'
             }`}
           >
             Paste as text
@@ -309,34 +311,21 @@ export const CaptureSummaryCard = ({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1E1E22]">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={sending}
-          className="px-2.5 py-1.5 rounded-md text-xs font-medium text-[#A1A1AA] hover:text-[#F4F4F6] hover:bg-[#18181B] border border-[#232326] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer disabled:opacity-50"
-        >
+      {/* Single primary CTA per state */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--phero-border)]">
+        <Button variant="secondary" onClick={onCancel} disabled={sending}>
           Back
-        </button>
+        </Button>
         {isPartial && onRetryCapture && (
-          <button
-            type="button"
-            onClick={onRetryCapture}
-            disabled={sending}
-            className="px-2.5 py-1.5 rounded-md text-xs font-medium text-[#F4F4F6] bg-[#18181B] hover:bg-[#27272A] border border-[#36363A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer disabled:opacity-50"
-          >
+          <Button variant="secondary" onClick={onRetryCapture} disabled={sending}>
             Retry full capture
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
+        <Button
+          variant={isPartial ? 'warn' : 'primary'}
           onClick={onConfirmSend}
           disabled={sending}
-          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] ${
-            isPartial
-              ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40'
-              : 'bg-[#3B82F6] hover:bg-[#2563EB] text-white border border-transparent'
-          }`}
+          className="flex-1"
         >
           {sending ? (
             <>
@@ -349,8 +338,8 @@ export const CaptureSummaryCard = ({
               <TransitArrow size={13} />
             </>
           )}
-        </button>
+        </Button>
       </div>
-    </div>
+    </Card>
   );
-};
+});

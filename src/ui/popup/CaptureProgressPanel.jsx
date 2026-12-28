@@ -1,5 +1,6 @@
-import React, { useRef } from 'react';
+import React, { useRef, memo } from 'react';
 import { SpinnerIcon } from '../icons/index.jsx';
+import { Badge, Button, Card, ProgressBar } from '../components/primitives.jsx';
 
 function formatElapsed(elapsedMs = 0) {
   const totalSeconds = Math.max(0, Math.round(elapsedMs / 1000));
@@ -26,7 +27,21 @@ function estimateEtaText(samples, estimatedTotal) {
   return `${Math.round(ratePerSec)} msgs/s`;
 }
 
-export const CaptureProgressPanel = ({ progress = {}, destinationName = 'destination', onCancel, onFinishEarly }) => {
+function getStageLabel(progress, method) {
+  if (progress.statusText) return progress.statusText;
+  if (progress.stage === 'legacy_cross_check') return 'Legacy cross-check…';
+  if (progress.stage === 'legacy') return 'Fetching full tree via legacy endpoint…';
+  if (progress.stage === 'cooldown') return 'Cooling down before retrying API…';
+  if (progress.phase === 'pages') return `Fetching history pages (${progress.pagesFetched || 1})…`;
+  return method === 'DOM' ? 'Scrolling conversation history…' : 'Capturing full conversation…';
+}
+
+export const CaptureProgressPanel = memo(function CaptureProgressPanel({
+  progress = {},
+  destinationName = 'destination',
+  onCancel,
+  onFinishEarly
+}) {
   const samplesRef = useRef([]);
   const method = progress.method || 'API';
   const messagesCaptured = progress.messagesCaptured ?? 0;
@@ -40,79 +55,64 @@ export const CaptureProgressPanel = ({ progress = {}, destinationName = 'destina
   }
 
   const etaText = progress.etaText || estimateEtaText(samplesRef.current, progress.estimatedTotal);
-  const phaseText =
-    progress.statusText ||
-    (progress.stage === 'legacy'
-      ? 'Fetching full tree via legacy endpoint…'
-      : progress.stage === 'cooldown'
-      ? 'Cooling down before retrying API…'
-      : progress.phase === 'pages'
-      ? `Fetching history pages (${progress.pagesFetched || 1})…`
-      : method === 'DOM'
-      ? 'Scrolling conversation history…'
-      : 'Capturing full conversation…');
+  const phaseText = getStageLabel(progress, method);
+  const hasTotal = typeof progress.estimatedTotal === 'number' && progress.estimatedTotal > 0;
 
   return (
-    <div
-      className="p-3 rounded-lg bg-[#141416] border border-[#232326] space-y-2.5"
-      role="status"
-      aria-live="polite"
-    >
+    <Card className="space-y-2.5" role="status" aria-live="polite">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <SpinnerIcon size={14} className="text-[#3B82F6] shrink-0" />
-          <span className="text-xs font-medium text-[#F4F4F6] truncate" title={phaseText}>
+          <SpinnerIcon size={14} className="text-[var(--phero-accent)] shrink-0" />
+          <span className="text-xs font-medium text-[var(--phero-text-primary)] truncate" title={phaseText}>
             {phaseText}
           </span>
         </div>
-        <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-[#18181B] border border-[#27272A] text-[#A1A1AA] shrink-0">
-          {method}
-        </span>
+        <Badge tone="neutral">{method}</Badge>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 text-[11px] text-[#A1A1AA]">
-        <div className="px-2 py-1.5 rounded bg-[#09090B] border border-[#1E1E22]">
-          <div className="text-[10px] text-[#9494A3]">Messages captured</div>
-          <div className="text-xs font-semibold text-[#F4F4F6]">
+      <ProgressBar
+        value={hasTotal ? messagesCaptured : null}
+        max={hasTotal ? progress.estimatedTotal : 100}
+        label={`Capture progress via ${method}`}
+      />
+
+      <div className="grid grid-cols-2 gap-2 text-[11px]">
+        <div className="px-2 py-1.5 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)]">
+          <div className="text-[10px] text-[var(--phero-text-muted)]">Messages captured</div>
+          <div className="text-xs font-semibold text-[var(--phero-text-primary)]">
             {progress.progressLabel || messagesCaptured}
           </div>
         </div>
-        <div className="px-2 py-1.5 rounded bg-[#09090B] border border-[#1E1E22]">
-          <div className="text-[10px] text-[#9494A3]">Elapsed</div>
-          <div className="text-xs font-semibold text-[#F4F4F6]">
+        <div className="px-2 py-1.5 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)]">
+          <div className="text-[10px] text-[var(--phero-text-muted)]">Elapsed</div>
+          <div className="text-xs font-semibold text-[var(--phero-text-primary)]">
             {elapsed}
-            {etaText ? <span className="text-[10px] font-normal text-[#A1A1AA] ml-1">({etaText})</span> : null}
+            {etaText ? (
+              <span className="text-[10px] font-normal text-[var(--phero-text-secondary)] ml-1">({etaText})</span>
+            ) : null}
           </div>
         </div>
         {typeof progress.pagesFetched === 'number' && progress.pagesFetched > 0 && (
-          <div className="col-span-2 px-2 py-1 rounded bg-[#09090B] border border-[#1E1E22] flex items-center justify-between">
-            <span className="text-[10px] text-[#9494A3]">Pages fetched</span>
-            <span className="text-[11px] font-semibold text-[#F4F4F6]">{progress.pagesFetched}</span>
+          <div className="col-span-2 px-2 py-1 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)] flex items-center justify-between">
+            <span className="text-[10px] text-[var(--phero-text-muted)]">Pages fetched</span>
+            <span className="text-[11px] font-semibold text-[var(--phero-text-primary)]">{progress.pagesFetched}</span>
           </div>
         )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
-        <span className="text-[11px] text-[#A1A1AA]">Target: {destinationName}</span>
+        <span className="text-[11px] text-[var(--phero-text-secondary)]">Target: {destinationName}</span>
         <div className="flex items-center gap-1.5">
           {onFinishEarly && messagesCaptured > 0 && (
-            <button
-              type="button"
-              onClick={onFinishEarly}
-              className="px-2 py-1 rounded-md text-[11px] font-medium bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-colors cursor-pointer"
-            >
+            <Button variant="warn" size="sm" onClick={onFinishEarly}>
               Finish now with what I have ({messagesCaptured} messages)
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            onClick={onCancel}
-            className="px-2.5 py-1 rounded-md text-xs font-medium bg-[#18181B] hover:bg-[#27272A] text-[#F4F4F6] border border-[#36363A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] transition-colors cursor-pointer"
-          >
+          <Button variant="secondary" size="sm" onClick={onCancel}>
             Cancel
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </Card>
   );
-};
+});

@@ -4,6 +4,7 @@ import {
   parseImportedJson,
   parseImportedZipBuffer
 } from '../../core/context/conversation-io.js';
+import { Button, Card, Toast } from '../components/primitives.jsx';
 
 export const ImportPanel = ({ onSelectConversation, onClose, includeToolAndSystem = false }) => {
   const [items, setItems] = useState([]);
@@ -65,19 +66,13 @@ export const ImportPanel = ({ onSelectConversation, onClose, includeToolAndSyste
   }, [items, query]);
 
   return (
-    <div className="p-3 rounded-lg bg-[#141416] border border-[#232326] space-y-2.5" aria-label="Import conversation">
-      <div className="flex items-center justify-between border-b border-[#1E1E22] pb-2">
-        <h2 className="text-xs font-semibold text-[#F4F4F6]">Import conversation</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-[11px] font-medium text-[#A1A1AA] hover:text-[#F4F4F6] px-2 py-0.5 rounded hover:bg-[#18181B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] cursor-pointer"
-        >
-          Back
-        </button>
+    <Card className="space-y-2.5" aria-label="Import conversation">
+      <div className="flex items-center justify-between border-b border-[var(--phero-border)] pb-2">
+        <h2 className="text-xs font-semibold text-[var(--phero-text-primary)]">Import conversation</h2>
+        <Button variant="ghost" size="sm" onClick={onClose}>Back</Button>
       </div>
 
-      <p className="text-[10px] text-[#A1A1AA] leading-relaxed">
+      <p className="text-[10px] text-[var(--phero-text-secondary)] leading-relaxed">
         Accepts PHERO <code>.md</code>/<code>.json</code>, ChatGPT exports (<code>conversations.json</code> / <code>.zip</code>), or Claude exports. Runs 100% locally.
       </p>
 
@@ -86,17 +81,15 @@ export const ImportPanel = ({ onSelectConversation, onClose, includeToolAndSyste
         accept=".md,.markdown,.json,.zip"
         aria-label="Choose conversation export file"
         onChange={handleFileChange}
-        className="w-full text-[11px] text-[#D4D4D8] file:mr-2 file:px-2.5 file:py-1 file:rounded file:border file:border-[#36363A] file:bg-[#18181B] file:text-[#F4F4F6] file:text-[11px] file:cursor-pointer"
+        className="w-full text-[11px] text-[var(--phero-text-secondary)] file:mr-2 file:px-2.5 file:py-1 file:rounded file:border file:border-[var(--phero-border)] file:bg-[var(--phero-surface)] file:text-[var(--phero-text-primary)] file:text-[11px] file:cursor-pointer"
       />
 
       {loading && (
-        <div className="text-[11px] text-[#A1A1AA]" role="status">Parsing export file locally…</div>
+        <div className="text-[11px] text-[var(--phero-text-secondary)]" role="status">Parsing export file locally…</div>
       )}
 
       {error && (
-        <div className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 p-2 rounded" role="alert">
-          {error}
-        </div>
+        <Toast tone="warn" role="alert">{error}</Toast>
       )}
 
       {items.length > 0 && (
@@ -107,7 +100,7 @@ export const ImportPanel = ({ onSelectConversation, onClose, includeToolAndSyste
             onChange={e => setQuery(e.target.value)}
             placeholder={`Search ${items.length} conversation(s)…`}
             aria-label="Search imported conversations"
-            className="w-full px-2 py-1 rounded bg-[#09090B] border border-[#232326] text-[11px] text-[#F4F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+            className="w-full px-2 py-1 rounded bg-[var(--phero-bg)] border border-[var(--phero-border)] text-[11px] text-[var(--phero-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--phero-focus-ring)]"
           />
           <ul className="max-h-48 overflow-y-auto space-y-1" role="list">
             {filtered.map(item => (
@@ -115,10 +108,10 @@ export const ImportPanel = ({ onSelectConversation, onClose, includeToolAndSyste
                 <button
                   type="button"
                   onClick={() => onSelectConversation(item)}
-                  className="w-full text-left px-2 py-1.5 rounded bg-[#09090B] border border-[#232326] hover:border-[#3B82F6] text-[11px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+                  className="w-full text-left px-2 py-1.5 rounded bg-[var(--phero-bg)] border border-[var(--phero-border)] hover:border-[var(--phero-accent)] text-[11px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--phero-focus-ring)]"
                 >
-                  <div className="font-medium text-[#F4F4F6] truncate">{item.title}</div>
-                  <div className="text-[10px] text-[#9494A3]">
+                  <div className="font-medium text-[var(--phero-text-primary)] truncate">{item.title}</div>
+                  <div className="text-[10px] text-[var(--phero-text-muted)]">
                     {item.sourceProvider} · {item.messageCount} msgs{item.date ? ` · ${item.date}` : ''}
                   </div>
                 </button>
@@ -127,6 +120,6 @@ export const ImportPanel = ({ onSelectConversation, onClose, includeToolAndSyste
           </ul>
         </div>
       )}
-    </div>
+    </Card>
   );
 };
