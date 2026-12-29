@@ -1,6 +1,17 @@
 # PHERO — Carry the conversation forward
 
+[![CI](https://github.com/AllenJohnn/phero/actions/workflows/ci.yml/badge.svg)](https://github.com/AllenJohnn/phero/actions/workflows/ci.yml)
+
 PHERO is a Chrome Manifest V3 extension that captures AI conversations from **ChatGPT**, **Claude**, or **Gemini**, converts them into clean Markdown (`.md`), and transfers them into another provider's composer—attaching `.md` files for full-fidelity context (or pasting inline for short chats) without ever auto-sending.
+
+## How to Verify
+
+```bash
+npm ci              # Clean install
+npm run check:all   # ESLint + Vitest + production build + bundle-size gate + npm audit --omit=dev
+npm run coverage    # Vitest with V8 coverage threshold gate (lines >= 79%)
+npm run test:e2e    # Playwright MV3 extension E2E suite (use xvfb-run on Linux)
+```
 
 ## What It Does
 

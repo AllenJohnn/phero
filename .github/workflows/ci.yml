@@ -2,34 +2,100 @@ name: CI
 
 on:
   push:
-    branches: [main, agy-overhaul, phase-fixes]
+    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  build-and-test:
+  verify:
+    name: Lint, Unit Tests, Build, Size, Audit & E2E
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node-version: [20]
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - name: Use Node.js ${{ matrix.node-version }}
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
-          cache: npm
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
       - name: Install dependencies
         run: npm ci
+
       - name: Lint
         run: npm run lint
-      - name: Build
+
+      - name: Unit & property tests (fresh clone, no dist/)
+        run: rm -rf dist && npm test
+
+      - name: Production build
         run: npm run build
-      - name: Bundle Size Check
+
+      - name: Bundle size budget check
         run: npm run check:size
-      - name: Unit Tests
-        run: npm test
-      - name: Install Playwright Chromium
-        run: npx playwright install chromium --with-deps
-      - name: Extension E2E Tests
-        run: npm run test:e2e
+
+      - name: Production dependency audit
+        run: npm run audit:prod
+
+      - name: Install Playwright Chromium & system deps
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E suite (with xvfb)
+        env:
+          CI: 'true'
+          PHERO_VISUAL_BASELINE_PLATFORM: ${{ vars.PHERO_VISUAL_BASELINE_PLATFORM || 'win32' }}
+        run: xvfb-run --auto-servernum -- npm run test:e2e
+
+      - name: Upload Playwright report/traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-artifacts
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 14
+
+  linux-visual-baselines:
+    name: Regenerate Linux Visual Baselines (Artifact Only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    needs: [verify]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build extension
+        run: npm run build
+
+      - name: Install Playwright Chromium & system deps
+        run: npx playwright install --with-deps chromium
+
+      - name: Regenerate Linux visual snapshots
+        env:
+          CI: 'true'
+          PHERO_VISUAL_BASELINE_PLATFORM: linux
+        run: xvfb-run --auto-servernum -- npx playwright test tests/e2e/a11y-and-layout.spec.js --update-snapshots=all
+
+      - name: Upload Linux visual baselines artifact (manual promotion, no auto-commit)
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-visual-baselines
+          path: tests/e2e/a11y-and-layout.spec.js-snapshots/
+          retention-days: 30

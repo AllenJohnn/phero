@@ -3,12 +3,17 @@
   "version": "0.6.0",
   "description": "PHERO — Carry the conversation forward. Seamless AI conversation handoff.",
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "vite build --watch --mode development",
     "build": "vite build",
     "lint": "eslint .",
     "check:size": "node scripts/check-bundle-size.js",
+    "audit:prod": "npm audit --omit=dev",
     "check": "npm run lint && npm test && npm run build && npm run check:size",
+    "check:all": "npm run lint && npm test && npm run build && npm run check:size && npm run audit:prod",
     "package": "npm run build && node scripts/package-extension.js",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
@@ -17,7 +22,8 @@
     "test:e2e:update": "playwright test --update-snapshots=all",
     "verify:export": "node scripts/verify-against-export.mjs",
     "demo": "node scripts/demo-server.mjs",
-    "eval": "node scripts/eval-matrix.mjs"
+    "eval": "node scripts/eval-continuation.mjs",
+    "eval:matrix": "node scripts/eval-matrix.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
