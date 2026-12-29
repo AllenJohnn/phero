@@ -100,7 +100,10 @@ export function createContentMessageHandler({
       (async () => {
         try {
           const adapter = await loadContentAdapter(adapterMeta.id);
-          const extraction = await runCaptureWithProgress(adapter, { resumeFromCache: Boolean(message.resumeFromCache) });
+          const extraction = await runCaptureWithProgress(adapter, {
+            resumeFromCache: Boolean(message.resumeFromCache),
+            forceCrossCheck: Boolean(message.forceCrossCheck)
+          });
           if (!extraction || extraction.conversation.messages.length === 0) {
             sendResponse({ success: false, error: 'No conversation messages detected on page.' });
             return;

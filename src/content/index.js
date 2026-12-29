@@ -134,7 +134,8 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
       finishEarlySignal,
       includeThinkingAndTools: settings.includeThinkingAndTools,
       includeToolAndSystem: settings.includeToolAndSystem,
-      strictVerification: settings.strictVerification !== false,
+      strictVerification: options.forceCrossCheck ? true : settings.strictVerification !== false,
+      forceCrossCheck: Boolean(options.forceCrossCheck),
       experimentalGeminiRpc: settings.experimentalGeminiRpc,
       resumeFromCache: Boolean(options.resumeFromCache),
       onProgress

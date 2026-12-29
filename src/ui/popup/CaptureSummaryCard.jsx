@@ -41,6 +41,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
   onChangeExcludeOldestCount,
   onConfirmSend,
   onRetryCapture,
+  onRunFullCheck,
   onCancel,
   sending = false
 }) {
@@ -62,8 +63,10 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
   const dateRangeLabel = startDate && endDate ? (startDate === endDate ? startDate : `${startDate} – ${endDate}`) : null;
   const totalMsgCount = stats.messages ?? 0;
   const visibleMsgCount = roleCounts
-    ? ((roleCounts.user ?? 0) + (roleCounts.assistant ?? 0))
+    ? (roleCounts.visibleTurns ?? ((roleCounts.user ?? 0) + (roleCounts.assistant ?? 0)))
     : totalMsgCount;
+  const renderedInMarkdown = summary?.verificationReport?.renderedInMarkdown ?? totalMsgCount;
+  const totalRawCount = roleCounts?.totalRaw ?? summary?.verificationReport?.totalRaw ?? totalMsgCount;
   const approxTokens = Math.max(1, Math.round((summary?.totalBytes || 0) / 4));
 
   const warnings = Array.isArray(summary?.warnings) && summary.warnings.length > 0
@@ -115,7 +118,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
             {visibleMsgCount}
             {roleCounts && (
               <div className="text-[10px] font-normal text-[var(--phero-text-secondary)]">
-                {visibleMsgCount} visible: {roleCounts.user ?? 0} user, {roleCounts.assistant ?? 0} assistant
+                Visible: {visibleMsgCount} ({roleCounts.user ?? 0} user + {roleCounts.assistant ?? 0} assistant)
               </div>
             )}
           </dd>
@@ -153,6 +156,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
             <span>Hidden: <strong className="text-[var(--phero-text-primary)]">{roleCounts.hidden ?? 0}</strong></span>
             <span>Tool: <strong className="text-[var(--phero-text-primary)]">{roleCounts.tool ?? 0}</strong></span>
             <span>System: <strong className="text-[var(--phero-text-primary)]">{roleCounts.system ?? 0}</strong></span>
+            <span>Total raw: <strong className="text-[var(--phero-text-primary)]">{totalRawCount}</strong></span>
             {(roleCounts.other ?? 0) > 0 && (
               <span>Other: <strong className="text-[var(--phero-text-primary)]">{roleCounts.other}</strong></span>
             )}
@@ -198,6 +202,11 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
                 onToggle={() => setShowChecks(prev => !prev)}
               >
                 <ul className="p-2 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)] space-y-1 text-[10px]">
+                  {renderedInMarkdown !== visibleMsgCount && (
+                    <li className="text-[var(--phero-text-secondary)]">
+                      Rendered in markdown: <strong>{renderedInMarkdown}</strong>
+                    </li>
+                  )}
                   {checks.map(chk => (
                     <li key={chk.id} className="flex items-start gap-1.5">
                       <span
@@ -318,7 +327,12 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
         <Button variant="secondary" onClick={onCancel} disabled={sending}>
           Back
         </Button>
-        {isPartial && onRetryCapture && (
+        {isUnknown && onRunFullCheck && (
+          <Button variant="secondary" onClick={onRunFullCheck} disabled={sending}>
+            Run full check
+          </Button>
+        )}
+        {!isUnknown && isPartial && onRetryCapture && (
           <Button variant="secondary" onClick={onRetryCapture} disabled={sending}>
             Retry full capture
           </Button>
@@ -336,7 +350,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
             </>
           ) : (
             <>
-              <span>{isPartial ? `Continue anyway (${totalMsgCount} messages)` : `Continue in ${destinationName}`}</span>
+              <span>{isPartial ? `Continue anyway (${visibleMsgCount} messages)` : `Continue in ${destinationName}`}</span>
               <TransitArrow size={13} />
             </>
           )}

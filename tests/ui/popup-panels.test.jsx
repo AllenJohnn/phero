@@ -105,7 +105,7 @@ describe('Popup sub-panels', () => {
     expect(screen.getByText('PARTIAL')).toBeInTheDocument();
     expect(screen.getByText('API pagination hit page cap')).toBeInTheDocument();
     expect(screen.getByText(/Active branch only \(3 alternate answers skipped\)/)).toBeInTheDocument();
-    expect(screen.getByText('800')).toBeInTheDocument();
+    expect(screen.getAllByText('800').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Branch 2\/3 \(2 alternates\)/)).toBeInTheDocument();
     expect(screen.getByText(/9\.35 MB \(7 parts\)/)).toBeInTheDocument();
     expect(screen.getByText(/Very large chat/i)).toBeInTheDocument();

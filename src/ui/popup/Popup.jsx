@@ -163,7 +163,7 @@ const PopupInner = () => {
     }
   };
 
-  const handleSelectDestination = async (dest, { resumeFromCache = false } = {}) => {
+  const handleSelectDestination = async (dest, { resumeFromCache = false, forceCrossCheck = false } = {}) => {
     try {
       setCapturing(true);
       setCaptureProgress({ method: providerId === 'chatgpt' ? 'API' : 'DOM', messagesCaptured: 0, pagesFetched: 0, elapsed: 0 });
@@ -182,7 +182,8 @@ const PopupInner = () => {
         type: 'PHERO_CAPTURE_CONVERSATION',
         destinationProvider: dest,
         deliveryMode: settings?.defaultDeliveryMode || 'auto',
-        resumeFromCache
+        resumeFromCache,
+        forceCrossCheck
       });
 
       if (response?.cancelled) {
@@ -553,6 +554,9 @@ const PopupInner = () => {
               excludeOldestCount={excludeOldestCount}
               onChangeExcludeOldestCount={setExcludeOldestCount}
               onConfirmSend={handleConfirmSend}
+              onRunFullCheck={() => {
+                if (pendingDest) handleSelectDestination(pendingDest, { forceCrossCheck: true });
+              }}
               onRetryCapture={() => {
                 if (importedItem) {
                   setImportedItem(null);
