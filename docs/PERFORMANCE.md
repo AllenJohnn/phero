@@ -51,3 +51,14 @@ Measured back-to-back in identical headless Chromium with 3 trials each (median 
 - **Memoization:** `CaptureProgressPanel` and `CaptureSummaryCard` are wrapped in `React.memo`.
 - **Idle cleanup (B5):** Verified via `tests/e2e/idle-cleanup.spec.js` that `MutationObserver` count returns to baseline after completion, Cancel, and Finish now.
 - **Motion:** All UI transitions are `<= 180 ms` (`120 ms` fast / `180 ms` base) and collapse to `0.01 ms` under `@media (prefers-reduced-motion: reduce)`.
+
+## v0.7.2 Fast Path & Bundle Measurements (2026-12-29)
+
+| Metric | v0.7.1 (before) | v0.7.2 (after) | Notes |
+| --- | ---: | ---: | --- |
+| 632-raw v2 chat (3 pages, CPU + mock API) | Hung / fell into legacy + 3 min DOM scroll | **65.1 ms** (**9,713 msgs/s**) | Fast path (`has_previous_page === false`, tail == `current_node`, unique IDs); zero legacy calls, zero DOM scroll |
+| 632-raw v2 chat (full Chromium E2E + `.md` export) | Hung (> 60 s) | **4.1 s total** | Includes browser launch, capture (`< 6 s` target), `.md` download, interleaved check, Deep verify cancel |
+| 5,000-msg v2 chat (20 pages, CPU + mock API) | 58.9 ms (84,938 msgs/s) | **36.9 ms** (**135,400 msgs/s**) | Fast path, zero blocking legacy cross-check |
+| `dist/content.js` | 219,523 B | **223,488 B** | Budget `331,279 B` (**107.8 KB headroom**) |
+| `dist/background.js` | 242,864 B | **254,058 B** | Budget `260,000 B` (**5.9 KB headroom**) |
+| `dist/assets/popup-*.js` | 358,355 B | **370,642 B** | Budget `420,000 B` (**49.4 KB headroom**) |

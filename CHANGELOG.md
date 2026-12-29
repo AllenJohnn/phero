@@ -2,6 +2,26 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.7.2] — 2026-12-29
+
+### Fixed
+- **Capture Hang & Slow Post-API Blocking (`api-client.js`, `extractor.js`, `content/index.js`)**:
+  - Added the **Fast Path** (default) for ChatGPT v2 captures: when `has_previous_page === false`, tail matches `current_node`, IDs are unique and equal the sum of page sizes, and no hard check fails, finishes immediately as `COMPLETE` (`Standard — confirmed by ChatGPT pagination`) with zero legacy fetch and zero DOM scrolling.
+  - Hardened `extractor.js` so DOM fallback never runs on a finished API capture (`COMPLETE`, `UNKNOWN`, `LEGACY_MISMATCH`, `STAGE_TIMEOUT:*`, or `hasExplicitEnd === true`), and defaulted `skipLegacyFallback` to `true`.
+  - Added hard time budgets and watchdog: API phase max `60 s` (`STAGE_TIMEOUT:api`), optional legacy cross-check max `15 s` (`STAGE_TIMEOUT:legacy_cross_check`), whole capture watchdog max `3 min` (`STAGE_TIMEOUT:<stage>`), keeping already captured messages on timeout.
+- **Role-Grouped Message Order & Mixed Timestamp Scales (`extractor.js`, `api-parsers.js`, `capture.js`, `completeness.js`)**:
+  - Fixed root cause in `mergeApiAndDomMessages()` (`src/adapters/chatgpt/extractor.js`), which previously iterated `domMessages` before `apiMessages` (pulling DOM-matched user turns ahead of API assistant turns). API order is now strictly preserved as the authoritative spine; only DOM-only turns preceding the first shared API ID are prepended.
+  - Added post-merge `isSubsequenceInOrder()` guard failing to `PARTIAL` / `ORDER_BROKEN` if order ever deviates from source order.
+  - Normalized all timestamps (including DOM `Date.now()`) to seconds at parse time; `ORDER` now hard-fails to `PARTIAL` when `create_time` decreases by `> 60 s` while keeping small regeneration anomalies (`<= 10 s`) as warnings.
+- **Non-Null Live Test Report (`content/index.js`, `message-router.js`, `error-helper.js`, `CaptureProgressPanel.jsx`, `Popup.jsx`)**:
+  - Maintained `liveReportSnapshot` throughout capture, timeouts, and errors so **Copy full test report** is never null and always includes `stage`, `elapsedMs`, `pageLog`, last 50 `trace` entries, and key-name-only `v2PayloadKeys`.
+- **Unified "Shown in Chat" Counts (`role-counts.js`, `verifier-client.js`, `api-parsers.js`, `markdown-renderer.js`, `CaptureSummaryCard.jsx`)**:
+  - Preserved `msg.recipient` through `stripMessageForIpc()`, split `toolCalls` (`isToolCallAssistantMessage`) from `tool` (`role === 'tool'`), excluded tool-call assistant turns from `shownTurns` and markdown by default, and aligned card, report, markdown front matter, and `messageCount` (`Shown: N (U user, A assistant); not shown: tool-call T1, tool T2, hidden H, system S; total raw R`).
+
+### Added
+- **Optional Non-Blocking Deep Verify (`api-client.js`, `api-legacy.js`, `adapters/chatgpt/index.js`, `settings.js`, `OptionsPanel.jsx`, `CaptureSummaryCard.jsx`, `Popup.jsx`)**:
+  - Added **Deep verify** button (with progress + Cancel) and Options toggle **Deep verify after capture** (default OFF). Runs legacy cross-check in the background with a 15 s cap, compares ordered IDs of shown turns with hash-prefix diffs (`onlyInV2`, `onlyInLegacy`), ignores pure classification differences, and never modifies delivered content.
+
 ## [0.7.1] — 2026-12-29
 
 ### Fixed
