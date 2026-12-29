@@ -115,6 +115,7 @@ export function buildConversationHeader(conversation, options = {}) {
     ? ` · Active branch only (${altVersions} alternate ${altVersions === 1 ? 'answer' : 'answers'} skipped)`
     : '';
 
+  const totalRawCount = roleCounts.totalRaw ?? messages.length;
   const frontMatter = [
     '---',
     `source: ${source}`,
@@ -125,7 +126,7 @@ export function buildConversationHeader(conversation, options = {}) {
     ...(completeness !== 'COMPLETE' ? ['partial_history: true'] : []),
     'resume: last_assistant',
     'code: verbatim',
-    `counts: {total:${messages.length},visible:${visibleTurns},user:${roleCounts.user ?? 0},assistant:${roleCounts.assistant ?? 0},system:${roleCounts.system ?? 0},tool:${roleCounts.tool ?? 0},hidden:${roleCounts.hidden ?? 0},other:${roleCounts.other ?? 0}}`,
+    `counts: {total:${totalRawCount},visible:${visibleTurns},user:${roleCounts.user ?? 0},assistant:${roleCounts.assistant ?? 0},system:${roleCounts.system ?? 0},tool:${roleCounts.tool ?? 0},hidden:${roleCounts.hidden ?? 0},other:${roleCounts.other ?? 0}}`,
     '---'
   ].join('\n');
 

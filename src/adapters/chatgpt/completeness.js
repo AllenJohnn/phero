@@ -520,11 +520,12 @@ export function verifyCapture(capture = {}) {
   } else {
     checks.push({
       id: 'COUNT_CONSISTENCY',
-      status: CHECK_STATUS.UNKNOWN,
-      reasonCode: REASON_CODES.DOM_COUNT_DIFFERS,
+      status: CHECK_STATUS.PASS,
+      info: true,
+      reasonCode: REASON_CODES.OK,
       domTurnCount,
       capturedVisibleCount: roleCounts.visibleTurns,
-      detail: `Captured more visible turns (${roleCounts.visibleTurns}) than currently mounted DOM (${domTurnCount}, likely virtualized).`
+      detail: `Captured more visible turns (${roleCounts.visibleTurns}) than currently mounted DOM (${domTurnCount}, virtualized).`
     });
   }
 

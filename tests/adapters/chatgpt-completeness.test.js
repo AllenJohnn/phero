@@ -220,7 +220,8 @@ describe('ChatGPT verifyCapture completeness engine', () => {
       currentNode: 'm-3',
       domTurnCount: 2
     });
-    expect(domSmaller.checks.find(c => c.id === 'COUNT_CONSISTENCY').status).toBe(CHECK_STATUS.UNKNOWN);
+    expect(domSmaller.checks.find(c => c.id === 'COUNT_CONSISTENCY').status).toBe(CHECK_STATUS.PASS);
+    expect(domSmaller.checks.find(c => c.id === 'COUNT_CONSISTENCY').info).toBe(true);
     expect(domSmaller.status).toBe(COMPLETENESS.COMPLETE);
 
     // DOM count higher than captured -> fail / PARTIAL (DOM_HAS_MORE)
