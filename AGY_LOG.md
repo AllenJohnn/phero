@@ -1,3 +1,15 @@
+## v0.7.0 Hardening Run (2026-12-29)
+- Part 0: `docs/RESEARCH-QUALITY-2026-12.md` (`379d2d0`).
+- Part A1: Closed all `<70%` line-coverage files in `src/adapters`, `src/core`, `src/background`, `src/shared` (`77.56% → 79.45%` lines) and added `lines: 79` gate (`9999aae`).
+- Part A2: Added `fast-check` property suites (`tests/fuzz/properties.test.js`, `4860d6a`).
+- Part A3: Added StrykerJS config + killed surviving mutants in `role-counts.js` (`57.69% → 97.69%`) and `api-pagination.js` (`62.18% → 78.24%`) (`c5e88ab`).
+- Part A4–A5: Added 10k-message soak/chaos E2E (`c3e5cf4`) and drift fallback ladder verification (`3aa097e`).
+- Part B1–B5: Split per-host lazy adapter chunks (`content.js` `327,475 B → 219,430 B`, `14e956b`), reused `TextEncoder`/SHA-256 buffer (`91ab7d7`), batched 512 KB IDB writes (`c13a53d`), cut attach fallback ceiling 18 s → 9 s / 7.5 s (`641905d`), verified idle observer cleanup E2E (`caf9b26`).
+- Part C1–C3: Added `docs/THREAT-MODEL.md` (`e481b4b`), fixed token redaction and markdown delimiter escaping (`20b759b`), confirmed 0 prod audit vulns & 0 unused deps.
+- Part D–E: Upgraded `.github/workflows/ci.yml`, `.nvmrc`, `audit:prod`, `check:all`, badges, `CONTRIBUTING.md` (`7c70d9a`); added `scripts/eval-continuation.mjs`, `docs/LITERATURE-REVIEW.md`, refreshed `docs/ARCHITECTURE.md` & `docs/EVALUATION.md` (`509cf0b`).
+
+---
+
 # AGY_LOG — PHERO Overhaul Autonomous Run
 
 Branch: `agy-overhaul` (branched from `origin/main` at `b626533`).

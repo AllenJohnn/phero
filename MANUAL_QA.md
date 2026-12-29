@@ -1,6 +1,10 @@
-# MANUAL QA Checklist — PHERO
+# MANUAL QA Checklist — PHERO (v0.7.0)
 
 Run `npm run build` and load `dist/` as an unpacked extension in `chrome://extensions` (Developer mode enabled).
+
+### v0.7.0 Additions
+- Verify lazy adapter chunks (`dist/chunks/adapter-*.js`) load cleanly on `chatgpt.com`, `claude.ai`, and `gemini.google.com`.
+- Run `npm run eval -- --md <export.md> --entities "term1,term2"` and complete the live Claude/Gemini table in `docs/EVALUATION.md`.
 
 ---
 

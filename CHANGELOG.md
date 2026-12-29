@@ -2,6 +2,29 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.7.0] — 2026-12-29
+
+### Added
+- **Testing Depth (Part A)**:
+  - Unit tests closing all `<70%` line-coverage gaps in `src/adapters`, `src/core`, `src/background`, and `src/shared` (`tests/core/verifier-client.test.js`, `tests/background/index.test.js`, expanded `gemini-capture.test.js`), plus `lines: 79` coverage threshold gate in `vitest.config.js`.
+  - Property-based invariants (`tests/fuzz/properties.test.js`, `fast-check`) covering markdown render/split, completeness verdicts, legacy mapping/branch walks, and the 30-minute handoff TTL hard cap.
+  - StrykerJS mutation testing config (`stryker.config.json`, `vitest.stryker.config.js`) with `tests/core/role-counts.test.js` (`57.69% → 97.69%`) and `tests/adapters/api-pagination.test.js` (`62.18% → 78.24%`).
+  - 10,000-message soak/chaos Playwright E2E suite (`tests/e2e/soak-chaos.spec.js`), full `input → paste → drop → download` drift fallback ladder verification (`tests/drift/selector-drift.test.js`), and idle observer cleanup E2E (`tests/e2e/idle-cleanup.spec.js`).
+- **Security, CI & Evaluation Docs (Parts C, D, E)**:
+  - Code-verified `docs/THREAT-MODEL.md`, `tests/shared/security-privacy.test.js`, `npm run audit:prod` (`0` prod vulnerabilities), `npm run check:all`, and `.nvmrc`.
+  - Upgraded `.github/workflows/ci.yml` with `xvfb-run` E2E, failure trace/screenshot uploads, and a separate Linux visual-baseline artifact job (no auto-commit); added CI badge and **How to Verify** to `README.md` and expanded `CONTRIBUTING.md`.
+  - Added offline continuation-quality evaluation harness (`scripts/eval-continuation.mjs`), `docs/RESEARCH-QUALITY-2026-12.md`, `docs/LITERATURE-REVIEW.md`, and refreshed `docs/ARCHITECTURE.md` and `docs/EVALUATION.md`.
+
+### Changed
+- **Performance & Bundle Headroom (Part B)**:
+  - Lazy-loaded per-host adapter ES module chunks (`dist/chunks/adapter-{chatgpt,claude,gemini}.js`) via `src/content/content-adapters.js`, cutting `dist/content.js` from **327,475 B** to **219,430 B** (**-33.0%**, **111.8 KB headroom** under the 331,279 B budget).
+  - Reused shared `TextEncoder` and SHA-256 scratch buffer (`api-helpers.js`, `verification-report.js`, `markdown-renderer.js`).
+  - Raised chunked handoff size to `512 KB` (guarded `<= 1 MB` IPC) and batched `appendPartChunk` into one IndexedDB `readwrite` transaction (`12 MB` write `168.6 → 274.1 MB/s`, read `270.6 → 493.6 MB/s`; `50 MB` write `216.5 → 279.3 MB/s`, read `359.4 → 563.2 MB/s`).
+  - Added 100 ms short chip polling and `1.5 s` fallback timeouts in `src/shared/file-attach.js` (keeping the `6 s` primary ceiling for late chips), cutting worst-case no-chip latency from **18.0 s** to **9.0 s / 7.5 s**.
+
+### Fixed
+- **Security Hardening (Part C2)**: Redacted `Bearer`, `cookie:`/`set-cookie:`/`authorization:`, JWT, and `sk-...` values in `Logger.error()`, `sanitizeMeta()`, and `trace-store.js`, and backslash-escaped bare `---` / `=== ... ===` delimiter lines inside untrusted message text in `markdown-renderer.js`.
+
 ## [0.6.0] — 2026-12-28
 
 ### Added

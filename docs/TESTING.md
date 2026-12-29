@@ -61,7 +61,7 @@ Configured in `stryker.config.json` + `vitest.stryker.config.js` (scoped to `src
 | `src/adapters/chatgpt/api-pagination.js` | 62.18% (65.22% cov) | **78.24%** (78.65% cov) | 151 / 41 / 1 | Added `tests/adapters/api-pagination.test.js`; remaining survivors are mostly defensive `OptionalChaining` guards caught by `try/catch` |
 | `src/adapters/chatgpt/completeness.js` | _Not completed on Windows_ | _Deferred to Linux_ | — | Initial combined run (`1,212` mutants) hung on Windows Vitest worker teardown; covered by 16 unit + 400 `fast-check` property runs + 200 chaos runs |
 
-## Current Verified Counts (v0.7.0 — in progress)
-- `npm test`: **71 test files, 303 tests passing** (100% passing on Windows).
-- `npm run test:e2e`: **26/26 Playwright E2E tests passing** (without `"tabs"` permission, `run_at: "document_idle"`).
-- `npm run eval`: 100.0% COMPLETE across 50, 200, 1000, 3000 messages and flaky 429.
+## Current Verified Counts (v0.7.0)
+- `npm test`: **77 test files, 343 tests passing** (fresh `rm -rf dist && npm test` verified; coverage: Statements **77.65%**, Branches **69.14%**, Functions **75.23%**, Lines **79.79%** with `lines: 79` gate).
+- `npm run test:e2e`: **33/33 Playwright E2E tests passing** (0 failed, 0 skipped; includes 10k soak/chaos, idle cleanup, and lazy adapter chunk loading).
+- `npm run audit:prod`: **0 production vulnerabilities**.
