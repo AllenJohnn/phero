@@ -58,10 +58,12 @@ export function dedupeRawMessagesOldestFirst(pagesOldestToNewest) {
   return ordered;
 }
 
+const SHARED_TEXT_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
 export function estimateByteLength(obj) {
   try {
     const str = JSON.stringify(obj);
-    return typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(str).byteLength : str.length;
+    return SHARED_TEXT_ENCODER ? SHARED_TEXT_ENCODER.encode(str).byteLength : str.length;
   } catch {
     return 0;
   }

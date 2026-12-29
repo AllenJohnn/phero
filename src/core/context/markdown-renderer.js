@@ -155,9 +155,11 @@ export function renderConversationToMarkdown(conversation, options = {}) {
   return `${header}\n\n${bodyParts.join('\n\n')}\n`;
 }
 
+const SHARED_TEXT_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
 export function utf8ByteLength(str) {
-  if (typeof TextEncoder !== 'undefined') {
-    return new TextEncoder().encode(str).byteLength;
+  if (SHARED_TEXT_ENCODER) {
+    return SHARED_TEXT_ENCODER.encode(str).byteLength;
   }
   return Buffer.byteLength(str, 'utf8');
 }

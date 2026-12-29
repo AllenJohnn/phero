@@ -14,10 +14,14 @@ const K = new Uint32Array([
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
 ]);
 
+const SHARED_TEXT_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+const SHA256_W = new Uint32Array(64);
+
 function sha256SyncBytes(str) {
-  const bytes = typeof TextEncoder !== 'undefined'
-    ? new TextEncoder().encode(String(str))
-    : Uint8Array.from(String(str), c => c.charCodeAt(0) & 0xff);
+  const input = String(str);
+  const bytes = SHARED_TEXT_ENCODER
+    ? SHARED_TEXT_ENCODER.encode(input)
+    : Uint8Array.from(input, c => c.charCodeAt(0) & 0xff);
 
   const bitLen = bytes.length * 8;
   const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
@@ -38,7 +42,7 @@ function sha256SyncBytes(str) {
   let h6 = 0x1f83d9ab;
   let h7 = 0x5be0cd19;
 
-  const w = new Uint32Array(64);
+  const w = SHA256_W;
   for (let offset = 0; offset < paddedLen; offset += 64) {
     for (let i = 0; i < 16; i++) {
       w[i] = view.getUint32(offset + i * 4, false);
