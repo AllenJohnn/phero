@@ -52,6 +52,10 @@ export function buildExtractionResult({
   elapsedMs = null,
   apiStopInfo = null,
   trace = null,
+  verificationLevel = null,
+  hasExplicitEnd,
+  pageLog = null,
+  v2PayloadKeys = null,
   totalTurnsDetected
 }) {
   const cleanWarnings = (warnings || []).filter(Boolean);
@@ -75,6 +79,10 @@ export function buildExtractionResult({
     ...(roleCounts ? { roleCounts } : {}),
     ...(verification ? { verification } : {}),
     ...(verificationReport ? { verificationReport } : {}),
+    ...(verificationLevel ? { verificationLevel } : {}),
+    ...(hasExplicitEnd !== undefined ? { hasExplicitEnd } : {}),
+    ...(Array.isArray(pageLog) ? { pageLog } : {}),
+    ...(v2PayloadKeys ? { v2PayloadKeys } : {}),
     ...(methodRanges ? { methodRanges } : {}),
     ...(endpointVariant ? { endpointVariant } : {}),
     ...(pageCount !== null ? { pageCount } : {}),

@@ -61,9 +61,11 @@ describe('ChatGPT Network Capture - Legacy Mapping Parser', () => {
         user: 3,
         assistant: 3,
         system: 0,
+        toolCalls: 0,
         tool: 0,
         hidden: 0,
         other: 0,
+        shownTurns: 6,
         visibleTurns: 6,
         totalRaw: 6
       }

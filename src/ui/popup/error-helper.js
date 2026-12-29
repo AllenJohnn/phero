@@ -147,11 +147,17 @@ const REASON_MESSAGES = {
   ENDPOINT_CHANGED: 'ChatGPT changed its internal API; use Import from export instead.',
   CONVERSATION_MODIFIED: 'A new message arrived while capturing. Retry for a fresh snapshot.',
   USER_FINISHED_EARLY: 'You ended capture early with the messages retrieved so far.',
-  DOM_NO_PROGRESS: 'Reached the 3-minute limit without loading older messages.'
+  DOM_NO_PROGRESS: 'Reached the 3-minute limit without loading older messages.',
+  ORDER_BROKEN: 'Post-merge guard detected message order broken relative to source order.',
+  STAGE_TIMEOUT: 'A capture stage reached its safety time limit; keeping what was already captured.'
 };
 
 export function formatReasonCodePlainEnglish(code) {
   if (!code) return null;
+  if (String(code).startsWith('STAGE_TIMEOUT:')) {
+    const stage = String(code).slice('STAGE_TIMEOUT:'.length) || 'capture';
+    return `The "${stage}" stage reached its time limit; keeping what was already captured.`;
+  }
   return REASON_MESSAGES[code] || `Capture could not be fully verified (${code}).`;
 }
 
@@ -217,11 +223,23 @@ export function buildFullTestReport({
   summary = null,
   selectorHealth = null,
   verificationReport = null,
+  liveReport = null,
   trace = [],
   error = null,
   pageUrl = null
 } = {}) {
   const nav = typeof navigator !== 'undefined' ? navigator : {};
+  const effectiveReport = verificationReport || summary?.verificationReport || liveReport || {
+    stage: 'idle',
+    status: 'IDLE',
+    elapsedMs: 0,
+    pageLog: [],
+    trace: [],
+    v2PayloadKeys: null
+  };
+  const reportTrace = Array.isArray(trace) && trace.length > 0
+    ? trace
+    : (Array.isArray(effectiveReport?.trace) ? effectiveReport.trace : []);
   const report = {
     extensionVersion: version,
     browser: nav.userAgent || 'unknown',
@@ -230,8 +248,12 @@ export function buildFullTestReport({
     destinationProvider: destination,
     pageHash: pageUrl ? hashUrlSafe(pageUrl) : null,
     selectorHealth: selectorHealth || null,
-    traceLast50: Array.isArray(trace) ? trace.slice(-50) : (Array.isArray(verificationReport?.trace) ? verificationReport.trace.slice(-50) : []),
-    verificationReport: verificationReport || summary?.verificationReport || 'no capture in this tab yet',
+    stage: effectiveReport?.stage || null,
+    elapsedMs: effectiveReport?.elapsedMs ?? 0,
+    pageLog: Array.isArray(effectiveReport?.pageLog) ? effectiveReport.pageLog : [],
+    v2PayloadKeys: effectiveReport?.v2PayloadKeys || null,
+    traceLast50: reportTrace.slice(-50),
+    verificationReport: effectiveReport,
     handoff: {
       deliveryMode,
       partCount: summary?.partCount ?? null,

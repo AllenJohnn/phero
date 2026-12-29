@@ -6,6 +6,8 @@ import { sha256HexSync } from './verification-report.js';
 export { CHECK_STATUS, REASON_CODES, computeRoleCounts };
 
 const ORDER_TOLERANCE_SECONDS = 2;
+const ORDER_WARNING_MAX_SECONDS = 10;
+const ORDER_HARD_FAIL_SECONDS = 60;
 
 function getMessageRole(msg) {
   return msg?.author?.role ?? msg?.role ?? null;
@@ -394,14 +396,21 @@ export function verifyCapture(capture = {}) {
     }
 
     if (anomalies.length > 0) {
+      const maxDropSeconds = Math.max(...anomalies.map(a => Math.abs(a.deltaSeconds)));
+      const isHardFail = maxDropSeconds > ORDER_HARD_FAIL_SECONDS;
       checks.push({
         id: 'ORDER',
-        status: CHECK_STATUS.WARNING,
+        status: isHardFail ? CHECK_STATUS.FAIL : CHECK_STATUS.WARNING,
         reasonCode: REASON_CODES.TIMESTAMP_DECREASING,
         firstDecreasingIndex: anomalies[0].index,
+        maxDropSeconds,
         anomalies,
-        detail: 'Some timestamps are out of order, but the message chain is intact',
-        technicalDetail: `create_time decreased by more than ${ORDER_TOLERANCE_SECONDS}s at index ${anomalies[0].index} (${anomalies.length} anomaly/anomalies).`
+        detail: isHardFail
+          ? `Message timestamps jumped backwards by ${Math.round(maxDropSeconds)}s (exceeds ${ORDER_HARD_FAIL_SECONDS}s limit; possible role grouping or reordering).`
+          : maxDropSeconds <= ORDER_WARNING_MAX_SECONDS
+            ? 'Small timestamp inversions detected (<=10s, e.g. regenerations); message chain is intact.'
+            : 'Some timestamps are out of order (10-60s), but the message chain is intact.',
+        technicalDetail: `create_time decreased by more than ${ORDER_TOLERANCE_SECONDS}s at index ${anomalies[0].index} (max drop ${maxDropSeconds}s, ${anomalies.length} anomaly/anomalies).`
       });
     } else if (skippedNullCount > 0) {
       checks.push({
@@ -546,6 +555,8 @@ export function verifyCapture(capture = {}) {
   const cursorCheck = checks.find(c => c.id === 'CURSOR_PROGRESS');
   const countCheck = checks.find(c => c.id === 'COUNT_CONSISTENCY');
 
+  const orderCheck = checks.find(c => c.id === 'ORDER');
+
   const hasStrongHeadProof = paginationCheck?.status === CHECK_STATUS.PASS || headCheck?.status === CHECK_STATUS.PASS;
   const hasTailProof = tailCheck?.status === CHECK_STATUS.PASS;
   const hasChainProof = chainCheck?.status === CHECK_STATUS.PASS;
@@ -555,6 +566,9 @@ export function verifyCapture(capture = {}) {
   if (firstFail) {
     status = COMPLETENESS.PARTIAL;
     reasonCode = firstFail.reasonCode;
+  } else if (orderCheck?.status === CHECK_STATUS.FAIL) {
+    status = COMPLETENESS.PARTIAL;
+    reasonCode = orderCheck.reasonCode;
   } else if (cursorCheck?.status === CHECK_STATUS.FAIL) {
     status = COMPLETENESS.PARTIAL;
     reasonCode = cursorCheck.reasonCode;

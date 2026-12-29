@@ -120,6 +120,9 @@ export function buildVerificationReport({
   apiStopInfo = null,
   crossCheck = null,
   v2PayloadKeys = null,
+  verificationLevel = null,
+  pageLog = null,
+  stage = null,
   trace = []
 } = {}) {
   const idSource = Array.isArray(rawMessages) && rawMessages.length > 0 ? rawMessages : messages;
@@ -162,8 +165,9 @@ export function buildVerificationReport({
       detail: c.detail
     })),
     roleCounts: resolvedRoleCounts,
-    visibleMessages: visibleTurns,
-    messageCount: visibleTurns,
+    shownMessages: resolvedRoleCounts.shownTurns ?? visibleTurns,
+    visibleMessages: resolvedRoleCounts.shownTurns ?? visibleTurns,
+    messageCount: resolvedRoleCounts.shownTurns ?? visibleTurns,
     totalRaw: resolvedRoleCounts.totalRaw ?? idSource.length,
     renderedInMarkdown: messages.length,
     totalMessages: messageIdHashes.length,
@@ -171,6 +175,9 @@ export function buildVerificationReport({
     pageSizes,
     elapsedMs,
     methodRanges,
+    ...(verificationLevel ? { verificationLevel } : {}),
+    ...(stage ? { stage } : {}),
+    ...(Array.isArray(pageLog) ? { pageLog } : {}),
     ...(crossCheck ? { crossCheck } : {}),
     ...(v2PayloadKeys ? { v2PayloadKeys } : {}),
     ...(apiStopInfo ? { apiStopInfo } : {}),

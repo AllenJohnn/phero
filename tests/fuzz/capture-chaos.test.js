@@ -69,8 +69,9 @@ describe('Capture chaos matrix (200 seeded runs, Part 3.4)', () => {
       });
 
       if (fault === 3) {
-        expect(res.status, `seed=${seed} fault=${fault}`).toBe('COMPLETE');
-        expect(res.checks.find(c => c.id === 'ORDER')?.status, `seed=${seed} fault=${fault}`).toBe('warning');
+        // Large timestamp decrease (>60s) must now hard-FAIL ORDER to PARTIAL
+        expect(res.status, `seed=${seed} fault=${fault}`).toBe('PARTIAL');
+        expect(res.checks.find(c => c.id === 'ORDER')?.status, `seed=${seed} fault=${fault}`).toBe('fail');
       } else {
         expect(res.status, `seed=${seed} fault=${fault}`).not.toBe('COMPLETE');
       }

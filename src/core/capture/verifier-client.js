@@ -29,6 +29,7 @@ function stripMessageForIpc(msg) {
   if (msg.parentIsRoot !== undefined) slim.parentIsRoot = msg.parentIsRoot;
   if (msg.parentRole !== undefined) slim.parentRole = msg.parentRole;
   if (msg.author?.role) slim.author = { role: msg.author.role };
+  if (msg.recipient) slim.recipient = msg.recipient;
   if (msg.sender) slim.sender = msg.sender;
   if (msg.metadata) {
     slim.metadata = {

@@ -76,7 +76,7 @@ describe('Markdown Renderer & Splitter', () => {
       messages
     }, { capturedAt: '2026-10-01T00:00:00.000Z', completeness: 'COMPLETE' });
 
-    const parts = splitMarkdown(md, 1000, {
+    const parts = splitMarkdown(md, 1200, {
       title: 'My Cool Chat! / v2',
       date: new Date('2026-10-01T00:00:00.000Z')
     });
@@ -84,7 +84,7 @@ describe('Markdown Renderer & Splitter', () => {
     expect(parts.length).toBeGreaterThan(2);
     expect(parts[0].filename).toMatch(/^phero-my-cool-chat-v2-2026-10-01-part-01-of-\d{2}\.md$/);
     for (const part of parts) {
-      expect(part.byteLength).toBeLessThanOrEqual(1000);
+      expect(part.byteLength).toBeLessThanOrEqual(1200);
       expect(part.content).toContain('# My Cool Chat! / v2');
       expect(part.content).toContain(`Part ${String(part.partIndex).padStart(2, '0')} of ${String(part.totalParts).padStart(2, '0')}`);
       expect(part.content).toContain('## Table of Contents');

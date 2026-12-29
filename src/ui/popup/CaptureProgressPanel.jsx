@@ -40,7 +40,8 @@ export const CaptureProgressPanel = memo(function CaptureProgressPanel({
   progress = {},
   destinationName = 'destination',
   onCancel,
-  onFinishEarly
+  onFinishEarly,
+  onCopyReport
 }) {
   const samplesRef = useRef([]);
   const method = progress.method || 'API';
@@ -111,6 +112,11 @@ export const CaptureProgressPanel = memo(function CaptureProgressPanel({
           <Button variant="secondary" size="sm" onClick={onCancel}>
             Cancel
           </Button>
+          {onCopyReport && (
+            <Button variant="ghost" size="sm" onClick={onCopyReport} className="text-[10px] px-1.5 py-0.5">
+              Copy full test report
+            </Button>
+          )}
         </div>
       </div>
     </Card>

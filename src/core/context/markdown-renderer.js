@@ -116,6 +116,7 @@ export function buildConversationHeader(conversation, options = {}) {
     : '';
 
   const totalRawCount = roleCounts.totalRaw ?? messages.length;
+  const shownTurns = roleCounts.shownTurns ?? visibleTurns;
   const frontMatter = [
     '---',
     `source: ${source}`,
@@ -126,7 +127,7 @@ export function buildConversationHeader(conversation, options = {}) {
     ...(completeness !== 'COMPLETE' ? ['partial_history: true'] : []),
     'resume: last_assistant',
     'code: verbatim',
-    `counts: {total:${totalRawCount},visible:${visibleTurns},user:${roleCounts.user ?? 0},assistant:${roleCounts.assistant ?? 0},system:${roleCounts.system ?? 0},tool:${roleCounts.tool ?? 0},hidden:${roleCounts.hidden ?? 0},other:${roleCounts.other ?? 0}}`,
+    `counts: {total:${totalRawCount},shown:${shownTurns},visible:${shownTurns},user:${roleCounts.user ?? 0},assistant:${roleCounts.assistant ?? 0},tool_calls:${roleCounts.toolCalls ?? 0},tool:${roleCounts.tool ?? 0},hidden:${roleCounts.hidden ?? 0},system:${roleCounts.system ?? 0},other:${roleCounts.other ?? 0}}`,
     '---'
   ].join('\n');
 
@@ -278,21 +279,18 @@ export function planConversationMarkdownParts(conversation, maxBytes = DEFAULT_M
   }
 
   // Two-pass range packing so TOC overhead is included in each part's byte budget
-  let reserveBytes = utf8ByteLength(makePartHeader(header, 1, 99, ''));
+  let reserveBytes = utf8ByteLength(makePartHeader(header, 99, 99, ''));
   let ranges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
   let filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
   let tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
 
-  for (let pass = 0; pass < 3 && ranges.length > 1; pass++) {
-    const actualReserve = utf8ByteLength(makePartHeader(header, 1, ranges.length, tocBlock));
+  for (let pass = 0; pass < 5 && ranges.length > 1; pass++) {
+    const actualReserve = utf8ByteLength(makePartHeader(header, ranges.length, ranges.length, tocBlock));
     if (actualReserve <= reserveBytes) break;
     reserveBytes = actualReserve;
-    const nextRanges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
-    const sameCount = nextRanges.length === ranges.length;
-    ranges = nextRanges;
+    ranges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
     filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
     tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
-    if (sameCount) break;
   }
 
   const totalParts = ranges.length;
@@ -391,21 +389,18 @@ export function splitMarkdown(md, maxBytes = DEFAULT_MARKDOWN_PART_BYTES, option
   }
 
   const sectionBytes = sections.map(s => utf8ByteLength(s));
-  let reserveBytes = utf8ByteLength(makePartHeader(header, 1, 99, ''));
+  let reserveBytes = utf8ByteLength(makePartHeader(header, 99, 99, ''));
   let ranges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
   let filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
   let tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
 
-  for (let pass = 0; pass < 3 && ranges.length > 1; pass++) {
-    const actualReserve = utf8ByteLength(makePartHeader(header, 1, ranges.length, tocBlock));
+  for (let pass = 0; pass < 5 && ranges.length > 1; pass++) {
+    const actualReserve = utf8ByteLength(makePartHeader(header, ranges.length, ranges.length, tocBlock));
     if (actualReserve <= reserveBytes) break;
     reserveBytes = actualReserve;
-    const nextRanges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
-    const sameCount = nextRanges.length === ranges.length;
-    ranges = nextRanges;
+    ranges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
     filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
     tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
-    if (sameCount) break;
   }
 
   const totalParts = ranges.length;

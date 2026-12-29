@@ -91,7 +91,20 @@ export const OptionsPanel = ({
             />
             <span>
               <span className={labelTitleCls}>Strict verification</span>
-              <span className={labelDescCls}>Cross-check completed ChatGPT API captures against the legacy endpoint</span>
+              <span className={labelDescCls}>Require explicit pagination end, unique IDs, and matching counts</span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.deepVerifyAfterCapture)}
+              onChange={e => onUpdateSettings({ deepVerifyAfterCapture: e.target.checked })}
+              className="mt-0.5 accent-[var(--phero-accent)] focus-visible:ring-2 focus-visible:ring-[var(--phero-focus-ring)]"
+            />
+            <span>
+              <span className={labelTitleCls}>Deep verify after capture</span>
+              <span className={labelDescCls}>Optional background legacy cross-check (15s cap, never blocks delivery)</span>
             </span>
           </label>
 

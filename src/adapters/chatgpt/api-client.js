@@ -36,12 +36,149 @@ import {
   fetchLegacyForCrossCheck,
   summarizeLegacyMapping,
   summarizeVisibleRawMessages,
-  orderedHashesEqual
+  orderedHashesEqual,
+  diffShownTurns,
+  DEFAULT_DEEP_VERIFY_TIMEOUT_MS
 } from './api-legacy.js';
 import { Logger } from '../../shared/logger.js';
 import { recordSanitizedApiSample } from '../../shared/sample-sanitizer.js';
 
 export { fetchChatGPTSessionToken };
+
+export const DEFAULT_API_TIMEOUT_MS = 60000;
+export const STANDARD_VERIFICATION_LABEL = 'Standard — confirmed by ChatGPT pagination';
+
+function makePageLogEntry(pageIndex, data, meta) {
+  const count = Array.isArray(data?.messages) ? data.messages.length : 0;
+  const hasPreviousPage = meta?.hasPreviousPage === true
+    ? true
+    : meta?.hasPreviousPage === false
+      ? false
+      : 'MISSING';
+  return {
+    pageIndex,
+    count,
+    hasPreviousPage,
+    cursorPresent: Boolean(meta?.cursor || meta?.cursorUrl)
+  };
+}
+
+function collectPayloadKeys(firstData, orderedRaw) {
+  const oldestRawObj = orderedRaw?.[0] && typeof orderedRaw[0] === 'object' ? orderedRaw[0] : null;
+  const newestRawObj = orderedRaw?.length > 0 && typeof orderedRaw[orderedRaw.length - 1] === 'object'
+    ? orderedRaw[orderedRaw.length - 1]
+    : null;
+  const pageInfoObj = firstData?.page_info && typeof firstData.page_info === 'object' && !Array.isArray(firstData.page_info)
+    ? firstData.page_info
+    : null;
+  return {
+    oldestMessageKeys: oldestRawObj ? Object.keys(oldestRawObj) : [],
+    newestMessageKeys: newestRawObj ? Object.keys(newestRawObj) : [],
+    pageInfoKeys: pageInfoObj ? Object.keys(pageInfoObj) : []
+  };
+}
+
+export async function runDeepVerifyCrossCheck({
+  origin = 'https://chatgpt.com',
+  conversationId,
+  rawMessages = [],
+  currentNode = null,
+  fetchImpl = globalThis.fetch,
+  signal,
+  timeoutMs = DEFAULT_DEEP_VERIFY_TIMEOUT_MS
+} = {}) {
+  const startedAt = Date.now();
+  if (!conversationId) {
+    return { status: 'unavailable', reason: 'NO_CONVERSATION_ID', label: 'Deep: not available', elapsedMs: 0 };
+  }
+  const accessToken = await fetchChatGPTSessionToken({ origin, fetchImpl, signal });
+  if (!accessToken) {
+    return { status: 'unavailable', reason: 'LOGGED_OUT', label: 'Deep: not available', elapsedMs: Date.now() - startedAt };
+  }
+  const makeAuthInit = () => ({
+    method: 'GET',
+    credentials: 'include',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/json'
+    }
+  });
+  const ccRes = await fetchLegacyForCrossCheck({
+    origin,
+    conversationId,
+    fetchImpl,
+    makeAuthInit,
+    signal,
+    timeoutMs
+  });
+  const elapsedMs = Date.now() - startedAt;
+  if (!ccRes.available) {
+    return {
+      status: ccRes.reason === 'ABORTED' ? 'cancelled' : 'unavailable',
+      reason: ccRes.reason,
+      label: ccRes.reason === 'ABORTED' ? 'Deep: cancelled' : `Deep: not available (${ccRes.reason})`,
+      elapsedMs
+    };
+  }
+  const legacySummary = await summarizeLegacyMapping(ccRes.data);
+  if (!legacySummary) {
+    return {
+      status: 'unavailable',
+      reason: 'INVALID_LEGACY_SUMMARY',
+      label: 'Deep: not available (invalid legacy payload)',
+      elapsedMs: Date.now() - startedAt
+    };
+  }
+  const v2Summary = await summarizeVisibleRawMessages(rawMessages);
+  const fullOrderMatch = orderedHashesEqual(legacySummary.visibleIdHashes, v2Summary.visibleIdHashes);
+  const tailMatchesCurrent = Boolean(legacySummary.tailMatchesCurrent && (!currentNode || legacySummary.tailNodeId === currentNode));
+
+  if (fullOrderMatch) {
+    return {
+      status: 'verified',
+      label: 'Deep: verified',
+      apiVisibleCount: v2Summary.visibleCount,
+      legacyVisibleCount: legacySummary.visibleCount,
+      reachesRoot: Boolean(legacySummary.reachesRoot),
+      tailMatchesCurrent,
+      diff: { onlyInV2: [], onlyInLegacy: [] },
+      elapsedMs: Date.now() - startedAt
+    };
+  }
+
+  const rawDiff = await diffShownTurns(v2Summary.visibleEntries, legacySummary.visibleEntries);
+  // Check whether differences are pure classification (ID exists in both raw sets)
+  const v2AllIds = v2Summary.allIds;
+  const legacyAllIds = legacySummary.allIds;
+  const missingInLegacy = v2Summary.visibleEntries.filter(e => !legacyAllIds.has(e.id));
+  const missingInV2 = legacySummary.visibleEntries.filter(e => !v2AllIds.has(e.id));
+  const classificationOnly = missingInLegacy.length === 0 && missingInV2.length === 0;
+
+  if (classificationOnly) {
+    return {
+      status: 'verified',
+      note: 'classification_only_diff',
+      label: 'Deep: verified (classification differences ignored)',
+      apiVisibleCount: v2Summary.visibleCount,
+      legacyVisibleCount: legacySummary.visibleCount,
+      reachesRoot: Boolean(legacySummary.reachesRoot),
+      tailMatchesCurrent,
+      diff: rawDiff,
+      elapsedMs: Date.now() - startedAt
+    };
+  }
+
+  return {
+    status: 'mismatch',
+    label: `Deep: mismatch (v2 ${v2Summary.visibleCount} vs legacy ${legacySummary.visibleCount})`,
+    apiVisibleCount: v2Summary.visibleCount,
+    legacyVisibleCount: legacySummary.visibleCount,
+    reachesRoot: Boolean(legacySummary.reachesRoot),
+    tailMatchesCurrent,
+    diff: rawDiff,
+    elapsedMs: Date.now() - startedAt
+  };
+}
 
 export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
   const startTime = Date.now();
@@ -53,10 +190,13 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
     maxBytes = 64 * 1024 * 1024,
     sleepFn,
     includeToolAndSystem = false,
-    strictVerification = true,
     domTurnCount = null,
     resumeFromCache = false,
-    skipLegacyFallback = false,
+    skipLegacyFallback = true,
+    apiTimeoutMs = DEFAULT_API_TIMEOUT_MS,
+    deepVerifyTimeoutMs = DEFAULT_DEEP_VERIFY_TIMEOUT_MS,
+    forceCrossCheck = false,
+    onLiveReport,
     cooldownMs = CHATGPT_BACKOFF_DEFAULTS.cooldownMs,
     maxCooldownRounds = CHATGPT_BACKOFF_DEFAULTS.maxCooldownRounds,
     interPageDelayMs = CHATGPT_BACKOFF_DEFAULTS.interPageDelayMs,
@@ -66,6 +206,21 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
   const sleep = sleepFn || defaultAbortableSleep;
   let currentInterPageDelayMs = interPageDelayMs;
   const trace = [];
+  const pageLog = [];
+  let latestPayloadKeys = null;
+  const emitLiveReport = (stage, extra = {}) => {
+    try {
+      onLiveReport?.({
+        stage,
+        elapsedMs: Date.now() - startTime,
+        pageCount: pageLog.length,
+        pageLog: pageLog.slice(),
+        trace: trace.slice(-50),
+        v2PayloadKeys: latestPayloadKeys,
+        ...extra
+      });
+    } catch {}
+  };
   const pushTrace = entry => {
     const record = {
       at: Date.now() - startTime,
@@ -125,9 +280,21 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
     }
   });
 
+  const apiDeadline = startTime + apiTimeoutMs;
+  const apiTimeoutController = new AbortController();
+  const onExternalAbortForApi = () => apiTimeoutController.abort();
+  if (signal) {
+    if (signal.aborted) apiTimeoutController.abort();
+    else signal.addEventListener('abort', onExternalAbortForApi, { once: true });
+  }
+  const apiTimer = apiTimeoutMs > 0 && Number.isFinite(apiTimeoutMs)
+    ? setTimeout(() => apiTimeoutController.abort(), apiTimeoutMs)
+    : null;
+  const effectiveSignal = apiTimeoutController.signal;
+
   const retryOpts = {
     fetchImpl,
-    signal,
+    signal: effectiveSignal,
     sleepFn,
     refreshOn403: true,
     onUnauthorized: refreshToken,
@@ -138,6 +305,8 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       );
     }
   };
+
+  emitLiveReport('api_start');
 
   try {
     let endpointVariant = 'v2_conversations';
@@ -220,6 +389,11 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       }
 
       const firstMeta = discoverPaginationInfo(firstData, origin);
+      if (!useResume) {
+        pageLog.push(makePageLogEntry(0, firstData, firstMeta));
+      }
+      latestPayloadKeys = collectPayloadKeys(firstData, firstData.messages);
+      emitLiveReport('api', { status: 'capturing' });
       let hasPreviousPage = useResume ? true : firstMeta.hasPreviousPage;
       let cursor = useResume ? resumed.lastCursor : firstMeta.cursor;
       let cursorUrl = useResume ? resumed.lastCursorUrl : firstMeta.cursorUrl;
@@ -271,6 +445,20 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       while (hasPreviousPage) {
         if (signal?.aborted) {
           throw new DOMException('Aborted', 'AbortError');
+        }
+        if (effectiveSignal.aborted || Date.now() >= apiDeadline) {
+          stopReasonCode = 'STAGE_TIMEOUT:api';
+          apiStopInfo = {
+            code: stopReasonCode,
+            httpStatus: null,
+            page: pageCount,
+            cursorState: getCursorState({ cursor, cursorUrl }),
+            message: `API stopped at page ${pageCount}: ${stopReasonCode} (budget ${apiTimeoutMs}ms exceeded)`
+          };
+          pushTrace({ stage: 'api', page: pageCount, code: stopReasonCode, cursorState: apiStopInfo.cursorState, message: apiStopInfo.message });
+          extraWarnings.push(`API phase timed out after ${apiTimeoutMs}ms; keeping ${seenMessageIds.size} captured messages.`);
+          emitLiveReport('api_timeout', { reasonCode: stopReasonCode });
+          break;
         }
         if (typeof options.getCurrentUrl === 'function') {
           const liveId = extractChatGPTConversationId(options.getCurrentUrl());
@@ -411,6 +599,14 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
             }
           }
         } catch (pageErr) {
+          if (signal?.aborted) throw pageErr;
+          if (pageErr?.name === 'AbortError' && effectiveSignal.aborted) {
+            stopReasonCode = 'STAGE_TIMEOUT:api';
+            stopHttpStatus = null;
+            extraWarnings.push(`API phase timed out after ${apiTimeoutMs}ms; keeping ${seenMessageIds.size} captured messages.`);
+            stopWithHttpError = true;
+            break;
+          }
           if (pageErr?.name === 'AbortError') throw pageErr;
           seenCursors.delete(cursorKey);
           stopHttpStatus = pageErr?.status ?? null;
@@ -425,6 +621,18 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         }
 
         if (!acceptedData) {
+          if (stopReasonCode === 'STAGE_TIMEOUT:api') {
+            apiStopInfo = {
+              code: stopReasonCode,
+              httpStatus: null,
+              page: pageCount,
+              cursorState: getCursorState({ cursor, cursorUrl }),
+              message: `API stopped at page ${pageCount}: ${stopReasonCode} (budget ${apiTimeoutMs}ms exceeded)`
+            };
+            pushTrace({ stage: 'api', page: pageCount, code: stopReasonCode, cursorState: apiStopInfo.cursorState, message: apiStopInfo.message });
+            emitLiveReport('api_timeout', { reasonCode: stopReasonCode });
+            break;
+          }
           if (stopWithHttpError && isCooldownRetryable(stopReasonCode) && cooldownRoundsUsed < maxCooldownRounds) {
             cooldownRoundsUsed++;
             const cursorState = getCursorState({ cursor, cursorUrl });
@@ -500,6 +708,8 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         });
 
         const nextMeta = discoverPaginationInfo(acceptedData, origin);
+        pageLog.push(makePageLogEntry(pageCount - 1, acceptedData, nextMeta));
+        emitLiveReport('api', { status: 'capturing' });
         hasPreviousPage = nextMeta.hasPreviousPage;
         cursor = nextMeta.cursor;
         cursorUrl = nextMeta.cursorUrl;
@@ -516,16 +726,8 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
 
       const pagesOldestToNewest = pagesNewestToOldest.slice().reverse();
       const orderedRaw = dedupeRawMessagesOldestFirst(pagesOldestToNewest);
-      const oldestRawObj = orderedRaw[0] && typeof orderedRaw[0] === 'object' ? orderedRaw[0] : null;
-      const newestRawObj = orderedRaw.length > 0 && typeof orderedRaw[orderedRaw.length - 1] === 'object' ? orderedRaw[orderedRaw.length - 1] : null;
-      const pageInfoObj = firstData?.page_info && typeof firstData.page_info === 'object' && !Array.isArray(firstData.page_info)
-        ? firstData.page_info
-        : null;
-      const v2PayloadKeys = {
-        oldestMessageKeys: oldestRawObj ? Object.keys(oldestRawObj) : [],
-        newestMessageKeys: newestRawObj ? Object.keys(newestRawObj) : [],
-        pageInfoKeys: pageInfoObj ? Object.keys(pageInfoObj) : []
-      };
+      const v2PayloadKeys = collectPayloadKeys(firstData, orderedRaw);
+      latestPayloadKeys = v2PayloadKeys;
       const parsed = parseFlatMessagesPayload(orderedRaw, {
         currentNode,
         hasVersions,
@@ -561,212 +763,199 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       let completeness = verification.status;
       let finalReasonCode = effectiveStopCode || verification.reasonCode;
       let crossCheck = null;
+      let verificationLevel = null;
+      const hasExplicitEnd = hasPreviousPage === false;
+      const sumPageSizes = pageSizes.reduce((acc, n) => acc + (n || 0), 0);
+      const tailMatchesCurrentNode = Boolean(
+        currentNode && orderedRaw.length > 0 && orderedRaw[orderedRaw.length - 1]?.id === currentNode
+      );
+      const uniqueIdsMatchSum = orderedRaw.length === sumPageSizes && seenMessageIds.size === orderedRaw.length;
+      const hasHardFailCheck = verification.checks.some(c => c.status === 'fail');
 
-      // Run independent cross-check against legacy GET /backend-api/conversation/{id}
-      // whenever status is COMPLETE, or UNKNOWN due to HEAD_UNKNOWN/CHAIN_UNKNOWN (or forced on demand).
-      const missingParentProof = completeness === 'UNKNOWN'
-        && (finalReasonCode === REASON_CODES.HEAD_UNKNOWN || finalReasonCode === REASON_CODES.CHAIN_UNKNOWN);
-      const shouldRunCrossCheck = completeness === 'COMPLETE' || missingParentProof || Boolean(options.forceCrossCheck);
-      const shouldAttemptFetch = shouldRunCrossCheck && (strictVerification || Boolean(options.forceCrossCheck));
+      // FAST PATH (default): if v2 explicitly ended, tail == current_node, IDs are unique
+      // and equal sum of page sizes, and no hard check failed -> finish immediately without
+      // blocking on legacy endpoint or DOM scrolling.
+      const canUseFastPath = hasExplicitEnd
+        && tailMatchesCurrentNode
+        && uniqueIdsMatchSum
+        && !effectiveStopCode
+        && !hasHardFailCheck
+        && !forceCrossCheck;
 
-      if (!shouldRunCrossCheck) {
+      if (canUseFastPath) {
+        completeness = 'COMPLETE';
+        finalReasonCode = REASON_CODES.OK;
+        verificationLevel = STANDARD_VERIFICATION_LABEL;
         crossCheck = {
           status: 'skipped',
-          note: `not cross-checked (capture status ${completeness})`
+          note: 'Standard verification (fast path); run Deep verify for optional legacy cross-check.'
         };
-        verification.checks.push({
-          id: 'LEGACY_CROSS_CHECK',
-          status: 'unknown',
-          reasonCode: REASON_CODES.NOT_CROSS_CHECKED,
-          detail: `not cross-checked (capture status ${completeness}).`
-        });
-      } else if (!shouldAttemptFetch) {
-        crossCheck = {
-          status: 'skipped',
-          note: 'not cross-checked (strict verification disabled)'
+        const fastChecks = [
+          ...verification.checks,
+          {
+            id: 'STANDARD_PAGINATION',
+            status: 'pass',
+            reasonCode: REASON_CODES.OK,
+            detail: `${STANDARD_VERIFICATION_LABEL} (explicit has_previous_page=false, tail matches current_node, ${orderedRaw.length} unique messages across ${pageCount} page(s)).`
+          },
+          {
+            id: 'LEGACY_CROSS_CHECK',
+            status: 'unknown',
+            reasonCode: REASON_CODES.NOT_CROSS_CHECKED,
+            detail: 'Standard verification trusts ChatGPT pagination flag. Use Deep verify to cross-check legacy mapping.'
+          }
+        ];
+        verification = {
+          ...verification,
+          status: 'COMPLETE',
+          reasonCode: REASON_CODES.OK,
+          checks: fastChecks
         };
-        verification.checks.push({
-          id: 'LEGACY_CROSS_CHECK',
-          status: 'unknown',
-          reasonCode: REASON_CODES.NOT_CROSS_CHECKED,
-          detail: 'not cross-checked (strict verification disabled).'
-        });
       } else {
-        let ccRes = await fetchLegacyForCrossCheck({
-          origin,
-          conversationId,
-          fetchImpl,
-          makeAuthInit,
-          signal
-        });
-        if (!ccRes.available) {
+        // Optional legacy cross-check ONLY when explicitly requested (forceCrossCheck)
+        const shouldRunCrossCheck = Boolean(forceCrossCheck);
+        if (!shouldRunCrossCheck) {
           crossCheck = {
-            status: 'unavailable',
-            reason: ccRes.reason,
-            note: 'not cross-checked'
+            status: 'skipped',
+            note: 'not cross-checked (default fast path; use Deep verify on demand)'
           };
           verification.checks.push({
             id: 'LEGACY_CROSS_CHECK',
             status: 'unknown',
             reasonCode: REASON_CODES.NOT_CROSS_CHECKED,
-            detail: `not cross-checked (legacy endpoint unavailable: ${ccRes.reason}).`
+            detail: effectiveStopCode
+              ? `not cross-checked (capture stopped: ${effectiveStopCode}).`
+              : 'not cross-checked (use Deep verify for optional legacy mapping check).'
           });
         } else {
-          const legacySummary = await summarizeLegacyMapping(ccRes.data);
-          const v2Summary = await summarizeVisibleRawMessages(parsed.rawMessages);
-          const countsMatch = legacySummary && legacySummary.visibleCount === v2Summary.visibleCount;
-          const firstMatch = legacySummary && legacySummary.firstVisibleIdHash === v2Summary.firstVisibleIdHash;
-          const lastMatch = legacySummary && legacySummary.lastVisibleIdHash === v2Summary.lastVisibleIdHash;
-          const fullOrderMatch = legacySummary && orderedHashesEqual(legacySummary.visibleIdHashes, v2Summary.visibleIdHashes);
-          const tailMatchesCurrent = Boolean(legacySummary && legacySummary.tailMatchesCurrent && (!currentNode || legacySummary.tailNodeId === currentNode));
-
-          if (legacySummary && countsMatch && firstMatch && lastMatch && fullOrderMatch) {
-            const canUpgradeUnknown = missingParentProof
-              && legacySummary.reachesRoot === true
-              && tailMatchesCurrent;
+          emitLiveReport('legacy_cross_check', { status: 'capturing' });
+          let ccRes = await fetchLegacyForCrossCheck({
+            origin,
+            conversationId,
+            fetchImpl,
+            makeAuthInit,
+            signal,
+            timeoutMs: deepVerifyTimeoutMs
+          });
+          if (!ccRes.available) {
             crossCheck = {
-              status: 'verified',
-              note: canUpgradeUnknown ? 'upgraded_via_legacy_proof' : 'cross-checked',
-              apiVisibleCount: v2Summary.visibleCount,
-              legacyVisibleCount: legacySummary.visibleCount,
-              reachesRoot: Boolean(legacySummary.reachesRoot),
-              tailMatchesCurrent
+              status: 'unavailable',
+              reason: ccRes.reason,
+              note: 'not cross-checked'
             };
-            const upgradedChecks = verification.checks.map(c => {
-              if (canUpgradeUnknown && c.id === 'HEAD_IS_ROOT' && c.status === 'unknown') {
-                return {
-                  ...c,
-                  status: 'pass',
-                  reasonCode: REASON_CODES.OK,
-                  verifiedBy: 'legacy_cross_check',
-                  detail: 'Root confirmed via independent legacy mapping chain cross-check.'
-                };
-              }
-              if (canUpgradeUnknown && c.id === 'CHAIN_INTEGRITY' && c.status === 'unknown') {
-                return {
-                  ...c,
-                  status: 'pass',
-                  reasonCode: REASON_CODES.OK,
-                  verifiedBy: 'legacy_cross_check',
-                  detail: 'Full ordered chain confirmed via independent legacy mapping hash match.'
-                };
-              }
-              return c;
-            });
-            upgradedChecks.push({
+            verification.checks.push({
               id: 'LEGACY_CROSS_CHECK',
-              status: 'pass',
-              reasonCode: REASON_CODES.OK,
-              detail: canUpgradeUnknown
-                ? `Cross-checked against legacy endpoint (${legacySummary.visibleCount} visible turns, full ordered hashes, root, and tail verified).`
-                : `Cross-checked against legacy endpoint (${legacySummary.visibleCount} visible turns match).`
+              status: 'unknown',
+              reasonCode: REASON_CODES.NOT_CROSS_CHECKED,
+              detail: `not cross-checked (legacy endpoint unavailable: ${ccRes.reason}).`
             });
-            verification = {
-              ...verification,
-              checks: upgradedChecks,
-              ...(canUpgradeUnknown ? { status: 'COMPLETE', reasonCode: REASON_CODES.OK } : {})
-            };
-            if (canUpgradeUnknown) {
-              completeness = 'COMPLETE';
-              finalReasonCode = REASON_CODES.OK;
-            }
-            // Release legacy JSON immediately once verified
-            ccRes = null;
-          } else if (legacySummary && legacySummary.visibleCount > v2Summary.visibleCount) {
-            // Legacy has more visible messages: flag initial PARTIAL (LEGACY_MISMATCH), merge/replace from legacy, and re-verify
-            const legacyDataRef = ccRes.data;
-            ccRes = null;
-            pushTrace({
-              stage: 'legacy_cross_check',
-              page: pageCount,
-              status: 200,
-              code: REASON_CODES.LEGACY_MISMATCH,
-              cursorState: null,
-              message: `LEGACY_MISMATCH: API had ${v2Summary.visibleCount} visible turns, legacy had ${legacySummary.visibleCount}; merging from legacy`
-            });
-            const mergeCrossCheck = {
-              status: 'merged_from_legacy',
-              initialStatus: 'PARTIAL',
-              initialReasonCode: REASON_CODES.LEGACY_MISMATCH,
-              apiVisibleCount: v2Summary.visibleCount,
-              legacyVisibleCount: legacySummary.visibleCount,
-              note: 'merged from longer legacy response after LEGACY_MISMATCH'
-            };
-            const mergedLegacyResult = await buildLegacyMappingResult({
-              legacyData: legacyDataRef,
-              conversationId,
-              includeToolAndSystem,
-              domTurnCount,
-              maxPages,
-              maxBytes,
-              startTime,
-              crossCheck: mergeCrossCheck
-            });
-            const mergedChecks = [
-              ...(mergedLegacyResult.verification?.checks || []),
-              {
-                id: 'LEGACY_CROSS_CHECK',
-                status: 'warning',
-                reasonCode: REASON_CODES.LEGACY_MISMATCH,
-                detail: `LEGACY_MISMATCH: API v2 had ${v2Summary.visibleCount} visible turns, legacy had ${legacySummary.visibleCount}; merged from legacy and re-verified.`
-              }
-            ];
-            return {
-              ...mergedLegacyResult,
-              legacyCrossCheck: mergeCrossCheck,
-              v2PayloadKeys,
-              trace,
-              warnings: [
-                ...mergedLegacyResult.warnings,
-                `LEGACY_MISMATCH: API v2 had ${v2Summary.visibleCount} visible turns, legacy had ${legacySummary.visibleCount}; merged from legacy and re-verified.`
-              ],
-              verification: {
-                ...mergedLegacyResult.verification,
-                checks: mergedChecks
-              },
-              verificationReport: {
-                ...mergedLegacyResult.verificationReport,
-                crossCheck: mergeCrossCheck,
-                v2PayloadKeys,
-                checks: mergedChecks,
-                trace
-              }
-            };
           } else {
-            // Mismatch (different hashes/order or shorter legacy) -> PARTIAL (LEGACY_MISMATCH)
+            const legacySummary = await summarizeLegacyMapping(ccRes.data);
+            const v2Summary = await summarizeVisibleRawMessages(parsed.rawMessages);
             ccRes = null;
-            crossCheck = {
-              status: 'mismatch',
-              apiVisibleCount: v2Summary.visibleCount,
-              legacyVisibleCount: legacySummary?.visibleCount ?? null,
-              note: 'LEGACY_MISMATCH'
-            };
-            verification = {
-              ...verification,
-              status: 'PARTIAL',
-              reasonCode: REASON_CODES.LEGACY_MISMATCH,
-              checks: [
-                ...verification.checks,
-                {
-                  id: 'LEGACY_CROSS_CHECK',
-                  status: 'fail',
-                  reasonCode: REASON_CODES.LEGACY_MISMATCH,
-                  detail: `LEGACY_MISMATCH: API v2 (${v2Summary.visibleCount} visible) did not match legacy (${legacySummary?.visibleCount ?? 'invalid'} visible) ordered id hashes.`
-                }
-              ]
-            };
-            completeness = 'PARTIAL';
-            finalReasonCode = REASON_CODES.LEGACY_MISMATCH;
-            extraWarnings.push(
-              `LEGACY_MISMATCH: API v2 (${v2Summary.visibleCount} visible) did not match legacy (${legacySummary?.visibleCount ?? 'invalid'} visible).`
+            const fullOrderMatch = legacySummary && orderedHashesEqual(legacySummary.visibleIdHashes, v2Summary.visibleIdHashes);
+            const tailMatchesCurrent = Boolean(legacySummary && legacySummary.tailMatchesCurrent && (!currentNode || legacySummary.tailNodeId === currentNode));
+            const rawDiff = legacySummary && !fullOrderMatch
+              ? await diffShownTurns(v2Summary.visibleEntries, legacySummary.visibleEntries)
+              : { onlyInV2: [], onlyInLegacy: [] };
+            const classificationOnly = Boolean(
+              legacySummary
+              && !fullOrderMatch
+              && v2Summary.visibleEntries.every(e => legacySummary.allIds.has(e.id))
+              && legacySummary.visibleEntries.every(e => v2Summary.allIds.has(e.id))
             );
+            const missingParentProof = completeness === 'UNKNOWN'
+              && (finalReasonCode === REASON_CODES.HEAD_UNKNOWN || finalReasonCode === REASON_CODES.CHAIN_UNKNOWN);
+
+            if (legacySummary && (fullOrderMatch || classificationOnly)) {
+              const canUpgradeUnknown = missingParentProof
+                && legacySummary.reachesRoot === true
+                && tailMatchesCurrent;
+              crossCheck = {
+                status: 'verified',
+                note: canUpgradeUnknown ? 'upgraded_via_legacy_proof' : (classificationOnly ? 'classification_only_diff' : 'cross-checked'),
+                apiVisibleCount: v2Summary.visibleCount,
+                legacyVisibleCount: legacySummary.visibleCount,
+                reachesRoot: Boolean(legacySummary.reachesRoot),
+                tailMatchesCurrent,
+                ...(classificationOnly ? { diff: rawDiff } : {})
+              };
+              const upgradedChecks = verification.checks.map(c => {
+                if (canUpgradeUnknown && c.id === 'HEAD_IS_ROOT' && c.status === 'unknown') {
+                  return {
+                    ...c,
+                    status: 'pass',
+                    reasonCode: REASON_CODES.OK,
+                    verifiedBy: 'legacy_cross_check',
+                    detail: 'Root confirmed via independent legacy mapping chain cross-check.'
+                  };
+                }
+                if (canUpgradeUnknown && c.id === 'CHAIN_INTEGRITY' && c.status === 'unknown') {
+                  return {
+                    ...c,
+                    status: 'pass',
+                    reasonCode: REASON_CODES.OK,
+                    verifiedBy: 'legacy_cross_check',
+                    detail: 'Full ordered chain confirmed via independent legacy mapping hash match.'
+                  };
+                }
+                return c;
+              });
+              upgradedChecks.push({
+                id: 'LEGACY_CROSS_CHECK',
+                status: 'pass',
+                reasonCode: REASON_CODES.OK,
+                detail: classificationOnly
+                  ? `Cross-checked against legacy endpoint (all IDs present; pure classification difference ignored: v2 ${v2Summary.visibleCount} vs legacy ${legacySummary.visibleCount}).`
+                  : canUpgradeUnknown
+                    ? `Cross-checked against legacy endpoint (${legacySummary.visibleCount} visible turns, full ordered hashes, root, and tail verified).`
+                    : `Cross-checked against legacy endpoint (${legacySummary.visibleCount} visible turns match).`
+              });
+              verification = {
+                ...verification,
+                checks: upgradedChecks,
+                ...(canUpgradeUnknown ? { status: 'COMPLETE', reasonCode: REASON_CODES.OK } : {})
+              };
+              if (canUpgradeUnknown) {
+                completeness = 'COMPLETE';
+                finalReasonCode = REASON_CODES.OK;
+              }
+            } else {
+              // Deep verify mismatch only informs; NEVER replaces or reorders the captured list.
+              crossCheck = {
+                status: 'mismatch',
+                apiVisibleCount: v2Summary.visibleCount,
+                legacyVisibleCount: legacySummary?.visibleCount ?? null,
+                diff: rawDiff,
+                note: 'LEGACY_MISMATCH'
+              };
+              verification = {
+                ...verification,
+                status: 'PARTIAL',
+                reasonCode: REASON_CODES.LEGACY_MISMATCH,
+                checks: [
+                  ...verification.checks,
+                  {
+                    id: 'LEGACY_CROSS_CHECK',
+                    status: 'fail',
+                    reasonCode: REASON_CODES.LEGACY_MISMATCH,
+                    detail: `LEGACY_MISMATCH: API v2 (${v2Summary.visibleCount} shown) did not match legacy (${legacySummary?.visibleCount ?? 'invalid'} shown). Only-in-v2: ${rawDiff.onlyInV2.length}, only-in-legacy: ${rawDiff.onlyInLegacy.length}.`
+                  }
+                ]
+              };
+              completeness = 'PARTIAL';
+              finalReasonCode = REASON_CODES.LEGACY_MISMATCH;
+              extraWarnings.push(
+                `LEGACY_MISMATCH: API v2 (${v2Summary.visibleCount} shown) did not match legacy (${legacySummary?.visibleCount ?? 'invalid'} shown).`
+              );
+            }
           }
         }
       }
 
       const elapsedMs = Date.now() - startTime;
-      const visibleCount = parsed.roleCounts?.visibleTurns ?? parsed.messages.length;
-      const methodRanges = [{ method: 'API_V2', startIndex: 0, endIndex: Math.max(0, visibleCount - 1), count: visibleCount }];
+      const shownCount = parsed.roleCounts?.shownTurns ?? parsed.roleCounts?.visibleTurns ?? parsed.messages.length;
+      const methodRanges = [{ method: 'API_V2', startIndex: 0, endIndex: Math.max(0, shownCount - 1), count: shownCount }];
       const verificationReport = await buildChatGPTReportAsync({
         verification,
         messages: parsed.messages,
@@ -783,8 +972,12 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         apiStopInfo,
         crossCheck,
         v2PayloadKeys,
+        verificationLevel,
+        pageLog,
+        stage: 'complete',
         trace
       });
+      emitLiveReport('complete', { status: completeness, reasonCode: finalReasonCode, verificationReport });
 
       const failDetails = verification.checks.filter(c => c.status === 'fail' || c.status === 'warning').map(c => c.detail);
       const allWarnings = [...new Set([...extraWarnings, ...failDetails])];
@@ -869,6 +1062,10 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         rawChain: parsed.rawChain,
         completeness,
         reasonCode: finalReasonCode,
+        hasExplicitEnd,
+        pageLog,
+        v2PayloadKeys,
+        ...(verificationLevel ? { verificationLevel } : {}),
         ...(unresolvedReason ? { reason: unresolvedReason } : {}),
         ...(apiStopInfo ? { apiStopInfo } : {}),
         ...(crossCheck ? { legacyCrossCheck: crossCheck } : {}),
@@ -897,21 +1094,44 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
       reason: 'ChatGPT API response did not match expected messages or mapping shape.'
     };
   } catch (err) {
+    if (signal?.aborted) throw err;
+    if (err?.name === 'AbortError' && effectiveSignal.aborted) {
+      emitLiveReport('api_timeout', { reasonCode: 'STAGE_TIMEOUT:api' });
+      return {
+        ok: false,
+        code: 'STAGE_TIMEOUT:api',
+        pageLog,
+        v2PayloadKeys: latestPayloadKeys,
+        trace,
+        reason: `ChatGPT API phase timed out after ${apiTimeoutMs}ms.`
+      };
+    }
     if (err?.name === 'AbortError') throw err;
     if (err instanceof ChatGPTApiError) {
       if (err.code === 'CONVERSATION_CHANGED') throw err;
+      emitLiveReport('api_error', { reasonCode: err.code });
       return {
         ok: false,
         code: err.status === 401 ? REASON_CODES.AUTH_EXPIRED : err.code,
         status: err.status,
         loggedOut: err.status === 401,
+        pageLog,
+        v2PayloadKeys: latestPayloadKeys,
+        trace,
         reason: err.message
       };
     }
+    emitLiveReport('api_error', { reasonCode: REASON_CODES.NETWORK_ERROR });
     return {
       ok: false,
       code: REASON_CODES.NETWORK_ERROR,
+      pageLog,
+      v2PayloadKeys: latestPayloadKeys,
+      trace,
       reason: err instanceof Error ? err.message : 'ChatGPT API network error.'
     };
+  } finally {
+    if (apiTimer) clearTimeout(apiTimer);
+    signal?.removeEventListener('abort', onExternalAbortForApi);
   }
 }

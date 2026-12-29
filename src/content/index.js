@@ -48,8 +48,11 @@ if (initialAdapterMeta?.id) {
 let activeCaptureController = null;
 let activeFinishEarlyController = null;
 let activeHandoffController = null;
+let activeDeepVerifyController = null;
 let lastCapturedExtraction = null;
 let liveCaptureState = { capturing: false, progress: null, status: null };
+let liveReportSnapshot = null;
+const MAX_CAPTURE_WATCHDOG_MS = 180000;
 let lifecycleIntervalId = null;
 let isOrphaned = false;
 let currentUnmount = null;
@@ -69,6 +72,8 @@ function handleOrphanedContext() {
   activeFinishEarlyController = null;
   activeHandoffController?.abort();
   activeHandoffController = null;
+  activeDeepVerifyController?.abort();
+  activeDeepVerifyController = null;
   try { stopFirstTurnObserver(); } catch {}
   try {
     if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
@@ -84,6 +89,8 @@ function cleanupOnUnload() {
   activeFinishEarlyController = null;
   activeHandoffController?.abort();
   activeHandoffController = null;
+  activeDeepVerifyController?.abort();
+  activeDeepVerifyController = null;
   if (lifecycleIntervalId) {
     clearInterval(lifecycleIntervalId);
     lifecycleIntervalId = null;
@@ -107,11 +114,47 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
   activeFinishEarlyController = new AbortController();
   const signal = activeCaptureController.signal;
   const finishEarlySignal = activeFinishEarlyController.signal;
+  const captureStartTime = Date.now();
   const settings = await getSettings().catch(() => ({}));
+  liveReportSnapshot = {
+    stage: 'starting',
+    status: 'capturing',
+    elapsedMs: 0,
+    pageCount: 0,
+    pageLog: [],
+    trace: [],
+    v2PayloadKeys: null,
+    provider: currentAdapter.id
+  };
+  let watchdogTriggered = false;
+  const maxCaptureMs = typeof options.maxCaptureMs === 'number' && options.maxCaptureMs > 0
+    ? options.maxCaptureMs
+    : MAX_CAPTURE_WATCHDOG_MS;
+  const watchdogTimer = setTimeout(() => {
+    watchdogTriggered = true;
+    liveReportSnapshot = {
+      ...(liveReportSnapshot || {}),
+      status: 'PARTIAL',
+      reasonCode: `STAGE_TIMEOUT:${liveReportSnapshot?.stage || 'capture'}`,
+      elapsedMs: Date.now() - captureStartTime
+    };
+    activeFinishEarlyController?.abort();
+    activeCaptureController?.abort();
+  }, maxCaptureMs);
   liveCaptureState = {
     capturing: true,
     progress: { method: currentAdapter.id === 'chatgpt' ? 'API' : 'DOM', messagesCaptured: 0, pagesFetched: 0, elapsed: 0 },
     status: 'capturing'
+  };
+
+  const onLiveReport = snapshot => {
+    liveReportSnapshot = {
+      ...(liveReportSnapshot || {}),
+      ...snapshot,
+      provider: currentAdapter.id,
+      elapsedMs: snapshot?.elapsedMs ?? (Date.now() - captureStartTime),
+      trace: Array.isArray(snapshot?.trace) ? snapshot.trace.slice(-50) : (liveReportSnapshot?.trace || [])
+    };
   };
 
   const onProgress = progress => {
@@ -120,6 +163,13 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
       return;
     }
     liveCaptureState = { capturing: true, progress, status: 'capturing' };
+    liveReportSnapshot = {
+      ...(liveReportSnapshot || {}),
+      stage: progress?.stage || liveReportSnapshot?.stage || 'capturing',
+      elapsedMs: progress?.elapsed ?? (Date.now() - captureStartTime),
+      messagesCaptured: progress?.messagesCaptured ?? liveReportSnapshot?.messagesCaptured ?? 0,
+      pagesFetched: progress?.pagesFetched ?? liveReportSnapshot?.pagesFetched ?? 0
+    };
     try { window.dispatchEvent(new CustomEvent('phero:capture-progress', { detail: progress })); } catch {}
     try { chrome.runtime.sendMessage({ type: 'PHERO_CAPTURE_PROGRESS', progress })?.catch?.(() => {}); } catch (err) {
       if (/Extension context invalidated/i.test(err?.message || '')) handleOrphanedContext();
@@ -138,6 +188,7 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
       forceCrossCheck: Boolean(options.forceCrossCheck),
       experimentalGeminiRpc: settings.experimentalGeminiRpc,
       resumeFromCache: Boolean(options.resumeFromCache),
+      onLiveReport,
       onProgress
     });
     if (extraction?.conversation?.messages?.length > 0) {
@@ -145,6 +196,16 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
     }
     const status = extraction?.completeness || 'UNKNOWN';
     liveCaptureState = { capturing: false, progress: liveCaptureState.progress, status };
+    if (extraction?.verificationReport) {
+      liveReportSnapshot = {
+        ...extraction.verificationReport,
+        stage: 'complete',
+        elapsedMs: extraction.elapsedMs ?? (Date.now() - captureStartTime),
+        pageLog: extraction.pageLog || extraction.verificationReport.pageLog || liveReportSnapshot?.pageLog || [],
+        v2PayloadKeys: extraction.v2PayloadKeys || extraction.verificationReport.v2PayloadKeys || liveReportSnapshot?.v2PayloadKeys || null,
+        trace: (extraction.verificationReport.trace || liveReportSnapshot?.trace || []).slice(-50)
+      };
+    }
     sendTraceToBg({
       stage: 'capture',
       event: 'capture_finished',
@@ -157,43 +218,53 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
       status,
       reasonCode: extraction?.reasonCode || null,
       method: extraction?.method || 'DOM',
-      messageCount: extraction?.conversation?.messages?.length ?? 0,
+      messageCount: extraction?.roleCounts?.shownTurns ?? extraction?.conversation?.messages?.length ?? 0,
       pendingDecision: status !== 'COMPLETE',
       cancelled: false,
-      verificationReport: extraction?.verificationReport || {
+      verificationReport: extraction?.verificationReport || liveReportSnapshot || {
         status,
         reasonCode: extraction?.reasonCode || null,
         method: extraction?.method || 'DOM',
+        stage: 'complete',
+        elapsedMs: Date.now() - captureStartTime,
         totalMessages: extraction?.conversation?.messages?.length ?? 0
       }
     });
     try { window.dispatchEvent(new CustomEvent('phero:capture-finished', { detail: { completeness: status } })); } catch {}
     return extraction;
   } catch (err) {
-    const cancelled = err?.name === 'AbortError';
-    liveCaptureState = { capturing: false, progress: liveCaptureState.progress, status: cancelled ? 'cancelled' : 'error' };
+    const cancelled = !watchdogTriggered && err?.name === 'AbortError';
+    const timeoutReason = watchdogTriggered ? `STAGE_TIMEOUT:${liveReportSnapshot?.stage || 'capture'}` : null;
+    liveCaptureState = { capturing: false, progress: liveCaptureState.progress, status: cancelled ? 'cancelled' : (watchdogTriggered ? 'timeout' : 'error') };
+    liveReportSnapshot = {
+      ...(liveReportSnapshot || {}),
+      status: cancelled ? 'CANCELLED' : (watchdogTriggered ? 'PARTIAL' : 'ERROR'),
+      reasonCode: cancelled ? 'CANCELLED' : (timeoutReason || err?.code || 'ERROR'),
+      elapsedMs: Date.now() - captureStartTime,
+      trace: (liveReportSnapshot?.trace || []).slice(-50)
+    };
     sendTraceToBg({
       stage: 'capture',
-      event: cancelled ? 'capture_cancelled' : 'capture_error',
+      event: cancelled ? 'capture_cancelled' : (watchdogTriggered ? 'capture_timeout' : 'capture_error'),
       provider: currentAdapter.id,
-      status: cancelled ? 'CANCELLED' : 'ERROR',
-      code: err?.code || null
+      status: cancelled ? 'CANCELLED' : (watchdogTriggered ? 'PARTIAL' : 'ERROR'),
+      code: timeoutReason || err?.code || null
     });
-    if (cancelled) {
-      saveTabReportToBg({
-        status: 'CANCELLED',
-        reasonCode: 'CANCELLED',
-        cancelled: true,
-        pendingDecision: false,
-        verificationReport: {
-          status: 'CANCELLED',
-          reasonCode: 'CANCELLED',
-          totalMessages: lastCapturedExtraction?.conversation?.messages?.length ?? 0
-        }
-      });
+    saveTabReportToBg({
+      status: liveReportSnapshot.status,
+      reasonCode: liveReportSnapshot.reasonCode,
+      cancelled,
+      pendingDecision: false,
+      verificationReport: liveReportSnapshot
+    });
+    if (watchdogTriggered) {
+      const timeoutErr = new Error(`Capture timed out (${timeoutReason}).`);
+      timeoutErr.code = timeoutReason;
+      throw timeoutErr;
     }
     throw err;
   } finally {
+    clearTimeout(watchdogTimer);
     activeCaptureController = null;
     activeFinishEarlyController = null;
   }
@@ -289,8 +360,66 @@ function attachMessageListener() {
     isOrphanedContext: () => isOrphaned || isExtensionOrphaned(),
     handleOrphanedContext,
     getLiveCaptureState: () => liveCaptureState,
+    getLiveReportSnapshot: () => liveReportSnapshot || lastCapturedExtraction?.verificationReport || {
+      stage: liveCaptureState.capturing ? 'capturing' : 'idle',
+      status: liveCaptureState.status || 'IDLE',
+      elapsedMs: liveCaptureState.progress?.elapsed ?? 0,
+      pageLog: [],
+      trace: [],
+      v2PayloadKeys: null
+    },
     getLastCapturedExtraction: () => lastCapturedExtraction,
     runCaptureWithProgress,
+    runDeepVerify: async () => {
+      const ext = lastCapturedExtraction;
+      const conversationId = ext?.conversation?.id || extractChatGPTConversationId(window.location.href);
+      if (!ext || !conversationId) {
+        return { status: 'unavailable', reason: 'NO_CAPTURE', label: 'Deep: not available' };
+      }
+      activeDeepVerifyController?.abort();
+      activeDeepVerifyController = new AbortController();
+      const adapter = await loadContentAdapter(currentProviderId || 'chatgpt');
+      if (typeof adapter?.deepVerify !== 'function') {
+        activeDeepVerifyController = null;
+        return { status: 'unavailable', reason: 'UNSUPPORTED_PROVIDER', label: 'Deep: not available' };
+      }
+      try {
+        const res = await adapter.deepVerify({
+          origin: window.location.origin,
+          conversationId,
+          rawMessages: ext._rawMessagesForDeepVerify || ext.conversation?.messages || [],
+          currentNode: ext._currentNodeForDeepVerify || ext.conversation?.messages?.at(-1)?.id || null,
+          signal: activeDeepVerifyController.signal
+        });
+        if (ext.verificationReport) {
+          ext.verificationReport = {
+            ...ext.verificationReport,
+            deepVerify: res
+          };
+          liveReportSnapshot = ext.verificationReport;
+          saveTabReportToBg({
+            status: ext.completeness || 'COMPLETE',
+            reasonCode: ext.reasonCode || null,
+            method: ext.method || 'API',
+            messageCount: ext.roleCounts?.shownTurns ?? ext.conversation?.messages?.length ?? 0,
+            pendingDecision: false,
+            cancelled: false,
+            verificationReport: ext.verificationReport
+          });
+        }
+        return res;
+      } finally {
+        activeDeepVerifyController = null;
+      }
+    },
+    cancelDeepVerify: () => {
+      if (activeDeepVerifyController) {
+        activeDeepVerifyController.abort();
+        activeDeepVerifyController = null;
+        return { success: true, cancelled: true };
+      }
+      return { success: false };
+    },
     executeHandoff,
     cancelActiveOperations: () => {
       if (activeCaptureController || activeHandoffController) {

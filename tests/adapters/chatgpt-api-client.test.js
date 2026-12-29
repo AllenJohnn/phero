@@ -454,17 +454,17 @@ describe('ChatGPT API Client', () => {
       return jsonResponse(404, {});
     });
 
-    const res = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/conv-cc-longer', { fetchImpl });
+    const res = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/conv-cc-longer', { fetchImpl, forceCrossCheck: true });
     expect(res.ok).toBe(true);
+    // v0.7.2: Deep verify / legacy mismatch only informs; never alters/replaces captured list
+    expect(res.completeness).toBe('PARTIAL');
+    expect(res.reasonCode).toBe('LEGACY_MISMATCH');
     expect(res.legacyCrossCheck).toMatchObject({
-      status: 'merged_from_legacy',
-      initialStatus: 'PARTIAL',
-      initialReasonCode: 'LEGACY_MISMATCH',
+      status: 'mismatch',
       apiVisibleCount: 2,
       legacyVisibleCount: 4
     });
-    expect(res.messages.map(m => m.id)).toEqual(['m1', 'm2', 'm3', 'm4']);
-    expect(res.completeness).toBe('COMPLETE');
+    expect(res.messages.map(m => m.id)).toEqual(['m3', 'm4']);
   });
 
   it('returns PARTIAL (LEGACY_MISMATCH) when legacy hashes disagree without being longer', async () => {
@@ -494,7 +494,7 @@ describe('ChatGPT API Client', () => {
       return jsonResponse(404, {});
     });
 
-    const res = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/conv-cc-mismatch', { fetchImpl });
+    const res = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/conv-cc-mismatch', { fetchImpl, forceCrossCheck: true });
     expect(res.completeness).toBe('PARTIAL');
     expect(res.reasonCode).toBe('LEGACY_MISMATCH');
   });
@@ -519,7 +519,7 @@ describe('ChatGPT API Client', () => {
       return jsonResponse(404, {});
     });
 
-    const res = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/conv-cc-413', { fetchImpl });
+    const res = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/conv-cc-413', { fetchImpl, forceCrossCheck: true });
     expect(res.completeness).toBe('COMPLETE');
     expect(res.legacyCrossCheck).toMatchObject({
       status: 'unavailable',

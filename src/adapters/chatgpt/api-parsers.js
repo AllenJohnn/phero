@@ -1,4 +1,4 @@
-import { computeRoleCounts } from '../../core/capture/role-counts.js';
+import { computeRoleCounts, isToolCallAssistantMessage } from '../../core/capture/role-counts.js';
 
 /**
  * Splits fenced markdown blocks inside a text string into ordered text + code blocks.
@@ -35,7 +35,8 @@ export function normalizeTimestamp(createTime) {
   if (typeof createTime !== 'number' || !Number.isFinite(createTime) || createTime <= 0) {
     return undefined;
   }
-  return createTime < 1e12 ? Math.round(createTime * 1000) : Math.round(createTime);
+  // Always normalize timestamps to seconds (convert ms >= 1e12 to s)
+  return createTime >= 1e12 ? Number((createTime / 1000).toFixed(3)) : createTime;
 }
 
 export function shouldIncludeRawMessage(msg, options = {}) {
@@ -43,7 +44,7 @@ export function shouldIncludeRawMessage(msg, options = {}) {
   if (!msg || !msg.author) return false;
   if (msg.metadata?.is_visually_hidden_from_conversation) return false;
   const authorRole = msg.author.role;
-  if (authorRole === 'tool') return Boolean(includeToolAndSystem);
+  if (authorRole === 'tool' || isToolCallAssistantMessage(msg)) return Boolean(includeToolAndSystem);
   if (authorRole === 'system') {
     if (includeToolAndSystem) return true;
     return Boolean(

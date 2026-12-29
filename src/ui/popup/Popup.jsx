@@ -55,6 +55,7 @@ const PopupInner = () => {
   const [selectorHealth, setSelectorHealth] = useState(null);
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [recordedSample, setRecordedSample] = useState(false);
+  const [deepVerifyState, setDeepVerifyState] = useState({ running: false, result: null });
 
   const lastProgressUpdateRef = React.useRef(0);
   useEffect(() => {
@@ -197,6 +198,10 @@ const PopupInner = () => {
       }
 
       setCapturedSummary(response.summary);
+      setDeepVerifyState({ running: false, result: response.summary?.verificationReport?.deepVerify || null });
+      if (settings?.deepVerifyAfterCapture && response.summary?.method === 'API') {
+        handleDeepVerify();
+      }
       recordRecentCapture({
         title: response.summary.title,
         provider: providerId,
@@ -233,6 +238,34 @@ const PopupInner = () => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (tab?.id) await chrome.tabs.sendMessage(tab.id, { type: 'PHERO_FINISH_CAPTURE_EARLY' });
     } catch {}
+  };
+
+  const handleDeepVerify = async () => {
+    setDeepVerifyState({ running: true, result: null });
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id) {
+        setDeepVerifyState({ running: false, result: { status: 'unavailable', label: 'Deep: not available' } });
+        return;
+      }
+      const res = await sendTabMessageWithInject(tab.id, { type: 'PHERO_DEEP_VERIFY' });
+      const result = res?.result || { status: 'unavailable', label: 'Deep: not available' };
+      setDeepVerifyState({ running: false, result });
+      setCapturedSummary(prev => prev ? {
+        ...prev,
+        verificationReport: prev.verificationReport ? { ...prev.verificationReport, deepVerify: result } : prev.verificationReport
+      } : prev);
+    } catch {
+      setDeepVerifyState({ running: false, result: { status: 'unavailable', label: 'Deep: not available' } });
+    }
+  };
+
+  const handleCancelDeepVerify = async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab?.id) await chrome.tabs.sendMessage(tab.id, { type: 'PHERO_CANCEL_DEEP_VERIFY' });
+    } catch {}
+    setDeepVerifyState({ running: false, result: { status: 'cancelled', label: 'Deep: cancelled' } });
   };
 
   const handleChangeDeliveryMode = async nextMode => {
@@ -350,6 +383,7 @@ const PopupInner = () => {
     let storedHealth = selectorHealth;
     let pageUrl = null;
     let tabReport = capturedSummary?.verificationReport || null;
+    let liveReport = null;
     let sharedTrace = [];
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -360,8 +394,13 @@ const PopupInner = () => {
           if (liveHealth?.success && liveHealth.health) storedHealth = liveHealth.health;
         } catch {}
         try {
+          const statusRes = await chrome.tabs.sendMessage(tab.id, { type: 'PHERO_GET_CAPTURE_STATUS' });
+          if (statusRes?.liveReport) liveReport = statusRes.liveReport;
+          if (!tabReport && statusRes?.lastVerificationReport) tabReport = statusRes.lastVerificationReport;
+        } catch {}
+        try {
           const repRes = await chrome.runtime.sendMessage({ type: 'PHERO_GET_TAB_REPORT', tabId: tab.id });
-          if (repRes?.success && repRes.found && repRes.report) tabReport = repRes.report;
+          if (repRes?.success && repRes.found && repRes.report && !tabReport) tabReport = repRes.report;
         } catch {}
         try {
           const traceRes = await chrome.runtime.sendMessage({ type: 'PHERO_GET_TRACE', limit: 50, tabId: tab.id });
@@ -380,7 +419,8 @@ const PopupInner = () => {
       deliveryMode,
       summary: capturedSummary,
       selectorHealth: storedHealth,
-      verificationReport: tabReport || 'no capture in this tab yet',
+      verificationReport: tabReport,
+      liveReport,
       trace: sharedTrace,
       error: errorInfo,
       pageUrl
@@ -542,6 +582,7 @@ const PopupInner = () => {
               destinationName={pendingDestName}
               onCancel={handleCancelCapture}
               onFinishEarly={handleFinishEarly}
+              onCopyReport={handleCopyFullTestReport}
             />
           ) : capturedSummary ? (
             <CaptureSummaryCard
@@ -557,6 +598,9 @@ const PopupInner = () => {
               onRunFullCheck={() => {
                 if (pendingDest) handleSelectDestination(pendingDest, { forceCrossCheck: true });
               }}
+              onDeepVerify={handleDeepVerify}
+              onCancelDeepVerify={handleCancelDeepVerify}
+              deepVerifyState={deepVerifyState}
               onRetryCapture={() => {
                 if (importedItem) {
                   setImportedItem(null);

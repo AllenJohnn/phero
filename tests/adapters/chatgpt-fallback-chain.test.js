@@ -89,6 +89,7 @@ describe('ChatGPT API stop trace, cooldown resume, and legacy fallback', () => {
 
     const res = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/fb-conv', {
       fetchImpl,
+      skipLegacyFallback: false,
       sleepFn: async ms => { sleeps.push(ms); },
       onProgress: p => progressEvents.push(p)
     });
@@ -128,6 +129,7 @@ describe('ChatGPT API stop trace, cooldown resume, and legacy fallback', () => {
 
     const res = await fetchChatGPTConversationViaApi('https://chatgpt.com/c/fb-conv', {
       fetchImpl,
+      skipLegacyFallback: false,
       sleepFn: async ms => { sleeps.push(ms); },
       onProgress: p => progressEvents.push(p)
     });

@@ -14,8 +14,11 @@ export function createContentMessageHandler({
   isOrphanedContext,
   handleOrphanedContext,
   getLiveCaptureState,
+  getLiveReportSnapshot,
   getLastCapturedExtraction,
   runCaptureWithProgress,
+  runDeepVerify,
+  cancelDeepVerify,
   executeHandoff,
   cancelActiveOperations,
   finishActiveCaptureEarly
@@ -84,8 +87,31 @@ export function createContentMessageHandler({
       sendResponse({
         success: true,
         ...getLiveCaptureState(),
-        lastVerificationReport: getLastCapturedExtraction()?.verificationReport || null
+        liveReport: typeof getLiveReportSnapshot === 'function' ? getLiveReportSnapshot() : null,
+        lastVerificationReport: getLastCapturedExtraction()?.verificationReport || (typeof getLiveReportSnapshot === 'function' ? getLiveReportSnapshot() : null)
       });
+      return false;
+    }
+    if (message.type === 'PHERO_DEEP_VERIFY') {
+      (async () => {
+        try {
+          if (typeof runDeepVerify !== 'function') {
+            sendResponse({ success: false, result: { status: 'unavailable', label: 'Deep: not available' } });
+            return;
+          }
+          const result = await runDeepVerify();
+          sendResponse({ success: true, result });
+        } catch (err) {
+          sendResponse({
+            success: false,
+            result: { status: 'unavailable', reason: err?.message || 'DEEP_VERIFY_ERROR', label: 'Deep: not available' }
+          });
+        }
+      })();
+      return true;
+    }
+    if (message.type === 'PHERO_CANCEL_DEEP_VERIFY') {
+      sendResponse(typeof cancelDeepVerify === 'function' ? cancelDeepVerify() : { success: false });
       return false;
     }
     if (message.type === 'PHERO_FINISH_CAPTURE_EARLY') {
@@ -127,6 +153,8 @@ export function createContentMessageHandler({
               reasonCode: extraction.reasonCode || null,
               isComplete: extraction.isComplete,
               method: extraction.method || 'DOM',
+              verificationLevel: extraction.verificationLevel || null,
+              hasExplicitEnd: extraction.hasExplicitEnd,
               warnings: extraction.warnings || (extraction.warning ? [extraction.warning] : []),
               warning: extraction.warning,
               stats: extraction.stats || { messages: msgs.length, codeBlocks: 0, images: 0, files: 0, branches: 0 },

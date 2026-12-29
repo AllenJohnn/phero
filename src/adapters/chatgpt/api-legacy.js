@@ -47,6 +47,7 @@ export async function summarizeLegacyMapping(legacyData) {
   let lastVisibleId = null;
   let reachesRoot = false;
   const visibleIdsNewestFirst = [];
+  const allIds = new Set();
   const visited = new Set();
 
   // Walk leaf -> root once without copying message payloads.
@@ -56,6 +57,8 @@ export async function summarizeLegacyMapping(legacyData) {
     const msg = node?.message;
     if (msg) {
       totalNodes++;
+      const msgId = msg.id || node.id;
+      if (msgId) allIds.add(msgId);
       if (isVisibleUserOrAssistantMessage(msg)) {
         visibleCount++;
         const id = msg.id || node.id;
@@ -77,10 +80,27 @@ export async function summarizeLegacyMapping(legacyData) {
   }
 
   const visibleIdsOldestFirst = visibleIdsNewestFirst.reverse();
+  const visibleEntries = [];
   const visibleIdHashes = [];
   for (const id of visibleIdsOldestFirst) {
     visibleIdHashes.push(await sha256HexBrowser(id));
   }
+  // Collect role metadata alongside ids for diffShownTurns
+  const seenRoleCheck = new Set();
+  let c2 = currentNode;
+  const rawEntriesNewest = [];
+  while (c2 && mapping[c2] && !seenRoleCheck.has(c2)) {
+    seenRoleCheck.add(c2);
+    const n2 = mapping[c2];
+    const m2 = n2?.message;
+    if (m2 && isVisibleUserOrAssistantMessage(m2)) {
+      const id = m2.id || n2.id;
+      if (id) rawEntriesNewest.push({ id, role: m2.author?.role ?? m2.role ?? 'unknown' });
+    }
+    if (isRootNodeId(n2.parent, mapping)) break;
+    c2 = n2.parent;
+  }
+  visibleEntries.push(...rawEntriesNewest.reverse());
 
   return {
     totalNodes,
@@ -90,7 +110,9 @@ export async function summarizeLegacyMapping(legacyData) {
     tailNodeId: mapping[currentNode]?.message?.id || currentNode,
     firstVisibleIdHash: visibleIdHashes[0] || (firstVisibleId ? await sha256HexBrowser(firstVisibleId) : null),
     lastVisibleIdHash: visibleIdHashes[visibleIdHashes.length - 1] || (lastVisibleId ? await sha256HexBrowser(lastVisibleId) : null),
-    visibleIdHashes
+    visibleIdHashes,
+    visibleEntries,
+    allIds
   };
 }
 
@@ -99,7 +121,10 @@ export async function summarizeVisibleRawMessages(rawMessages = []) {
   let firstVisibleId = null;
   let lastVisibleId = null;
   const visibleIdHashes = [];
+  const visibleEntries = [];
+  const allIds = new Set();
   for (const msg of rawMessages) {
+    if (msg?.id) allIds.add(msg.id);
     if (!isVisibleUserOrAssistantMessage(msg)) continue;
     visibleCount++;
     const id = msg.id;
@@ -107,13 +132,16 @@ export async function summarizeVisibleRawMessages(rawMessages = []) {
     if (id) {
       lastVisibleId = id;
       visibleIdHashes.push(await sha256HexBrowser(id));
+      visibleEntries.push({ id, role: msg.author?.role ?? msg.role ?? 'unknown' });
     }
   }
   return {
     visibleCount,
     firstVisibleIdHash: visibleIdHashes[0] || (firstVisibleId ? await sha256HexBrowser(firstVisibleId) : null),
     lastVisibleIdHash: visibleIdHashes[visibleIdHashes.length - 1] || (lastVisibleId ? await sha256HexBrowser(lastVisibleId) : null),
-    visibleIdHashes
+    visibleIdHashes,
+    visibleEntries,
+    allIds
   };
 }
 
@@ -125,20 +153,62 @@ export function orderedHashesEqual(a = [], b = []) {
   return true;
 }
 
+export const DEFAULT_DEEP_VERIFY_TIMEOUT_MS = 15000;
+
+export async function diffShownTurns(v2Entries = [], legacyEntries = []) {
+  const v2Map = new Map();
+  for (const e of v2Entries) v2Map.set(e.id, e.role);
+  const legacyMap = new Map();
+  for (const e of legacyEntries) legacyMap.set(e.id, e.role);
+
+  const onlyInV2 = [];
+  for (const [id, role] of v2Map.entries()) {
+    if (!legacyMap.has(id)) {
+      onlyInV2.push({ idHashPrefix: (await sha256HexBrowser(id)).slice(0, 12), role });
+    }
+  }
+  const onlyInLegacy = [];
+  for (const [id, role] of legacyMap.entries()) {
+    if (!v2Map.has(id)) {
+      onlyInLegacy.push({ idHashPrefix: (await sha256HexBrowser(id)).slice(0, 12), role });
+    }
+  }
+  return { onlyInV2, onlyInLegacy };
+}
+
 export async function fetchLegacyForCrossCheck({
   origin,
   conversationId,
   fetchImpl = globalThis.fetch,
   makeAuthInit,
-  signal
+  signal,
+  timeoutMs = DEFAULT_DEEP_VERIFY_TIMEOUT_MS
 }) {
+  const timeoutCtrl = new AbortController();
+  const onExternalAbort = () => timeoutCtrl.abort();
+  if (signal) {
+    if (signal.aborted) return { available: false, reason: 'ABORTED' };
+    signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  let timer = null;
   try {
     const url = `${origin}${CHATGPT_API_ENDPOINTS.CONVERSATION_LEGACY(conversationId)}`;
     const init = {
       ...makeAuthInit(),
-      ...(signal ? { signal } : {})
+      signal: timeoutCtrl.signal
     };
-    const res = await fetchImpl(url, init);
+    const res = await Promise.race([
+      fetchImpl(url, init),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          timeoutCtrl.abort();
+          const err = new Error('STAGE_TIMEOUT:legacy_cross_check');
+          err.name = 'TimeoutError';
+          err.code = 'STAGE_TIMEOUT:legacy_cross_check';
+          reject(err);
+        }, timeoutMs);
+      })
+    ]);
     if (!res) {
       return { available: false, reason: 'NO_RESPONSE' };
     }
@@ -164,8 +234,15 @@ export async function fetchLegacyForCrossCheck({
     }
     return { available: true, data };
   } catch (err) {
-    if (err?.name === 'AbortError') throw err;
+    if (signal?.aborted) return { available: false, reason: 'ABORTED' };
+    if (err?.name === 'TimeoutError' || err?.code === 'STAGE_TIMEOUT:legacy_cross_check') {
+      return { available: false, reason: 'STAGE_TIMEOUT:legacy_cross_check' };
+    }
+    if (err?.name === 'AbortError') return { available: false, reason: 'STAGE_TIMEOUT:legacy_cross_check' };
     return { available: false, reason: 'NETWORK_ERROR' };
+  } finally {
+    if (timer) clearTimeout(timer);
+    signal?.removeEventListener('abort', onExternalAbort);
   }
 }
 

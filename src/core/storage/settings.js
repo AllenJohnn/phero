@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS = {
   includeThinkingAndTools: false,
   includeToolAndSystem: false,
   strictVerification: true,
+  deepVerifyAfterCapture: false,
   theme: 'system',
   debugLogging: false,
   experimentalGeminiRpc: false,

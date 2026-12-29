@@ -41,7 +41,12 @@ describe('Diagnostics trace store, tab reports, and config single-source-of-trut
   it('persists per-tab reports and returns explicit message instead of null when absent', async () => {
     expect(await getTabReport(99)).toBeNull();
     const emptyFull = JSON.parse(buildFullTestReport({ providerId: 'chatgpt' }));
-    expect(emptyFull.verificationReport).toBe('no capture in this tab yet');
+    expect(emptyFull.verificationReport).toMatchObject({
+      stage: 'idle',
+      status: 'IDLE',
+      pageLog: [],
+      trace: []
+    });
 
     await saveTabReport(99, {
       status: 'PARTIAL',

@@ -91,6 +91,7 @@ describe('ChatGPT v2 HEAD_UNKNOWN / CHAIN_UNKNOWN verification deadlock', () => 
     const legacy = makeLegacyFromIds(msgs.map(m => m.id));
     const res = await fetchChatGPTConversationViaApi(PAGE_URL, {
       fetchImpl: makeFetch({ v2Messages: msgs, legacyStatus: 200, legacyBody: legacy }),
+      forceCrossCheck: true,
       sleepFn: async () => {},
       interPageDelayMs: 0,
       domTurnCount: 2
@@ -114,6 +115,7 @@ describe('ChatGPT v2 HEAD_UNKNOWN / CHAIN_UNKNOWN verification deadlock', () => 
     for (const status of [404, 413]) {
       const res = await fetchChatGPTConversationViaApi(PAGE_URL, {
         fetchImpl: makeFetch({ v2Messages: msgs, legacyStatus: status }),
+        forceCrossCheck: true,
         sleepFn: async () => {},
         interPageDelayMs: 0
       });
@@ -129,6 +131,7 @@ describe('ChatGPT v2 HEAD_UNKNOWN / CHAIN_UNKNOWN verification deadlock', () => 
     const legacy = makeLegacyFromIds(msgs.map(m => m.id), { overrideMiddleId: 'm-swapped-999' });
     const res = await fetchChatGPTConversationViaApi(PAGE_URL, {
       fetchImpl: makeFetch({ v2Messages: msgs, legacyStatus: 200, legacyBody: legacy }),
+      forceCrossCheck: true,
       sleepFn: async () => {},
       interPageDelayMs: 0
     });
@@ -175,9 +178,11 @@ describe('ChatGPT v2 HEAD_UNKNOWN / CHAIN_UNKNOWN verification deadlock', () => 
       user: 179,
       assistant: 179,
       system: 20,
+      toolCalls: 0,
       tool: 154,
       hidden: 100,
       other: 0,
+      shownTurns: 358,
       visibleTurns: 358,
       totalRaw: 632
     };
@@ -207,7 +212,7 @@ describe('ChatGPT v2 HEAD_UNKNOWN / CHAIN_UNKNOWN verification deadlock', () => 
       { title: 'Counts Check', sourceProvider: 'chatgpt', messages: renderedMessages },
       { completeness: 'UNKNOWN', roleCounts }
     );
-    expect(md).toContain('counts: {total:632,visible:358,user:179,assistant:179,system:20,tool:154,hidden:100,other:0}');
+    expect(md).toContain('counts: {total:632,shown:358,visible:358,user:179,assistant:179,tool_calls:0,tool:154,hidden:100,system:20,other:0}');
 
     const onRunFullCheck = vi.fn();
     render(
@@ -233,7 +238,7 @@ describe('ChatGPT v2 HEAD_UNKNOWN / CHAIN_UNKNOWN verification deadlock', () => 
     );
 
     expect(screen.getByText(/Could not confirm the oldest message is the start of the chat/i)).toBeInTheDocument();
-    expect(screen.getByText(/Visible: 358 \(179 user \+ 179 assistant\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Shown: 358 \(179 user, 179 assistant\)/i)).toBeInTheDocument();
     const btn = screen.getByRole('button', { name: /Run full check/i });
     fireEvent.click(btn);
     expect(onRunFullCheck).toHaveBeenCalledTimes(1);

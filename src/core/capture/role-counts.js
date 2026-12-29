@@ -36,7 +36,9 @@ export const REASON_CODES = {
   CURSOR_UNRESOLVED: 'CURSOR_UNRESOLVED',
   CONVERSATION_MODIFIED: 'CONVERSATION_MODIFIED',
   USER_FINISHED_EARLY: 'USER_FINISHED_EARLY',
-  DOM_NO_PROGRESS: 'DOM_NO_PROGRESS'
+  DOM_NO_PROGRESS: 'DOM_NO_PROGRESS',
+  ORDER_BROKEN: 'ORDER_BROKEN',
+  STAGE_TIMEOUT: 'STAGE_TIMEOUT'
 };
 
 export function isToolCallAssistantMessage(msg) {
@@ -58,9 +60,11 @@ export function computeRoleCounts(rawMessages = [], normalizedMessages = []) {
     user: 0,
     assistant: 0,
     system: 0,
+    toolCalls: 0,
     tool: 0,
     hidden: 0,
     other: 0,
+    shownTurns: 0,
     visibleTurns: 0,
     totalRaw: 0
   };
@@ -74,14 +78,18 @@ export function computeRoleCounts(rawMessages = [], normalizedMessages = []) {
         continue;
       }
       const role = msg.author?.role ?? msg.role;
-      if (role === 'tool' || isToolCallAssistantMessage(msg)) {
+      if (isToolCallAssistantMessage(msg)) {
+        counts.toolCalls++;
+      } else if (role === 'tool') {
         counts.tool++;
       } else if (role === 'user') {
         counts.user++;
         counts.visibleTurns++;
+        counts.shownTurns++;
       } else if (role === 'assistant') {
         counts.assistant++;
         counts.visibleTurns++;
+        counts.shownTurns++;
       } else if (role === 'system') {
         counts.system++;
       } else {
@@ -98,9 +106,11 @@ export function computeRoleCounts(rawMessages = [], normalizedMessages = []) {
     if (role === 'user') {
       counts.user++;
       counts.visibleTurns++;
+      counts.shownTurns++;
     } else if (role === 'assistant') {
       counts.assistant++;
       counts.visibleTurns++;
+      counts.shownTurns++;
     } else if (role === 'system') {
       counts.system++;
     } else if (role === 'tool') {

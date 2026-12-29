@@ -45,9 +45,11 @@ describe('role-counts (mutation-hardened)', () => {
       user: 1,
       assistant: 1,
       system: 1,
-      tool: 2,
+      toolCalls: 1,
+      tool: 1,
       hidden: 1,
       other: 1,
+      shownTurns: 2,
       visibleTurns: 2,
       totalRaw: 7
     });
@@ -67,9 +69,11 @@ describe('role-counts (mutation-hardened)', () => {
       user: 1,
       assistant: 1,
       system: 1,
+      toolCalls: 0,
       tool: 2,
       hidden: 0,
       other: 1,
+      shownTurns: 2,
       visibleTurns: 2,
       totalRaw: 6
     });
@@ -78,9 +82,11 @@ describe('role-counts (mutation-hardened)', () => {
       user: 0,
       assistant: 0,
       system: 0,
+      toolCalls: 0,
       tool: 0,
       hidden: 0,
       other: 0,
+      shownTurns: 0,
       visibleTurns: 0,
       totalRaw: 0
     });

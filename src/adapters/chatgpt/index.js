@@ -1,5 +1,6 @@
 import { isChatGPTUrl, detectChatGPTState } from './detector.js';
 import { extractChatGPTConversation } from './extractor.js';
+import { runDeepVerifyCrossCheck } from './api-client.js';
 import { waitForChatGPTInput, injectChatGPT } from './injector.js';
 import { startManualScrollDiagnostics } from './diagnostics.js';
 import { CHATGPT_ATTACHMENT_CONFIG } from './selectors.js';
@@ -22,6 +23,9 @@ export class ChatGPTAdapter {
   }
   async extractConversation(doc, options) {
     return extractChatGPTConversation(doc, options);
+  }
+  async deepVerify(options) {
+    return runDeepVerifyCrossCheck(options);
   }
   getDestinationUrl() {
     return 'https://chatgpt.com/';

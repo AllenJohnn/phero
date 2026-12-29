@@ -26,7 +26,7 @@ describe('ChatGPT API Parsers', () => {
     expect(parsed.messages.map(m => m.id)).toEqual(['msg-u1', 'msg-code', 'msg-final']);
     expect(parsed.branchCount).toBe(1);
     expect(parsed.currentNode).toBe('node-final');
-    expect(parsed.messages[0].timestamp).toBe(1730001000000);
+    expect(parsed.messages[0].timestamp).toBe(1730001000);
   });
 
   it('parses flat paginated fixture messages, images, files, repeated messages, and branches', () => {
@@ -81,9 +81,11 @@ describe('ChatGPT API Parsers', () => {
       user: 1,
       assistant: 2,
       system: 1,
+      toolCalls: 0,
       tool: 1,
       hidden: 0,
       other: 0,
+      shownTurns: 3,
       visibleTurns: 3,
       totalRaw: 5
     });

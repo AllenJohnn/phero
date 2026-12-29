@@ -42,6 +42,9 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
   onConfirmSend,
   onRetryCapture,
   onRunFullCheck,
+  onDeepVerify,
+  onCancelDeepVerify,
+  deepVerifyState = null,
   onCancel,
   sending = false
 }) {
@@ -62,11 +65,19 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
   const endDate = formatShortDate(summary?.dateRange?.end);
   const dateRangeLabel = startDate && endDate ? (startDate === endDate ? startDate : `${startDate} – ${endDate}`) : null;
   const totalMsgCount = stats.messages ?? 0;
-  const visibleMsgCount = roleCounts
-    ? (roleCounts.visibleTurns ?? ((roleCounts.user ?? 0) + (roleCounts.assistant ?? 0)))
+  const shownMsgCount = roleCounts
+    ? (roleCounts.shownTurns ?? roleCounts.visibleTurns ?? ((roleCounts.user ?? 0) + (roleCounts.assistant ?? 0)))
     : totalMsgCount;
+  const visibleMsgCount = shownMsgCount;
   const renderedInMarkdown = summary?.verificationReport?.renderedInMarkdown ?? totalMsgCount;
   const totalRawCount = roleCounts?.totalRaw ?? summary?.verificationReport?.totalRaw ?? totalMsgCount;
+  const toolCallsCount = roleCounts?.toolCalls ?? 0;
+  const toolCount = roleCounts?.tool ?? 0;
+  const hiddenCount = roleCounts?.hidden ?? 0;
+  const systemCount = roleCounts?.system ?? 0;
+  const verificationLevel = summary?.verificationLevel || summary?.verificationReport?.verificationLevel || null;
+  const deepStatus = deepVerifyState?.result || summary?.verificationReport?.deepVerify || null;
+  const deepRunning = Boolean(deepVerifyState?.running);
   const approxTokens = Math.max(1, Math.round((summary?.totalBytes || 0) / 4));
 
   const warnings = Array.isArray(summary?.warnings) && summary.warnings.length > 0
@@ -95,8 +106,21 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
             {summary?.title || 'Captured Conversation'}
           </div>
           <div className="text-[11px] text-[var(--phero-text-secondary)] mt-0.5">
-            {VERDICT_COPY[completeness] || VERDICT_COPY.UNKNOWN}
+            {verificationLevel
+              ? `${verificationLevel} (trusts server pagination flag)`
+              : (VERDICT_COPY[completeness] || VERDICT_COPY.UNKNOWN)}
           </div>
+          {deepStatus && (
+            <div className="text-[10px] font-medium text-[var(--phero-text-secondary)] mt-0.5">
+              {deepStatus.label || (
+                deepStatus.status === 'verified'
+                  ? 'Deep: verified'
+                  : deepStatus.status === 'mismatch'
+                    ? 'Deep: mismatch'
+                    : 'Deep: not available'
+              )}
+            </div>
+          )}
           <div className="text-[10px] text-[var(--phero-text-muted)] mt-0.5">
             To {destinationName}
             {summary?.method ? ` · ${summary.method}` : ''}
@@ -115,10 +139,10 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
         <div className="px-2 py-1.5 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)]">
           <dt className="text-[var(--phero-text-muted)]">Messages</dt>
           <dd className="text-[var(--phero-text-primary)] font-semibold">
-            {visibleMsgCount}
+            {shownMsgCount}
             {roleCounts && (
               <div className="text-[10px] font-normal text-[var(--phero-text-secondary)]">
-                Visible: {visibleMsgCount} ({roleCounts.user ?? 0} user + {roleCounts.assistant ?? 0} assistant)
+                Shown: {shownMsgCount} ({roleCounts.user ?? 0} user, {roleCounts.assistant ?? 0} assistant)
               </div>
             )}
           </dd>
@@ -153,10 +177,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
             <span>~{approxTokens.toLocaleString()} tokens (estimate)</span>
           </div>
           <div className="flex flex-wrap gap-x-2 gap-y-0.5">
-            <span>Hidden: <strong className="text-[var(--phero-text-primary)]">{roleCounts.hidden ?? 0}</strong></span>
-            <span>Tool: <strong className="text-[var(--phero-text-primary)]">{roleCounts.tool ?? 0}</strong></span>
-            <span>System: <strong className="text-[var(--phero-text-primary)]">{roleCounts.system ?? 0}</strong></span>
-            <span>Total raw: <strong className="text-[var(--phero-text-primary)]">{totalRawCount}</strong></span>
+            <span>Shown: <strong className="text-[var(--phero-text-primary)]">{shownMsgCount}</strong> ({roleCounts.user ?? 0} user, {roleCounts.assistant ?? 0} assistant); not shown: tool-call <strong className="text-[var(--phero-text-primary)]">{toolCallsCount}</strong>, tool <strong className="text-[var(--phero-text-primary)]">{toolCount}</strong>, hidden <strong className="text-[var(--phero-text-primary)]">{hiddenCount}</strong>, system <strong className="text-[var(--phero-text-primary)]">{systemCount}</strong>; total raw <strong className="text-[var(--phero-text-primary)]">{totalRawCount}</strong></span>
             {(roleCounts.other ?? 0) > 0 && (
               <span>Other: <strong className="text-[var(--phero-text-primary)]">{roleCounts.other}</strong></span>
             )}
@@ -202,9 +223,14 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
                 onToggle={() => setShowChecks(prev => !prev)}
               >
                 <ul className="p-2 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)] space-y-1 text-[10px]">
-                  {renderedInMarkdown !== visibleMsgCount && (
+                  {renderedInMarkdown !== shownMsgCount && (
                     <li className="text-[var(--phero-text-secondary)]">
                       Rendered in markdown: <strong>{renderedInMarkdown}</strong>
+                    </li>
+                  )}
+                  {deepStatus?.diff && (deepStatus.diff.onlyInV2?.length > 0 || deepStatus.diff.onlyInLegacy?.length > 0) && (
+                    <li className="text-[var(--phero-text-secondary)]">
+                      Deep diff: only-in-v2 <strong>{deepStatus.diff.onlyInV2?.length ?? 0}</strong>, only-in-legacy <strong>{deepStatus.diff.onlyInLegacy?.length ?? 0}</strong>
                     </li>
                   )}
                   {checks.map(chk => (
@@ -331,6 +357,18 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
           <Button variant="secondary" onClick={onRunFullCheck} disabled={sending}>
             Run full check
           </Button>
+        )}
+        {!isUnknown && summary?.method === 'API' && onDeepVerify && (
+          deepRunning ? (
+            <Button variant="secondary" onClick={onCancelDeepVerify} disabled={sending}>
+              <SpinnerIcon size={11} />
+              <span>Cancel deep verify</span>
+            </Button>
+          ) : (
+            <Button variant="secondary" onClick={onDeepVerify} disabled={sending}>
+              Deep verify
+            </Button>
+          )
         )}
         {!isUnknown && isPartial && onRetryCapture && (
           <Button variant="secondary" onClick={onRetryCapture} disabled={sending}>

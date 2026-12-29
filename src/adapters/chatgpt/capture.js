@@ -100,7 +100,7 @@ export class ChatGPTCaptureStrategy {
           id: stableId,
           role,
           content,
-          timestamp: Date.now()
+          timestamp: Date.now() / 1000
         });
       }
     }

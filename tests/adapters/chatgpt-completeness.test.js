@@ -114,7 +114,7 @@ describe('ChatGPT verifyCapture completeness engine', () => {
     const orderCheck = decRes.checks.find(c => c.id === 'ORDER');
     expect(orderCheck.status).toBe(CHECK_STATUS.WARNING);
     expect(orderCheck.reasonCode).toBe(REASON_CODES.TIMESTAMP_DECREASING);
-    expect(orderCheck.detail).toBe('Some timestamps are out of order, but the message chain is intact');
+    expect(orderCheck.detail).toBe('Small timestamp inversions detected (<=10s, e.g. regenerations); message chain is intact.');
     expect(orderCheck.anomalies).toHaveLength(1);
     expect(orderCheck.anomalies[0]).toMatchObject({
       index: 2,
@@ -311,9 +311,11 @@ describe('ChatGPT verifyCapture completeness engine', () => {
       user: 1,
       assistant: 1,
       system: 1,
-      tool: 2,
+      toolCalls: 1,
+      tool: 1,
       hidden: 1,
       other: 0,
+      shownTurns: 2,
       visibleTurns: 2,
       totalRaw: 6
     });
@@ -338,9 +340,11 @@ describe('ChatGPT verifyCapture completeness engine', () => {
       user: 1,
       assistant: 1,
       system: 1,
+      toolCalls: 0,
       tool: 1,
       hidden: 1,
       other: 1,
+      shownTurns: 2,
       visibleTurns: 2,
       totalRaw: 6
     });

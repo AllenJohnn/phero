@@ -119,6 +119,22 @@ function createConversationChangedError() {
   return err;
 }
 
+export function isSubsequenceInOrder(sourceMessages = [], mergedMessages = []) {
+  const sourcePos = new Map();
+  for (let i = 0; i < sourceMessages.length; i++) {
+    const id = sourceMessages[i]?.id;
+    if (id && !sourcePos.has(id)) sourcePos.set(id, i);
+  }
+  let lastPos = -1;
+  for (const m of mergedMessages) {
+    if (!m?.id || !sourcePos.has(m.id)) continue;
+    const pos = sourcePos.get(m.id);
+    if (pos < lastPos) return false;
+    lastPos = pos;
+  }
+  return true;
+}
+
 export function mergeApiAndDomMessages(apiMessages = [], domMessages = []) {
   if (!Array.isArray(domMessages) || domMessages.length === 0) {
     return reindexMessages(apiMessages || []);
@@ -132,15 +148,17 @@ export function mergeApiAndDomMessages(apiMessages = [], domMessages = []) {
     if (m?.id) apiById.set(m.id, m);
   }
 
-  const hasSharedId = domMessages.some(m => m?.id && apiById.has(m.id));
-  if (hasSharedId) {
+  const firstSharedDomIdx = domMessages.findIndex(m => m?.id && apiById.has(m.id));
+  if (firstSharedDomIdx !== -1) {
+    // Preserve API spine order strictly: only prepend DOM-only turns that occurred BEFORE the first shared API id.
+    // Never pull DOM-matched user turns ahead of API assistant turns (prevents role-grouping corruption).
     const seenIds = new Set();
     const merged = [];
-    for (const domMsg of domMessages) {
-      const chosen = domMsg?.id && apiById.has(domMsg.id) ? apiById.get(domMsg.id) : domMsg;
-      if (chosen?.id && seenIds.has(chosen.id)) continue;
-      if (chosen?.id) seenIds.add(chosen.id);
-      merged.push(chosen);
+    for (let i = 0; i < firstSharedDomIdx; i++) {
+      const domMsg = domMessages[i];
+      if (!domMsg || (domMsg.id && (apiById.has(domMsg.id) || seenIds.has(domMsg.id)))) continue;
+      if (domMsg.id) seenIds.add(domMsg.id);
+      merged.push(domMsg);
     }
     for (const apiMsg of apiMessages) {
       if (apiMsg?.id && seenIds.has(apiMsg.id)) continue;
@@ -241,20 +259,28 @@ export async function extractChatGPTConversation(doc, options = {}) {
           sleepFn: options.sleepFn,
           includeToolAndSystem: options.includeToolAndSystem,
           strictVerification: options.strictVerification,
+          forceCrossCheck: Boolean(options.forceCrossCheck),
+          deepVerifyTimeoutMs: options.deepVerifyTimeoutMs,
+          apiTimeoutMs: options.apiTimeoutMs,
+          onLiveReport: options.onLiveReport,
           domTurnCount,
           resumeFromCache: options.resumeFromCache,
-          skipLegacyFallback: options.skipLegacyFallback,
+          skipLegacyFallback: options.skipLegacyFallback ?? true,
           getCurrentUrl: () => doc.location?.href || ''
         });
         if (conversationChanged) {
           throw createConversationChangedError();
         }
         if (networkResult && networkResult.ok && networkResult.messages.length > 0) {
-          const shouldFallbackToDom = networkResult.completeness === COMPLETENESS.PARTIAL
+          // Never merge DOM into a finished API capture (COMPLETE, UNKNOWN, LEGACY_MISMATCH, or STAGE_TIMEOUT)
+          const canFallbackToDom = networkResult.completeness === COMPLETENESS.PARTIAL
             && !options.skipDomFallback
             && networkResult.reasonCode !== 'AUTH_EXPIRED'
+            && networkResult.reasonCode !== 'LEGACY_MISMATCH'
+            && !String(networkResult.reasonCode || '').startsWith('STAGE_TIMEOUT:')
+            && networkResult.hasExplicitEnd !== true
             && domTurnCount !== null;
-          if (shouldFallbackToDom || (networkResult.reason === 'cursor_unresolved' && !options.skipDomFallback)) {
+          if (canFallbackToDom || (networkResult.reason === 'cursor_unresolved' && !options.skipDomFallback && networkResult.hasExplicitEnd !== true)) {
             Logger.info('[PHERO] ChatGPT API returned PARTIAL; falling back to DOM engine to merge older turns');
             partialApiResult = networkResult;
             apiFallbackWarning = networkResult.warnings?.[0] || 'ChatGPT API capture partial; fell back to DOM capture.';
@@ -265,7 +291,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
               captureMethod: 'API'
             });
             knownFirstMessageId = networkResult.firstMessageId || knownFirstMessageId;
-            return buildExtractionResult({
+            const extracted = buildExtractionResult({
               conversation: {
                 id: state.conversationId,
                 title: networkResult.title || state.title || 'ChatGPT Conversation',
@@ -292,6 +318,10 @@ export async function extractChatGPTConversation(doc, options = {}) {
               roleCounts: networkResult.roleCounts || null,
               verification: networkResult.verification || null,
               verificationReport: networkResult.verificationReport || null,
+              verificationLevel: networkResult.verificationLevel || null,
+              hasExplicitEnd: networkResult.hasExplicitEnd,
+              pageLog: networkResult.pageLog || null,
+              v2PayloadKeys: networkResult.v2PayloadKeys || null,
               methodRanges: networkResult.methodRanges || null,
               endpointVariant: networkResult.endpointVariant || null,
               pageCount: networkResult.pageCount ?? null,
@@ -299,6 +329,20 @@ export async function extractChatGPTConversation(doc, options = {}) {
               elapsedMs: networkResult.elapsedMs ?? null,
               totalTurnsDetected: networkResult.totalMessages
             });
+            // Keep rawMessages on non-enumerable or ephemeral property for on-demand Deep verify without bloating IPC payloads
+            if (Array.isArray(networkResult.rawMessages)) {
+              Object.defineProperty(extracted, '_rawMessagesForDeepVerify', {
+                value: networkResult.rawMessages,
+                enumerable: false,
+                configurable: true
+              });
+              Object.defineProperty(extracted, '_currentNodeForDeepVerify', {
+                value: networkResult.rawChain?.at(-1)?.id || networkResult.messages.at(-1)?.id || null,
+                enumerable: false,
+                configurable: true
+              });
+            }
+            return extracted;
           }
         } else if (networkResult && networkResult.loggedOut) {
           apiFallbackWarning = 'ChatGPT session unavailable (you may be logged out); fell back to DOM capture.';
@@ -368,6 +412,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
     if (partialApiResult) {
       const domMessages = captureResult.conversation?.messages || [];
       const mergedMessages = mergeApiAndDomMessages(partialApiResult.messages, domMessages);
+      const orderOk = isSubsequenceInOrder(partialApiResult.messages, mergedMessages);
       const apiIdSet = new Set((partialApiResult.messages || []).map(m => m?.id).filter(Boolean));
       const domOnlyCount = mergedMessages.filter(m => !apiIdSet.has(m?.id)).length;
       const methodRanges = [];
@@ -417,13 +462,25 @@ export async function extractChatGPTConversation(doc, options = {}) {
           ? `DOM range overlapped with API seed (${captureResult.overlapMode || 'proven'}).`
           : 'DOM range did not prove overlap with API seed.'
       });
-      // Never upgrade a partial API capture to COMPLETE unless verification passes on the merged chain
+      // Never upgrade a partial API capture to COMPLETE unless verification passes AND source subsequence order holds
+      if (!orderOk) {
+        mergedVerification.checks.push({
+          id: 'ORDER_SUBSEQUENCE',
+          status: 'fail',
+          reasonCode: 'ORDER_BROKEN',
+          detail: 'Post-merge order guard detected messages out of source API order.'
+        });
+        mergedVerification.status = COMPLETENESS.PARTIAL;
+        mergedVerification.reasonCode = 'ORDER_BROKEN';
+      }
       const completeness = mergedVerification.status;
-      const finalReasonCode = completeness === COMPLETENESS.COMPLETE
-        ? 'OK'
-        : captureResult.finishedEarly
-          ? 'USER_FINISHED_EARLY'
-          : (captureResult.reasonCode || mergedVerification.reasonCode);
+      const finalReasonCode = !orderOk
+        ? 'ORDER_BROKEN'
+        : completeness === COMPLETENESS.COMPLETE
+          ? 'OK'
+          : captureResult.finishedEarly
+            ? 'USER_FINISHED_EARLY'
+            : (captureResult.reasonCode || mergedVerification.reasonCode);
       const mergedTrace = [
         ...(partialApiResult.trace || []),
         ...(apiStopLabel ? [{ at: Date.now(), stage: 'dom', page: partialApiResult.pageCount ?? null, code: partialApiResult.apiStopInfo?.code || 'PARTIAL', cursorState: partialApiResult.apiStopInfo?.cursorState || null, message: apiStopLabel }] : [])
