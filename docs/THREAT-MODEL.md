@@ -46,10 +46,10 @@ Code-verified security and privacy threat model for the PHERO Chrome Manifest V3
 | **Fail-closed `COMPLETE` verdicts** | `src/adapters/chatgpt/completeness.js` never marks missing/unknown metadata as `COMPLETE` |
 | **Production dependency minimization** | `package.json` runtime `dependencies`: only `react` and `react-dom`; `npm run audit:prod` enforced (Part C3) |
 
-## 5. Gaps Found & Residual Risks
+## 5. Gaps Closed & Residual Risks
 
-- **Known gap tracked for C2:** `Logger.error(msg, err)` (`src/shared/logger.js:39-42`) logs `err.message` verbatim; if a thrown error message accidentally contained a token, it would not be redacted. `trace-store.js:64` also allows `entry.message` strings without pattern-based token scrubbing. Hardened and tested in Part C2.
-- **Known gap tracked for C2:** Exported Markdown front-matter / prompt-instruction boundary escaping for untrusted message lines starting with `---` or `=== INSTRUCTIONS ===` is verified and tested in Part C2.
+- **Closed in C2:** `Logger.error(msg, err)` and `sanitizeMeta()` (`src/shared/logger.js:2-58`) and `trace-store.js:6-67` now redact `Bearer ...`, `cookie:`/`set-cookie:`/`authorization:` headers, JWTs (`eyJ...`), and `sk-...` key patterns in string values and error messages.
+- **Closed in C2:** `escapeUntrustedBoundaries()` in `src/core/context/markdown-renderer.js:41-66` backslash-escapes standalone `---` and PHERO `=== ... ===` delimiter lines inside untrusted message text, verified by `tests/shared/security-privacy.test.js`.
 - **Residual risk — other extensions:** Chrome allows any other extension granted host permissions on ChatGPT/Claude/Gemini to read the DOM and intercept user input regardless of PHERO's isolation. Users should audit installed extensions.
 - **Residual risk — OS/profile compromise:** Local malware with access to Chrome's user data directory or Downloads folder can read unencrypted browser storage and downloaded `.md` files.
 - **Residual risk — undocumented provider endpoints:** Providers may alter internal endpoints or Terms of Service; offline official-export import (`conversation-io.js`) provides a zero-endpoint alternative.

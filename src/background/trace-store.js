@@ -3,6 +3,8 @@
  * Never stores auth tokens, cookies, raw message IDs, or conversation text.
  */
 
+import { redactSensitiveText } from '../shared/logger.js';
+
 const MAX_TRACE_ENTRIES = 200;
 const TRACE_STORAGE_KEY = 'phero_shared_trace_v1';
 const TAB_REPORT_PREFIX = 'phero_tab_report_';
@@ -11,7 +13,7 @@ const SENSITIVE_FIELDS = /token|cookie|authorization|password|secret|content|tex
 
 function sanitizeValue(value, depth = 0) {
   if (depth > 3 || value === null || value === undefined) return value;
-  if (typeof value === 'string') return value.slice(0, 240);
+  if (typeof value === 'string') return redactSensitiveText(value).slice(0, 240);
   if (typeof value === 'number' || typeof value === 'boolean') return value;
   if (Array.isArray(value)) return value.slice(0, 20).map(v => sanitizeValue(v, depth + 1));
   if (typeof value === 'object') {
@@ -61,7 +63,7 @@ export async function appendTraceEntry(entry = {}) {
     ...(entry.status ? { status: String(entry.status).slice(0, 40) } : {}),
     ...(entry.code ? { code: String(entry.code).slice(0, 60) } : {}),
     ...(entry.page !== undefined ? { page: entry.page } : {}),
-    ...(entry.message ? { message: String(entry.message).slice(0, 240) } : {}),
+    ...(entry.message ? { message: redactSensitiveText(String(entry.message)).slice(0, 240) } : {}),
     ...(entry.meta && typeof entry.meta === 'object' ? { meta: sanitizeValue(entry.meta) } : {})
   };
   traceBuffer.push(sanitized);

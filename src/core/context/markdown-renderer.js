@@ -38,6 +38,12 @@ export function buildMarkdownFilename(title, date = new Date(), partIndex = 1, t
   return `phero-${slug}-${ymd}-part-${p}-of-${t}.md`;
 }
 
+const UNTRUSTED_BOUNDARY_RE = /^(---|=== (?:INSTRUCTIONS|CONTEXT|IMPORTANT CONTEXT|PREVIOUS WORK|CONVERSATION HISTORY|RECENT CONVERSATION) ===)$/gm;
+
+function escapeUntrustedBoundaries(text) {
+  return String(text || '').replace(UNTRUSTED_BOUNDARY_RE, '\\$1');
+}
+
 export function renderMessageBlocksToMarkdown(blocks = []) {
   return blocks
     .map(block => {
@@ -55,7 +61,7 @@ export function renderMessageBlocksToMarkdown(blocks = []) {
         const label = block.name || 'attached_file';
         return `[File: ${label}]`;
       }
-      return String(block.text || '').trim();
+      return escapeUntrustedBoundaries(String(block.text || '').trim());
     })
     .filter(Boolean)
     .join('\n\n');
