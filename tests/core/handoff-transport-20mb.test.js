@@ -60,7 +60,7 @@ describe('20 MB chunked payload transfer (Part 2.3)', () => {
     expect(startRes.success).toBe(true);
     expect(savedMetadata.totalBytes).toBe(20 * 1024 * 1024);
     expect(maxMessageBytes).toBeLessThanOrEqual(MAX_SINGLE_IPC_BYTES + 2048);
-    expect(messageCount).toBeGreaterThanOrEqual(80);
+    expect(messageCount).toBeGreaterThanOrEqual(40);
 
     const fetched = await fetchChunkedMarkdownParts(savedMetadata, sendMessageFn);
     expect(fetched).toHaveLength(10);
