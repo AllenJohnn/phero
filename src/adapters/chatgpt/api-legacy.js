@@ -22,6 +22,17 @@ async function sha256HexBrowser(value) {
   return `fnv_${(h >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+function isRootNodeId(id, mapping) {
+  if (id === null) return true;
+  if (typeof id === 'string' && (id === 'root' || id === 'client-created-root' || id.startsWith('client-created-root'))) {
+    return true;
+  }
+  if (typeof id === 'string' && mapping?.[id] && !mapping[id].message && (mapping[id].parent === null || mapping[id].parent === 'root')) {
+    return true;
+  }
+  return false;
+}
+
 export async function summarizeLegacyMapping(legacyData) {
   const mapping = legacyData?.mapping;
   const currentNode = legacyData?.current_node;
@@ -34,6 +45,8 @@ export async function summarizeLegacyMapping(legacyData) {
   let visibleCount = 0;
   let firstVisibleId = null;
   let lastVisibleId = null;
+  let reachesRoot = false;
+  const visibleIdsNewestFirst = [];
   const visited = new Set();
 
   // Walk leaf -> root once without copying message payloads.
@@ -47,17 +60,37 @@ export async function summarizeLegacyMapping(legacyData) {
         visibleCount++;
         const id = msg.id || node.id;
         if (lastVisibleId === null && id) lastVisibleId = id;
-        if (id) firstVisibleId = id;
+        if (id) {
+          firstVisibleId = id;
+          visibleIdsNewestFirst.push(id);
+        }
       }
     }
+    if (isRootNodeId(node.parent, mapping)) {
+      reachesRoot = true;
+      break;
+    }
     curr = node.parent;
+  }
+  if (!reachesRoot && isRootNodeId(curr, mapping)) {
+    reachesRoot = true;
+  }
+
+  const visibleIdsOldestFirst = visibleIdsNewestFirst.reverse();
+  const visibleIdHashes = [];
+  for (const id of visibleIdsOldestFirst) {
+    visibleIdHashes.push(await sha256HexBrowser(id));
   }
 
   return {
     totalNodes,
     visibleCount,
-    firstVisibleIdHash: firstVisibleId ? await sha256HexBrowser(firstVisibleId) : null,
-    lastVisibleIdHash: lastVisibleId ? await sha256HexBrowser(lastVisibleId) : null
+    reachesRoot,
+    tailMatchesCurrent: Boolean(mapping[currentNode]),
+    tailNodeId: mapping[currentNode]?.message?.id || currentNode,
+    firstVisibleIdHash: visibleIdHashes[0] || (firstVisibleId ? await sha256HexBrowser(firstVisibleId) : null),
+    lastVisibleIdHash: visibleIdHashes[visibleIdHashes.length - 1] || (lastVisibleId ? await sha256HexBrowser(lastVisibleId) : null),
+    visibleIdHashes
   };
 }
 
@@ -65,18 +98,31 @@ export async function summarizeVisibleRawMessages(rawMessages = []) {
   let visibleCount = 0;
   let firstVisibleId = null;
   let lastVisibleId = null;
+  const visibleIdHashes = [];
   for (const msg of rawMessages) {
     if (!isVisibleUserOrAssistantMessage(msg)) continue;
     visibleCount++;
     const id = msg.id;
     if (firstVisibleId === null && id) firstVisibleId = id;
-    if (id) lastVisibleId = id;
+    if (id) {
+      lastVisibleId = id;
+      visibleIdHashes.push(await sha256HexBrowser(id));
+    }
   }
   return {
     visibleCount,
-    firstVisibleIdHash: firstVisibleId ? await sha256HexBrowser(firstVisibleId) : null,
-    lastVisibleIdHash: lastVisibleId ? await sha256HexBrowser(lastVisibleId) : null
+    firstVisibleIdHash: visibleIdHashes[0] || (firstVisibleId ? await sha256HexBrowser(firstVisibleId) : null),
+    lastVisibleIdHash: visibleIdHashes[visibleIdHashes.length - 1] || (lastVisibleId ? await sha256HexBrowser(lastVisibleId) : null),
+    visibleIdHashes
   };
+}
+
+export function orderedHashesEqual(a = [], b = []) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 export async function fetchLegacyForCrossCheck({

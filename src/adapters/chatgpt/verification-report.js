@@ -119,6 +119,7 @@ export function buildVerificationReport({
   pheroVersion = '0.7.0',
   apiStopInfo = null,
   crossCheck = null,
+  v2PayloadKeys = null,
   trace = []
 } = {}) {
   const idSource = Array.isArray(rawMessages) && rawMessages.length > 0 ? rawMessages : messages;
@@ -162,12 +163,16 @@ export function buildVerificationReport({
     })),
     roleCounts: resolvedRoleCounts,
     visibleMessages: visibleTurns,
+    messageCount: visibleTurns,
+    totalRaw: resolvedRoleCounts.totalRaw ?? idSource.length,
+    renderedInMarkdown: messages.length,
     totalMessages: messageIdHashes.length,
     pageCount,
     pageSizes,
     elapsedMs,
     methodRanges,
     ...(crossCheck ? { crossCheck } : {}),
+    ...(v2PayloadKeys ? { v2PayloadKeys } : {}),
     ...(apiStopInfo ? { apiStopInfo } : {}),
     ...(Array.isArray(trace) && trace.length > 0 ? { trace } : {}),
     firstMessageIdHash: messageIdHashes[0] || null,

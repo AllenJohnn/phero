@@ -221,6 +221,24 @@ export function parseLegacyMappingPayload(data, options = {}) {
   };
 }
 
+const PARENT_FIELD_NAMES = [
+  'parent',
+  'parent_id',
+  'parentId',
+  'previous_node',
+  'prev_node_id',
+  'parent_message_id',
+  'parent_message_uuid'
+];
+
+export function extractParentField(msg) {
+  if (!msg || typeof msg !== 'object') return undefined;
+  for (const key of PARENT_FIELD_NAMES) {
+    if (msg[key] !== undefined) return msg[key];
+  }
+  return undefined;
+}
+
 /**
  * Parses flat { messages[], page_info, current_node } payload (or single page).
  */
@@ -256,7 +274,7 @@ export function parseFlatMessagesPayload(rawMessages = [], meta = {}) {
     messages,
     rawMessages: dedupedRaw,
     rawChain: dedupedRaw.map(m => {
-      const parentVal = m.parent !== undefined ? m.parent : m.parent_id;
+      const parentVal = extractParentField(m);
       return {
         id: m.id,
         ...(parentVal !== undefined ? { parent: parentVal } : {}),
