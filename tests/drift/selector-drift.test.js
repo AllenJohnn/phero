@@ -1,8 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { CHATGPT_CONFIG } from '../../src/adapters/chatgpt/config.js';
 import { CLAUDE_CONFIG } from '../../src/adapters/claude/config.js';
 import { GEMINI_CONFIG } from '../../src/adapters/gemini/config.js';
 import { checkSelectorHealth, formatMissingSelectorBanner } from '../../src/core/drift/selector-health.js';
+import { attachMarkdownFiles, resetAttachedFilesSession } from '../../src/shared/file-attach.js';
 
 function makeDoc(html) {
   const parser = new DOMParser();
@@ -109,5 +110,80 @@ describe('Selector drift resilience suite', () => {
     const empty = makeDoc('<main><p>Still loading</p></main>');
     expect(checkSelectorHealth(empty, CHATGPT_CONFIG, { settledMs: 1000 }).status).toBe('degraded');
     expect(checkSelectorHealth(empty, CHATGPT_CONFIG, { settledMs: 6000 }).status).toBe('broken');
+  });
+
+  it('drift fallback ladder still delivers via input, paste, drop, or download when selectors shift', async () => {
+    const parts = [{ filename: 'drift.md', content: '# Drift Test\n\n## 1. User\nHello' }];
+
+    // 1. Renamed composer & new file input still works via input
+    const inputDoc = makeDoc('<form><textarea aria-label="Ask anything"></textarea><input type="file" data-new="1"/></form>');
+    const inputEl = inputDoc.querySelector('input[type="file"]');
+    inputEl.addEventListener('change', () => {
+      const chip = inputDoc.createElement('div');
+      chip.className = 'file-attachment-chip';
+      chip.textContent = 'drift.md';
+      inputDoc.body.appendChild(chip);
+    });
+    const rInput = await attachMarkdownFiles(inputDoc, parts, {
+      composerSelectors: ['textarea[aria-label="Ask anything"]'],
+      fileInputSelectors: ['input[type="file"]'],
+      chipSelectors: ['.file-attachment-chip']
+    }, { verifyTimeoutMs: 200 });
+    expect(rInput).toMatchObject({ attached: true, method: 'input' });
+    resetAttachedFilesSession(inputDoc);
+
+    // 2. Missing file input falls back to paste
+    const pasteDoc = makeDoc('<form><div contenteditable="true" data-renamed="composer"></div></form>');
+    const composer = pasteDoc.querySelector('[contenteditable="true"]');
+    composer.addEventListener('paste', () => {
+      const chip = pasteDoc.createElement('div');
+      chip.className = 'file-attachment-chip';
+      chip.textContent = 'drift.md';
+      pasteDoc.body.appendChild(chip);
+    });
+    const rPaste = await attachMarkdownFiles(pasteDoc, parts, {
+      composerSelectors: ['[contenteditable="true"]'],
+      fileInputSelectors: ['input[type="file"]'],
+      chipSelectors: ['.file-attachment-chip']
+    }, { verifyTimeoutMs: 200 });
+    expect(rPaste).toMatchObject({ attached: true, method: 'paste' });
+    resetAttachedFilesSession(pasteDoc);
+
+    // 3. Missing file input & paste ignored falls back to drop
+    const dropDoc = makeDoc('<div class="drop-area"><div contenteditable="true"></div></div>');
+    const dropZone = dropDoc.querySelector('.drop-area');
+    dropZone.addEventListener('drop', () => {
+      const chip = dropDoc.createElement('div');
+      chip.className = 'file-attachment-chip';
+      chip.textContent = 'drift.md';
+      dropDoc.body.appendChild(chip);
+    });
+    const rDrop = await attachMarkdownFiles(dropDoc, parts, {
+      composerSelectors: ['[contenteditable="true"]'],
+      fileInputSelectors: ['input[type="file"]'],
+      dropzoneSelectors: ['.drop-area'],
+      chipSelectors: ['.file-attachment-chip']
+    }, { verifyTimeoutMs: 200 });
+    expect(rDrop).toMatchObject({ attached: true, method: 'drop' });
+    resetAttachedFilesSession(dropDoc);
+
+    // 4. Completely missing turn container / composer / file input falls back to download
+    const dlDoc = makeDoc('<main><p>Unknown layout</p></main>');
+    const origCreateObjectURL = globalThis.URL.createObjectURL;
+    const origRevokeObjectURL = globalThis.URL.revokeObjectURL;
+    globalThis.URL.createObjectURL = vi.fn(() => 'blob:mock-drift');
+    globalThis.URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(globalThis.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const rDl = await attachMarkdownFiles(dlDoc, parts, {
+      composerSelectors: ['[data-missing="composer"]'],
+      fileInputSelectors: ['input[type="file"]'],
+      dropzoneSelectors: ['[data-missing="drop"]'],
+      chipSelectors: ['.file-attachment-chip']
+    }, { verifyTimeoutMs: 100 });
+    expect(rDl).toMatchObject({ attached: false, method: 'download' });
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    clickSpy.mockRestore();
+    globalThis.URL.createObjectURL = origCreateObjectURL;
+    globalThis.URL.revokeObjectURL = origRevokeObjectURL;
   });
 });
