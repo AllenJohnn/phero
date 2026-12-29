@@ -8,14 +8,20 @@ PHERO is a zero-backend Chrome Manifest V3 extension that transfers AI conversat
 flowchart LR
     Popup["Popup UI (React)"] <--> CS["Content Script (src/content/index.js)"]
     Pill["FloatingPill (Shadow DOM)"] <--> CS
-    CS --> Adapters["Provider Adapters (ChatGPT / Claude / Gemini)"]
+    CS --> Registry["AdapterRegistry (ChatGPT / Claude / Gemini)"]
+    Registry --> Adapters["Provider Adapters"]
     Adapters --> Core["Core Capture & Verification"]
+    Adapters --> VerifierClient["verifier-client.js (IPC Slimmer)"]
+    VerifierClient <--> BG["MV3 Service Worker (src/background/index.js)"]
     Core --> IO["Markdown / JSON / ZIP I/O"]
     IO --> Transport["Chunked Transport (<=512KB IPC)"]
-    Transport <--> BG["MV3 Service Worker (handoff-manager.js)"]
+    Transport <--> BG
+    BG --> Verifier["completeness.js + verification-report.js"]
+    BG --> Trace["trace-store.js (session)"]
     BG <--> IDB["IndexedDB (phero_handoff_db)"]
     BG <--> Session["chrome.storage.session"]
     BG --> Dest["Destination Tab (InjectionCoordinator)"]
+    Dest --> Attach["file-attach.js (input -> paste -> drop -> download)"]
 ```
 
 ## 2. Capture State Machine
@@ -65,10 +71,12 @@ sequenceDiagram
             end
         end
     end
-    CS->>CS: verifyCapture + SHA-256 report
+    CS->>BG: PHERO_VERIFY_CAPTURE (slimmed chain, no bodies)
+    BG->>BG: verifyCapture + SHA-256 report
+    BG-->>CS: COMPLETE / PARTIAL / UNKNOWN + report
     Popup->>CS: PHERO_TRIGGER_HANDOFF
     CS->>BG: Stream .md chunks (<=512KB) to IDB + metadata to session
-    BG->>Dest: Open tab & attach .md (30s timeout, fallback banner)
+    BG->>Dest: Open tab & attach .md (input -> paste -> drop -> download)
     Dest->>User: Review attached file, then press Send
 ```
 

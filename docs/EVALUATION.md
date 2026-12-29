@@ -57,3 +57,32 @@ This document records automated offline verification results (Vitest unit stress
 | 1000 msgs (normal) | 1000 | 1000 | 100.0% | COMPLETE | API | 18 |
 | 3000 msgs (normal) | 3000 | 3000 | 100.0% | COMPLETE | API | 48 |
 | 200 msgs (flaky 429) | 200 | 200 | 100.0% | COMPLETE | API | 3 |
+
+## 5. Offline Continuation-Quality Harness & Live Protocol (v0.7.0)
+
+Run the offline harness against any exported `.md` conversation (zero network calls):
+
+```bash
+node scripts/eval-continuation.mjs --md path/to/phero-export.md --entities "keyTerm1,keyTerm2,decisionX" --dest claude
+# Optional JSON output or multi-part input:
+node scripts/eval-continuation.mjs --md part-01.md --md part-02.md --entities-file entities.json --dest gemini --json
+```
+
+Proxy metrics computed automatically:
+- **Message coverage (%):** Share of parsed turns whose opening probe appears in the rendered handoff parts.
+- **Order preserved:** Whether probes appear monotonically in chronological order across parts.
+- **Key-entity recall (%):** Share of user-supplied ground-truth terms present in the handoff prompt + parts.
+- **Estimated tokens per part:** Rough `ceil(chars / 4)` budget estimate for planning uploads.
+
+### Manual Live Evaluation Protocol (Claude / Gemini)
+1. Pick 3 conversations: short (~20 turns), medium (~100 turns), and long (500+ turns with middle-of-chat constraints/decisions).
+2. Run `eval-continuation.mjs` with 5–10 ground-truth entities spanning the beginning, **middle**, and end of each thread.
+3. Hand off to real Claude and Gemini web tabs (never auto-sending); inspect attached file order and prompt.
+4. Ask 3 probe questions targeting (a) an early constraint, (b) a mid-conversation decision ("lost-in-the-middle" test), and (c) the latest unresolved item.
+5. Record scores below:
+
+| Date | Source → Dest | Turns | Parts | Est. Tokens | Early Recall | Middle Recall | Latest Recall | Code Preserved? | Notes |
+| --- | --- | ---: | ---: | ---: | --- | --- | --- | --- | --- |
+| _TBD_ | ChatGPT → Claude | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | |
+| _TBD_ | ChatGPT → Gemini | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | |
+| _TBD_ | Claude → Gemini | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | |
