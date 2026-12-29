@@ -8,6 +8,7 @@ import {
   parseGeminiBatchResponse,
   parseGeminiBatchEnvelope
 } from '@/adapters/gemini/rpc-capture.js';
+import { GeminiCaptureStrategy } from '@/adapters/gemini/capture.js';
 import { DEFAULT_SETTINGS } from '@/core/storage/settings.js';
 
 describe('Gemini capture contract & experimental RPC', () => {
@@ -234,5 +235,61 @@ describe('Gemini capture contract & experimental RPC', () => {
       maxScrollAttempts: 3
     });
     expect(partialRes.completeness).toBe('PARTIAL');
+  });
+
+  it('covers GeminiCaptureStrategy fallback selectors, beginning proofs, quiet-top, disconnected scrollUp, and waitForNewMessages', async () => {
+    const strategy = new GeminiCaptureStrategy();
+
+    // Fallback when turns lack data-turn-id attributes
+    const fallbackDom = new JSDOM(
+      `<html><body>
+        <user-query><p>First user</p></user-query>
+        <user-query><p>Second user</p></user-query>
+        <model-response><message-content><p>First reply</p></message-content></model-response>
+      </body></html>`,
+      { url: 'https://gemini.google.com/app/fallback-test' }
+    );
+    const fbMsgs = strategy.captureCurrentVisibleMessages(fallbackDom.window.document);
+    expect(fbMsgs.map(m => m.id)).toEqual([
+      'turn-fallback-1',
+      'turn-fallback-2',
+      'turn-fallback-3'
+    ]);
+
+    // hasProvenBeginningMarker via knownFirstMessageId
+    expect(strategy.hasProvenBeginningMarker(fallbackDom.window.document, fbMsgs, 'turn-fallback-1')).toBe(true);
+    expect(strategy.hasProvenBeginningMarker(fallbackDom.window.document, fbMsgs, 'missing-id')).toBe(false);
+
+    // hasLoadMoreControl catches malformed querySelector errors
+    const badDoc = { querySelector: () => { throw new Error('bad selector'); } };
+    expect(strategy.hasLoadMoreControl(badDoc)).toBe(false);
+
+    // isAtBeginning requires quietTopMs on scrollable infinite-scroller without beginning marker
+    const scrollerDom = new JSDOM(
+      `<html><body><infinite-scroller id="s"><conversation-turn data-test-id="x"><user-query><p>Hi</p></user-query></conversation-turn></infinite-scroller></body></html>`
+    );
+    const sDoc = scrollerDom.window.document;
+    const sEl = sDoc.getElementById('s');
+    Object.defineProperty(sEl, 'scrollHeight', { value: 1200, configurable: true });
+    Object.defineProperty(sEl, 'clientHeight', { value: 500, configurable: true });
+    Object.defineProperty(sEl, 'scrollTop', { value: 200, writable: true, configurable: true });
+    expect(strategy.isAtBeginning(sDoc, [], {})).toBe(false);
+
+    sEl.scrollTop = 0;
+    expect(strategy.isAtBeginning(sDoc, [], {})).toBe(false);
+    expect(strategy.isAtBeginning(sDoc, [], { quietTopElapsedMs: 1000, quietTopMs: 60000 })).toBe(false);
+    expect(strategy.isAtBeginning(sDoc, [], { quietTopElapsedMs: 60000, quietTopMs: 60000 })).toBe(true);
+
+    // Simple non-scrollable doc without markers is at beginning
+    const flatDom = new JSDOM(`<html><body><main><p>Empty</p></main></body></html>`);
+    expect(strategy.isAtBeginning(flatDom.window.document, [], {})).toBe(true);
+
+    // scrollUp re-resolves when container is disconnected
+    const detached = sDoc.createElement('div');
+    await strategy.scrollUp(detached, sDoc);
+
+    // waitForNewMessages resolves cleanly
+    const progressed = await strategy.waitForNewMessages(sDoc, 'x..x', 20, { container: sEl });
+    expect(typeof progressed).toBe('boolean');
   });
 });

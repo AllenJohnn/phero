@@ -11,7 +11,10 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text-summary', 'json-summary'],
       include: ['src/**/*.{js,jsx}'],
-      exclude: ['src/ui/icons/**']
+      exclude: ['src/ui/icons/**'],
+      thresholds: {
+        lines: 79
+      }
     }
   },
   resolve: {
