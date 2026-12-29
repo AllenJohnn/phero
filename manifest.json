@@ -60,7 +60,8 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "fonts/InterVariable-Latin.woff2"
+        "fonts/InterVariable-Latin.woff2",
+        "chunks/*.js"
       ],
       "matches": [
         "https://chatgpt.com/*",

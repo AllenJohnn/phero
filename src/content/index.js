@@ -1,5 +1,4 @@
-import { AdapterRegistry } from '../adapters/registry.js';
-import { resetDiagnostics } from '../adapters/chatgpt/diagnostics.js';
+import { findContentAdapterMetaByUrl, loadContentAdapter } from './content-adapters.js';
 import { extractChatGPTConversationId } from '../adapters/chatgpt/api-constants.js';
 import { mountFloatingPill } from '../ui/floating-action/mount.js';
 import { InjectionCoordinator } from './injection-coordinator.js';
@@ -41,12 +40,9 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
 
 Logger.info('PHERO content script loaded on page', { href: window.location.href });
 const currentUrl = new URL(window.location.href);
-const initialAdapter = AdapterRegistry.getInstance().findAdapterByUrl(currentUrl);
-if (initialAdapter?.startDiagnostics) {
-  initialAdapter.startDiagnostics(document);
-}
-if (initialAdapter?.id) {
-  setTimeout(() => observeFirstTurnMount(initialAdapter.id), 400);
+const initialAdapterMeta = findContentAdapterMetaByUrl(currentUrl);
+if (initialAdapterMeta?.id) {
+  setTimeout(() => observeFirstTurnMount(initialAdapterMeta.id), 400);
 }
 
 let activeCaptureController = null;
@@ -74,7 +70,6 @@ function handleOrphanedContext() {
   activeHandoffController?.abort();
   activeHandoffController = null;
   try { stopFirstTurnObserver(); } catch {}
-  try { resetDiagnostics(); } catch {}
   try {
     if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
       chrome.storage.onChanged.removeListener(handleStorageChanged);
@@ -94,7 +89,6 @@ function cleanupOnUnload() {
     lifecycleIntervalId = null;
   }
   try { stopFirstTurnObserver(); } catch {}
-  try { resetDiagnostics(); } catch {}
   if (currentUnmount) {
     try { currentUnmount(); } catch {}
     currentUnmount = null;
@@ -242,8 +236,8 @@ function initialize(forceRemount = false) {
     handleOrphanedContext();
     return;
   }
-  const adapter = AdapterRegistry.getInstance().findAdapterByUrl(new URL(window.location.href));
-  if (!adapter) {
+  const adapterMeta = findContentAdapterMetaByUrl(new URL(window.location.href));
+  if (!adapterMeta) {
     if (currentProviderId) {
       if (currentUnmount) {
         currentUnmount();
@@ -254,15 +248,17 @@ function initialize(forceRemount = false) {
     return;
   }
   const host = document.getElementById('phero-floating-host');
-  if (forceRemount || !host || currentProviderId !== adapter.id) {
+  if (forceRemount || !host || currentProviderId !== adapterMeta.id) {
     if (currentUnmount) {
       currentUnmount();
       currentUnmount = null;
     }
-    currentProviderId = adapter.id;
-    currentUnmount = mountFloatingPill(adapter.id);
-    InjectionCoordinator.checkAndPerformInjection(adapter.id);
-    if (adapter.startDiagnostics) adapter.startDiagnostics(document);
+    currentProviderId = adapterMeta.id;
+    currentUnmount = mountFloatingPill(adapterMeta.id);
+    InjectionCoordinator.checkAndPerformInjection(adapterMeta.id);
+    if (process.env.NODE_ENV !== 'production') {
+      loadContentAdapter(adapterMeta.id).then(a => a?.startDiagnostics?.(document)).catch(() => {});
+    }
   }
 }
 

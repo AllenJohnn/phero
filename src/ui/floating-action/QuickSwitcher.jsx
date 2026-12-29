@@ -1,16 +1,15 @@
 import React from 'react';
 import { ClaudeLogo, ChatGPTLogo, GeminiLogo, TransitArrow } from '../icons/index.jsx';
-import { AdapterRegistry } from '../../adapters/registry.js';
+import { getContentAdapterMeta } from '../../content/content-adapters.js';
 
 export const QuickSwitcher = ({
   sourceProvider,
   onSelectDestination,
   onClose
 }) => {
-  const registry = AdapterRegistry.getInstance();
-  const currentAdapter = registry.getAdapter(sourceProvider);
+  const currentAdapter = getContentAdapterMeta(sourceProvider);
   const destinations = currentAdapter
-    ? currentAdapter.supportedDestinations.map(id => registry.getAdapter(id)).filter(Boolean)
+    ? currentAdapter.supportedDestinations.map(id => getContentAdapterMeta(id)).filter(Boolean)
     : [];
 
   const getIcon = id => {

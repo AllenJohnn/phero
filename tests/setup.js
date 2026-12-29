@@ -3,6 +3,8 @@ import { registerLocalVerifiers } from '../src/core/capture/verifier-client.js';
 import { verifyCapture } from '../src/adapters/chatgpt/completeness.js';
 import { buildVerificationReport } from '../src/adapters/chatgpt/verification-report.js';
 import { verifyClaudeCapture, verifyGeminiCapture } from '../src/core/capture/provider-verifier.js';
+import { registerLocalContentAdapterLoader } from '../src/content/content-adapters.js';
+import { AdapterRegistry } from '../src/adapters/registry.js';
 
 registerLocalVerifiers({
   verifyCapture,
@@ -10,6 +12,8 @@ registerLocalVerifiers({
   verifyClaudeCapture,
   verifyGeminiCapture
 });
+
+registerLocalContentAdapterLoader(async id => AdapterRegistry.getInstance().getAdapter(id));
 
 // JSDOM scroll & matchMedia polyfills (covers both global window and standalone `new JSDOM()` instances)
 import { JSDOM } from 'jsdom';

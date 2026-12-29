@@ -72,6 +72,41 @@ export default defineConfig(({ mode }) => {
           }
         });
 
+        // 2b. Bundle per-host adapter ES module chunks for lazy loading in content.js
+        const adapterEntries = [
+          { name: 'chatgpt', entry: 'src/adapters/chatgpt/index.js', out: 'adapter-chatgpt.js' },
+          { name: 'claude', entry: 'src/adapters/claude/index.js', out: 'adapter-claude.js' },
+          { name: 'gemini', entry: 'src/adapters/gemini/index.js', out: 'adapter-gemini.js' }
+        ];
+        for (const item of adapterEntries) {
+          await build({
+            configFile: false,
+            resolve: {
+              alias: {
+                '@': path.resolve(__dirname, './src')
+              }
+            },
+            define: {
+              'process.env.NODE_ENV': JSON.stringify(nodeEnv)
+            },
+            build: {
+              emptyOutDir: false,
+              outDir: 'dist/chunks',
+              lib: {
+                entry: path.resolve(__dirname, item.entry),
+                name: `PheroAdapter_${item.name}`,
+                formats: ['es'],
+                fileName: () => item.out
+              },
+              rollupOptions: {
+                output: {
+                  inlineDynamicImports: true
+                }
+              }
+            }
+          });
+        }
+
         // 3. Copy manifest.json
         if (existsSync('manifest.json')) {
           copyFileSync('manifest.json', 'dist/manifest.json');

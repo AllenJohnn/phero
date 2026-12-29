@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { AdapterRegistry } from '../../adapters/registry.js';
+import { getContentAdapterMeta, loadContentAdapter } from '../../content/content-adapters.js';
 import { prepareHandoffPreviewViaBg, launchPreparedHandoffViaBg } from '../../content/handoff-bg-client.js';
 import { getSettings, getDeliveryModePreference } from '../../core/storage/settings.js';
 import { QuickSwitcher } from './QuickSwitcher.jsx';
@@ -223,8 +223,7 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
       setStatusText('Capturing conversation…');
       setCaptureProgress({ method: sourceProvider === 'chatgpt' ? 'API' : 'DOM', messagesCaptured: 0, elapsed: 0 });
 
-      const registry = AdapterRegistry.getInstance();
-      const adapter = registry.getAdapter(sourceProvider);
+      const adapter = await loadContentAdapter(sourceProvider);
       if (!adapter) {
         throw new Error(`Source provider adapter not found: ${sourceProvider}`);
       }
@@ -301,7 +300,7 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
       setPreparedArtifacts(preview);
 
       setStatus('opening_destination');
-      const destAdapter = registry.getAdapter(destination);
+      const destAdapter = getContentAdapterMeta(destination);
       const destName = destAdapter ? destAdapter.name : 'destination';
       setStatusText(`Opening ${destName}…`);
 

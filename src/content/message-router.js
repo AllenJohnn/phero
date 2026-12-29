@@ -1,4 +1,4 @@
-import { AdapterRegistry } from '../adapters/registry.js';
+import { findContentAdapterMetaByUrl, loadContentAdapter } from './content-adapters.js';
 import { Logger } from '../shared/logger.js';
 import { getSettings } from '../core/storage/settings.js';
 import { checkSelectorHealth, getTurnElementsForProvider } from '../shared/selector-health.js';
@@ -26,9 +26,8 @@ export function createContentMessageHandler({
       sendResponse({ success: false, orphaned: true, error: 'Extension context invalidated. Reload this tab.' });
       return false;
     }
-    const registry = AdapterRegistry.getInstance();
-    const adapter = registry.findAdapterByUrl(new URL(window.location.href));
-    if (!adapter) {
+    const adapterMeta = findContentAdapterMetaByUrl(new URL(window.location.href));
+    if (!adapterMeta) {
       if (message.type === 'PHERO_CHECK_STATE' || message.type === 'PHERO_TRIGGER_HANDOFF') {
         sendResponse({ error: 'No active provider' });
       }
@@ -37,12 +36,13 @@ export function createContentMessageHandler({
     if (message.type === 'PHERO_CHECK_STATE') {
       (async () => {
         try {
+          const adapter = await loadContentAdapter(adapterMeta.id);
           const state = await adapter.detectState(document);
-          sendResponse({ type: 'PHERO_STATE_RESPONSE', providerId: adapter.id, state });
+          sendResponse({ type: 'PHERO_STATE_RESPONSE', providerId: adapterMeta.id, state });
         } catch {
           sendResponse({
             type: 'PHERO_STATE_RESPONSE',
-            providerId: adapter.id,
+            providerId: adapterMeta.id,
             state: { isAvailable: false, isInConversation: false }
           });
         }
@@ -51,7 +51,7 @@ export function createContentMessageHandler({
     }
     if (message.type === 'PHERO_CHECK_SELECTOR_HEALTH') {
       try {
-        const health = runBackgroundSelectorHealth(adapter.id) || checkSelectorHealth(document, adapter.id, { settledMs: Date.now() - scriptLoadedAt });
+        const health = runBackgroundSelectorHealth(adapterMeta.id) || checkSelectorHealth(document, adapterMeta.id, { settledMs: Date.now() - scriptLoadedAt });
         sendResponse({ success: true, health });
       } catch (err) {
         sendResponse({ success: false, error: err instanceof Error ? err.message : 'Selector health check failed' });
@@ -65,12 +65,12 @@ export function createContentMessageHandler({
       }
       (async () => {
         try {
-          const turns = getTurnElementsForProvider(document, adapter.id);
+          const turns = getTurnElementsForProvider(document, adapterMeta.id);
           const sample = {
-            providerId: adapter.id,
+            providerId: adapterMeta.id,
             recordedAt: new Date().toISOString(),
             apiSample: getLastSanitizedApiSample(),
-            domSample: sanitizeDomTurnMarkup(document, adapter.id, turns)
+            domSample: sanitizeDomTurnMarkup(document, adapterMeta.id, turns)
           };
           await chrome.storage?.local?.set?.({ phero_dev_recorded_sample: sample });
           sendResponse({ success: true, sample });
@@ -99,6 +99,7 @@ export function createContentMessageHandler({
     if (message.type === 'PHERO_CAPTURE_CONVERSATION') {
       (async () => {
         try {
+          const adapter = await loadContentAdapter(adapterMeta.id);
           const extraction = await runCaptureWithProgress(adapter, { resumeFromCache: Boolean(message.resumeFromCache) });
           if (!extraction || extraction.conversation.messages.length === 0) {
             sendResponse({ success: false, error: 'No conversation messages detected on page.' });
@@ -160,6 +161,7 @@ export function createContentMessageHandler({
     if (message.type === 'PHERO_TRIGGER_HANDOFF') {
       (async () => {
         try {
+          const adapter = await loadContentAdapter(adapterMeta.id);
           const res = await executeHandoff(adapter, message.destinationProvider, {
             useCached: Boolean(message.useCached),
             deliveryMode: message.deliveryMode,
@@ -189,7 +191,7 @@ export function createContentMessageHandler({
       (async () => {
         try {
           const cached = getLastCapturedExtraction();
-          const extraction = (message.useCached && cached) ? cached : await runCaptureWithProgress(adapter);
+          const extraction = (message.useCached && cached) ? cached : await runCaptureWithProgress(await loadContentAdapter(adapterMeta.id));
           const settings = await getSettings().catch(() => ({}));
           const filenames = await downloadConversationAsMarkdownViaBg(document, extraction, settings.partSizeBytes);
           sendResponse({ success: true, filenames });
@@ -204,7 +206,7 @@ export function createContentMessageHandler({
       (async () => {
         try {
           const cached = getLastCapturedExtraction();
-          const extraction = (message.useCached && cached) ? cached : await runCaptureWithProgress(adapter);
+          const extraction = (message.useCached && cached) ? cached : await runCaptureWithProgress(await loadContentAdapter(adapterMeta.id));
           const filename = downloadConversationAsJsonLocal(document, extraction);
           sendResponse({ success: true, filename });
         } catch (err) {

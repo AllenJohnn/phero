@@ -1,4 +1,4 @@
-import { AdapterRegistry } from '../adapters/registry.js';
+import { getContentAdapterMeta, loadContentAdapter } from './content-adapters.js';
 import { Logger } from '../shared/logger.js';
 import { fetchChunkedMarkdownParts, HANDOFF_FETCH_TIMEOUT_MS } from '../core/storage/handoff-transport.js';
 import { attachMarkdownFiles, triggerMarkdownDownloads } from '../shared/file-attach.js';
@@ -93,8 +93,7 @@ export class InjectionCoordinator {
       Logger.info('Found pending handoff, starting injection pipeline', {
         handoffId: handoff.handoffId
       });
-      const registry = AdapterRegistry.getInstance();
-      const adapter = registry.getAdapter(destinationProvider);
+      const adapter = await loadContentAdapter(destinationProvider);
       if (!adapter) {
         throw new Error(`No adapter found for destination: ${destinationProvider}`);
       }
@@ -256,7 +255,7 @@ export class InjectionCoordinator {
       const fallbackHandoff = handoff
         ? { ...handoff, destinationProvider: handoff.destinationProvider || destinationProvider, continuationPrompt: promptToInsert || handoff.continuationPrompt || handoff.shortPrompt || '' }
         : { destinationProvider, continuationPrompt: promptToInsert || '' };
-      const destAdapter = AdapterRegistry.getInstance().getAdapter(destinationProvider);
+      const destAdapter = getContentAdapterMeta(destinationProvider);
       const destName = destAdapter ? destAdapter.name : destinationProvider;
       const errDetail = err instanceof Error ? err.message : String(err || 'Unknown error');
       const warningText = downloaded
@@ -324,7 +323,7 @@ export class InjectionCoordinator {
     const shadow = host.attachShadow({
       mode: 'open'
     });
-    const destAdapter = AdapterRegistry.getInstance().getAdapter(handoff.destinationProvider);
+    const destAdapter = getContentAdapterMeta(handoff.destinationProvider);
     const destName = destAdapter ? destAdapter.name : handoff.destinationProvider;
     const isWarning = variant === 'warning';
     const bg = isWarning ? 'var(--phero-warn-bg)' : 'var(--phero-danger-bg)';
