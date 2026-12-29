@@ -1,6 +1,8 @@
 import { Logger } from './logger.js';
 
 export const DEFAULT_CHIP_VERIFY_TIMEOUT_MS = 6000;
+export const FALLBACK_CHIP_VERIFY_TIMEOUT_MS = 1500;
+export const CHIP_POLL_INTERVAL_MS = 100;
 
 const attachedFilenamesByDoc = new WeakMap();
 
@@ -100,12 +102,14 @@ export function waitForAttachmentChips(doc, chipSelectors = [], filenames = [], 
 
     let settled = false;
     let timer = null;
+    let pollTimer = null;
     let observer = null;
 
     const finish = ok => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
+      if (pollTimer) clearInterval(pollTimer);
       if (observer) observer.disconnect();
       resolve(ok);
     };
@@ -116,6 +120,13 @@ export function waitForAttachmentChips(doc, chipSelectors = [], filenames = [], 
         if (check()) finish(true);
       });
       observer.observe(doc.body, { childList: true, subtree: true, attributes: true });
+    }
+
+    // Short-interval poll catches chips rendered outside observed subtrees/mutations
+    if (timeoutMs >= CHIP_POLL_INTERVAL_MS) {
+      pollTimer = setInterval(() => {
+        if (check()) finish(true);
+      }, CHIP_POLL_INTERVAL_MS);
     }
 
     timer = setTimeout(() => finish(check()), timeoutMs);
@@ -234,8 +245,18 @@ export async function attachMarkdownFiles(doc, parts = [], selectorConfig = {}, 
 
   const {
     verifyTimeoutMs = DEFAULT_CHIP_VERIFY_TIMEOUT_MS,
+    fallbackVerifyTimeoutMs = Math.min(verifyTimeoutMs, FALLBACK_CHIP_VERIFY_TIMEOUT_MS),
     attachButtonWaitMs = 500
   } = options;
+
+  let primaryAttempted = false;
+  const nextVerifyTimeout = () => {
+    if (!primaryAttempted) {
+      primaryAttempted = true;
+      return verifyTimeoutMs;
+    }
+    return fallbackVerifyTimeoutMs;
+  };
 
   const sessionSet = getSessionAttachedSet(doc);
   const requestedFilenames = parts.map(p => p.filename || 'conversation.md');
@@ -279,7 +300,7 @@ export async function attachMarkdownFiles(doc, parts = [], selectorConfig = {}, 
     }
     fileInput.dispatchEvent(new Win.Event('input', { bubbles: true }));
     fileInput.dispatchEvent(new Win.Event('change', { bubbles: true }));
-    let ok = await waitForAttachmentChips(doc, chipSelectors, filenames, baselineCount, verifyTimeoutMs);
+    let ok = await waitForAttachmentChips(doc, chipSelectors, filenames, baselineCount, nextVerifyTimeout());
     if (!ok) {
       // Do not immediately fall through after dispatching change: re-check baseline once.
       await Promise.resolve();
@@ -298,7 +319,7 @@ export async function attachMarkdownFiles(doc, parts = [], selectorConfig = {}, 
     composer.focus?.();
     const dt = buildDataTransfer(doc, files);
     dispatchClipboardPaste(doc, composer, dt);
-    const ok = await waitForAttachmentChips(doc, chipSelectors, filenames, baselineCount, verifyTimeoutMs);
+    const ok = await waitForAttachmentChips(doc, chipSelectors, filenames, baselineCount, nextVerifyTimeout());
     if (ok) {
       markAttached();
       Logger.info('Attached markdown file(s) via paste event', { count: files.length });
@@ -311,7 +332,7 @@ export async function attachMarkdownFiles(doc, parts = [], selectorConfig = {}, 
   if (dropzone) {
     const dt = buildDataTransfer(doc, files);
     dispatchDragDrop(doc, dropzone, dt);
-    const ok = await waitForAttachmentChips(doc, chipSelectors, filenames, baselineCount, verifyTimeoutMs);
+    const ok = await waitForAttachmentChips(doc, chipSelectors, filenames, baselineCount, nextVerifyTimeout());
     if (ok) {
       markAttached();
       Logger.info('Attached markdown file(s) via drag-and-drop', { count: files.length });

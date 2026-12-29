@@ -198,4 +198,43 @@ describe('Destination File Attach Flow', () => {
     });
     expect(changeSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('bounds worst-case no-chip latency to 9s (with input) and 7.5s (without input), half the old 18s ceiling', async () => {
+    vi.useFakeTimers();
+    try {
+      const domWithInput = new JSDOM('<html><body><input type="file" /><div class="ProseMirror" contenteditable="true"></div></body></html>');
+      const d1 = domWithInput.window.document;
+      const origCreate = domWithInput.window.URL.createObjectURL;
+      const origRevoke = domWithInput.window.URL.revokeObjectURL;
+      domWithInput.window.URL.createObjectURL = vi.fn(() => 'blob:mock-1');
+      domWithInput.window.URL.revokeObjectURL = vi.fn();
+      const clickSpy1 = vi.spyOn(domWithInput.window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+      let settled1 = false;
+      const p1 = attachMarkdownFiles(d1, parts, CLAUDE_ATTACHMENT_CONFIG).then(r => { settled1 = true; return r; });
+      await vi.advanceTimersByTimeAsync(9050);
+      expect(settled1).toBe(true);
+      const r1 = await p1;
+      expect(r1).toMatchObject({ attached: false, method: 'download' });
+      clickSpy1.mockRestore();
+      domWithInput.window.URL.createObjectURL = origCreate;
+      domWithInput.window.URL.revokeObjectURL = origRevoke;
+
+      const domNoInput = new JSDOM('<html><body><div class="ProseMirror" contenteditable="true"></div></body></html>');
+      const d2 = domNoInput.window.document;
+      domNoInput.window.URL.createObjectURL = vi.fn(() => 'blob:mock-2');
+      domNoInput.window.URL.revokeObjectURL = vi.fn();
+      const clickSpy2 = vi.spyOn(domNoInput.window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+      let settled2 = false;
+      const p2 = attachMarkdownFiles(d2, parts, CLAUDE_ATTACHMENT_CONFIG).then(r => { settled2 = true; return r; });
+      await vi.advanceTimersByTimeAsync(7550);
+      expect(settled2).toBe(true);
+      const r2 = await p2;
+      expect(r2).toMatchObject({ attached: false, method: 'download' });
+      clickSpy2.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
