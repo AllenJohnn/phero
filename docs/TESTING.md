@@ -52,7 +52,16 @@ Switched `manifest.json` `content_scripts[0].run_at` from `"document_start"` to 
 - `axe-core` (dark & light, WCAG 2A/2AA), keyboard (`Tab` focus + `Escape` close), and responsive layout overlap (`360`/`768`/`1280px`) checks run on **every OS**.
 - To switch canonical baselines to Linux: regenerate with `npm run test:e2e:update -- tests/e2e/a11y-and-layout.spec.js` inside Linux (e.g. `mcr.microsoft.com/playwright` Docker image or WSL with Node + Chromium deps installed), update `VISUAL_BASELINE_PLATFORM` in `tests/e2e/a11y-and-layout.spec.js` to `'linux'`, and commit the updated PNGs under `tests/e2e/a11y-and-layout.spec.js-snapshots/`.
 
-## Current Verified Counts (v0.5.1)
+## Mutation Testing Summary (StrykerJS + Vitest Runner, v0.7.0)
+Configured in `stryker.config.json` + `vitest.stryker.config.js` (scoped to `src/adapters/chatgpt/completeness.js`, `src/adapters/chatgpt/api-pagination.js`, `src/core/capture/role-counts.js`; `StringLiteral` excluded to focus on decision logic).
+
+| File | Before | After | Killed / Survived / No Cov | Notes |
+| --- | ---: | ---: | --- | --- |
+| `src/core/capture/role-counts.js` | 57.69% (66.96% cov) | **97.69%** (98.45% cov) | 127 / 2 / 1 | Added `tests/core/role-counts.test.js`; remaining `ArrayDeclaration` defaults are equivalent; `role !== 'tool'` subsequently killed by adding 2nd tool turn |
+| `src/adapters/chatgpt/api-pagination.js` | 62.18% (65.22% cov) | **78.24%** (78.65% cov) | 151 / 41 / 1 | Added `tests/adapters/api-pagination.test.js`; remaining survivors are mostly defensive `OptionalChaining` guards caught by `try/catch` |
+| `src/adapters/chatgpt/completeness.js` | _Not completed on Windows_ | _Deferred to Linux_ | — | Initial combined run (`1,212` mutants) hung on Windows Vitest worker teardown; covered by 16 unit + 400 `fast-check` property runs + 200 chaos runs |
+
+## Current Verified Counts (v0.7.0 — in progress)
 - `npm test`: **71 test files, 303 tests passing** (100% passing on Windows).
 - `npm run test:e2e`: **26/26 Playwright E2E tests passing** (without `"tabs"` permission, `run_at: "document_idle"`).
 - `npm run eval`: 100.0% COMPLETE across 50, 200, 1000, 3000 messages and flaky 429.

@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "vitest",
+  "vitest": {
+    "configFile": "vitest.stryker.config.js",
+    "related": false
+  },
+  "mutate": [
+    "src/adapters/chatgpt/completeness.js",
+    "src/adapters/chatgpt/api-pagination.js",
+    "src/core/capture/role-counts.js"
+  ],
+  "mutator": {
+    "excludedMutations": [
+      "StringLiteral"
+    ]
+  },
+  "coverageAnalysis": "perTest",
+  "ignoreStatic": true,
+  "reporters": [
+    "clear-text",
+    "json"
+  ],
+  "jsonReporter": {
+    "fileName": "reports/mutation/mutation.json"
+  },
+  "timeoutMS": 5000,
+  "timeoutFactor": 1.5,
+  "concurrency": 4,
+  "cleanTempDir": "always",
+  "tempDirName": ".stryker-tmp",
+  "warnings": {
+    "preprocessorErrors": false
+  }
+}
