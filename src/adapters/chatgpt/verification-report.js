@@ -116,7 +116,7 @@ export function buildVerificationReport({
   alternateVersionsCount = 0,
   methodRanges = [],
   method = 'API',
-  pheroVersion = '0.7.0',
+  pheroVersion = '0.7.1',
   apiStopInfo = null,
   crossCheck = null,
   v2PayloadKeys = null,

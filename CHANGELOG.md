@@ -2,6 +2,20 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.7.1] — 2026-12-29
+
+### Fixed
+- **ChatGPT v2 `HEAD_UNKNOWN` / `CHAIN_UNKNOWN` Verification Deadlock (`api-client.js`, `api-legacy.js`, `api-parsers.js`, `verification-report.js`)**:
+  - Previously, the legacy mapping cross-check ran only when `completeness === 'COMPLETE'`, so v2 paginated payloads lacking parent links stayed deadlocked at `UNKNOWN` (`HEAD_UNKNOWN` / `CHAIN_UNKNOWN`).
+  - Now runs the legacy cross-check on `HEAD_UNKNOWN` / `CHAIN_UNKNOWN` (and on demand via `forceCrossCheck: true`), upgrading to `COMPLETE` only when the legacy mapping reaches a root, tail matches `current_node`, and the full ordered visible message SHA-256 hash list matches identically.
+  - Emits `LEGACY_CROSS_CHECK` in every verification report (`pass`, `unknown` with reason such as `HTTP_404` / `HTTP_413_LENGTH_EXCEEDED`, or `fail` `LEGACY_MISMATCH`) plus key-name-only `v2PayloadKeys` (`oldestMessageKeys`, `newestMessageKeys`, `pageInfoKeys`).
+  - Maps alternative parent link field names (`parent`, `parent_id`, `parentId`, `previous_node`, `prev_node_id`, `parent_message_id`, `parent_message_uuid`) in `api-parsers.js`.
+- **Virtualized `COUNT_CONSISTENCY` (`completeness.js`)**: Reports `pass` with `info: true` (instead of `unknown`) when captured visible turns exceed currently mounted DOM turns.
+- **Unified Counts Across Surfaces (`verification-report.js`, `markdown-renderer.js`, `api-client.js`, `CaptureSummaryCard.jsx`)**: Aligns `visibleTurns`, `user`, `assistant`, `hidden`, `tool`, `system`, `totalRaw`, `messageCount`, and `methodRanges.count`, moving `renderedInMarkdown` exclusively into Details.
+
+### Added
+- **Plain-English `UNKNOWN` Copy & On-Demand `Run full check` (`error-helper.js`, `CaptureSummaryCard.jsx`, `Popup.jsx`, `content/index.js`, `message-router.js`)**: Displays `"Could not confirm the oldest message is the start of the chat."` for `HEAD_UNKNOWN` and offers a **Run full check** button triggering `forceCrossCheck: true`.
+
 ## [0.7.0] — 2026-12-29
 
 ### Added
