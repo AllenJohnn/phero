@@ -62,3 +62,21 @@ Measured back-to-back in identical headless Chromium with 3 trials each (median 
 | `dist/content.js` | 219,523 B | **223,488 B** | Budget `331,279 B` (**107.8 KB headroom**) |
 | `dist/background.js` | 242,864 B | **254,058 B** | Budget `260,000 B` (**5.9 KB headroom**) |
 | `dist/assets/popup-*.js` | 358,355 B | **370,642 B** | Budget `420,000 B` (**49.4 KB headroom**) |
+
+## v0.8.0 Lean Release Measurements (2026-12-30)
+
+Measured on Node v24.11.0 / headless Chromium (Windows, production build `npm run build`, mocked local routes):
+
+| Metric | Before (v0.7.4) | After (v0.8.0) | Delta / Notes |
+| --- | ---: | ---: | --- |
+| `dist/assets/popup-*.js` | 378,150 B | **195,622 B** | **-48.3%** (`AdapterRegistry` & `handoff-launcher` removed; `OptionsPanel` lazy-loaded at 6,579 B) |
+| `dist/content.js` | 224,150 B | **216,368 B** | **-3.5%** (`FloatingPill` trimmed 547→188 lines, `QuickSwitcher` deleted) |
+| `dist/background.js` | 87,518 B | **86,190 B** | **-1.5%** (**< 100 KB**; down from 254,058 B in v0.7.2) |
+| `dist/chunks/adapter-chatgpt.js` | 128,598 B | **128,325 B** | Lazy ES chunk (ChatGPT only) |
+| `dist/chunks/adapter-claude.js` | 64,314 B | **64,314 B** | Lazy ES chunk (Claude only) |
+| `dist/chunks/adapter-gemini.js` | 57,742 B | **57,742 B** | Lazy ES chunk (Gemini only) |
+| Popup open → interactive (`No conversation open`) | 122 ms (`#root > *`, v0.6.0) | **194 ms median** (146, 194, 395 ms; full async `initPopup`) | Waits for `getSettings()` + `chrome.tabs.query()` completion; no blocking heavy imports |
+| 632-raw v2 chat (3 pages, cold call) | 65.1 ms (warm, v0.7.2) | **89.8 ms** (cold first call; shown=294, `COMPLETE`) | Fast path, zero legacy calls |
+| 973-raw v2 chat (7 pages, warm) | — | **25.8 ms** (shown=768, `COMPLETE`, 26 KB `.md`) | Fast path, placeholder handling + drop ledger enabled |
+| 10,000-msg parse + markdown stream | — | **119.4 ms**, **+7.63 MB** heap delta | Streams `563 KB` `.md` with bounded memory |
+
