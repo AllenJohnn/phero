@@ -54,12 +54,14 @@ export function renderMessageBlocksToMarkdown(blocks = []) {
         return `${fence}${lang}\n${code}\n${fence}`;
       }
       if (block.type === 'image') {
-        const label = block.alt || block.name || 'image';
-        return `[Image: ${label}]`;
+        if (block.placeholder) return block.placeholder;
+        const label = block.alt || block.name;
+        return label ? `[Image: ${label}]` : '[Image attached]';
       }
       if (block.type === 'file') {
-        const label = block.name || 'attached_file';
-        return `[File: ${label}]`;
+        if (block.placeholder) return block.placeholder;
+        const label = block.name;
+        return label ? `[File: ${label}]` : '[File attached]';
       }
       return escapeUntrustedBoundaries(String(block.text || '').trim());
     })

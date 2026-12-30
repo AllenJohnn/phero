@@ -57,46 +57,145 @@ export function shouldIncludeRawMessage(msg, options = {}) {
 
 export function extractChatGPTMessageBlocks(msg) {
   const content = msg?.content;
-  if (!content) return [];
-
   const blocks = [];
-  const contentType = content.content_type || 'text';
+  const contentType = (typeof content?.content_type === 'string' && content.content_type.trim())
+    ? content.content_type.trim()
+    : 'text';
+  const authorRole = msg?.author?.role || msg?.role || 'assistant';
+  const isAssistant = authorRole === 'assistant';
+  const isTool = authorRole === 'tool';
+  const isGeneratedContext = Boolean(msg?.metadata?.dalle || contentType === 'image_gen' || contentType === 'dalle');
 
-  if (Array.isArray(content.parts)) {
+  if (Array.isArray(content?.parts)) {
     for (const part of content.parts) {
       if (typeof part === 'string') {
         blocks.push(...splitMarkdownBlocks(part));
       } else if (part && typeof part === 'object') {
-        if (part.content_type === 'image_asset_pointer' || part.asset_pointer) {
-          const alt = part.metadata?.dalle?.prompt || part.alt || 'image';
+        const partType = typeof part.content_type === 'string' ? part.content_type.trim() : '';
+        if (partType === 'audio_asset_pointer' || partType === 'real_time_user_audio_video_asset_pointer') {
+          blocks.push({ type: 'text', text: '[Audio attached]' });
+        } else if (partType === 'video_asset_pointer') {
+          blocks.push({ type: 'text', text: '[Video attached]' });
+        } else if (partType === 'audio_transcription') {
+          if (typeof part.text === 'string' && part.text.trim()) {
+            blocks.push(...splitMarkdownBlocks(part.text));
+          } else {
+            blocks.push({ type: 'text', text: '[Audio transcript]' });
+          }
+        } else if (partType === 'image_asset_pointer' || part.asset_pointer) {
+          const dallePrompt = part.metadata?.dalle?.prompt;
+          const explicitAlt = part.alt || dallePrompt;
           const url = part.asset_pointer || part.url || '';
           const id = part.id || part.asset_pointer || undefined;
-          blocks.push({ type: 'image', url, alt, ...(id ? { id } : {}) });
-        } else if (part.content_type === 'file') {
-          const name = part.name || part.filename || 'file';
+          const isGenerated = isAssistant || isGeneratedContext || Boolean(part.metadata?.dalle);
+          if (explicitAlt) {
+            if (isGenerated && !part.alt && dallePrompt) {
+              blocks.push({
+                type: 'image',
+                url,
+                alt: dallePrompt,
+                placeholder: `[Generated image: ${dallePrompt}]`,
+                ...(id ? { id } : {})
+              });
+            } else {
+              blocks.push({ type: 'image', url, alt: explicitAlt, ...(id ? { id } : {}) });
+            }
+          } else if (isGenerated) {
+            blocks.push({
+              type: 'image',
+              url,
+              alt: 'Generated image',
+              placeholder: '[Generated image]',
+              ...(id ? { id } : {})
+            });
+          } else {
+            blocks.push({
+              type: 'image',
+              url,
+              alt: 'Image attached',
+              placeholder: '[Image attached]',
+              ...(id ? { id } : {})
+            });
+          }
+        } else if (partType === 'file') {
+          const name = part.name || part.filename;
           const id = part.id || part.file_id || undefined;
-          blocks.push({ type: 'file', name, ...(id ? { id } : {}) });
+          if (name) {
+            blocks.push({ type: 'file', name, ...(id ? { id } : {}) });
+          } else {
+            blocks.push({
+              type: 'file',
+              name: 'attachment',
+              placeholder: '[File attached]',
+              ...(id ? { id } : {})
+            });
+          }
         } else if (typeof part.text === 'string' && part.text.trim()) {
           blocks.push(...splitMarkdownBlocks(part.text));
+        } else if (partType === 'tether_quote' || partType === 'tether_browsing_display' || partType === 'sonic_webpage') {
+          const title = typeof part.title === 'string' && part.title.trim() ? part.title.trim() : '';
+          blocks.push({ type: 'text', text: title ? `[Web browsing output: ${title}]` : '[Web browsing output]' });
+        } else {
+          blocks.push({ type: 'text', text: partType ? `[Non-text content: ${partType}]` : '[Non-text content]' });
         }
       }
     }
   }
 
   // Handle attachments on metadata if present and not already represented
-  if (Array.isArray(msg.metadata?.attachments)) {
+  if (Array.isArray(msg?.metadata?.attachments)) {
     for (const att of msg.metadata.attachments) {
-      const name = att?.name || att?.filename;
-      if (!name) continue;
-      const id = att?.id || att?.file_id || undefined;
-      const alreadyHasFile = blocks.some(b => b.type === 'file' && (b.name === name || (id && b.id === id)));
-      if (!alreadyHasFile) {
-        blocks.push({ type: 'file', name, ...(id ? { id } : {}) });
+      if (!att || typeof att !== 'object') continue;
+      const name = att.name || att.filename || '';
+      const id = att.id || att.file_id || undefined;
+      const mime = String(att.mime_type || att.mimeType || '');
+      const alreadyHasFile = blocks.some(
+        b => (b.type === 'file' || b.type === 'image') && ((name && b.name === name) || (id && b.id === id))
+      );
+      if (alreadyHasFile) continue;
+      if (!name && /^image\//i.test(mime)) {
+        blocks.push({
+          type: 'image',
+          url: '',
+          alt: 'Image attached',
+          placeholder: '[Image attached]',
+          ...(id ? { id } : {})
+        });
+      } else if (name) {
+        blocks.push({
+          type: 'file',
+          name,
+          placeholder: `[File attached: ${name}]`,
+          ...(id ? { id } : {})
+        });
+      } else {
+        blocks.push({
+          type: 'file',
+          name: 'attachment',
+          placeholder: '[File attached]',
+          ...(id ? { id } : {})
+        });
       }
     }
   }
 
-  if (typeof content.text === 'string' && content.text.trim()) {
+  if (Array.isArray(content?.thoughts)) {
+    const summaries = content.thoughts
+      .map(t => (typeof t === 'string' ? t.trim() : (typeof t?.summary === 'string' ? t.summary.trim() : '')))
+      .filter(Boolean);
+    if (summaries.length > 0) {
+      blocks.push({ type: 'text', text: `[Reasoning summary: ${summaries.join(' / ')}]` });
+    } else if (contentType === 'thoughts' && blocks.length === 0) {
+      blocks.push({ type: 'text', text: '[Reasoning summary]' });
+    }
+  }
+
+  if (contentType === 'reasoning_recap' && typeof content?.content === 'string') {
+    const recap = content.content.trim();
+    blocks.push({ type: 'text', text: recap ? `[Reasoning summary: ${recap}]` : '[Reasoning summary]' });
+  }
+
+  if (typeof content?.text === 'string' && content.text.trim()) {
     if (contentType === 'code') {
       blocks.push({
         type: 'code',
@@ -104,12 +203,62 @@ export function extractChatGPTMessageBlocks(msg) {
         code: content.text.trim()
       });
     } else if (contentType === 'execution_output') {
-      blocks.push({
-        type: 'text',
-        text: `[Execution Output]\n${content.text.trim()}`
-      });
+      if (isTool) {
+        blocks.push({
+          type: 'text',
+          text: `[Execution Output]\n${content.text.trim()}`
+        });
+      } else {
+        const lineCount = content.text.trim().split(/\r?\n/).length;
+        blocks.push({
+          type: 'text',
+          text: `[Code output omitted: ${lineCount} ${lineCount === 1 ? 'line' : 'lines'}]`
+        });
+      }
     } else {
       blocks.push(...splitMarkdownBlocks(content.text));
+    }
+  }
+
+  // Fallback placeholders for non-text shown turns so none are silently dropped
+  if (blocks.length === 0) {
+    const docTitle = String(
+      content?.title ||
+      msg?.metadata?.canvas?.title ||
+      msg?.metadata?.textdoc?.name ||
+      msg?.metadata?.textdoc?.title ||
+      msg?.metadata?.canmore?.title ||
+      ''
+    ).trim();
+    if (contentType === 'thoughts' || contentType === 'reasoning_recap') {
+      blocks.push({ type: 'text', text: '[Reasoning summary]' });
+    } else if (
+      contentType === 'canvas' ||
+      contentType === 'textdoc' ||
+      contentType === 'document' ||
+      msg?.metadata?.canvas ||
+      msg?.metadata?.textdoc ||
+      msg?.metadata?.canmore
+    ) {
+      blocks.push({ type: 'text', text: docTitle ? `[Canvas document: ${docTitle}]` : '[Canvas document]' });
+    } else if (contentType === 'code' || contentType === 'execution_output') {
+      blocks.push({ type: 'text', text: '[Code output omitted]' });
+    } else if (contentType === 'image_gen' || contentType === 'dalle' || msg?.metadata?.dalle) {
+      blocks.push({ type: 'image', url: '', alt: 'Generated image', placeholder: '[Generated image]' });
+    } else if (
+      contentType === 'tether_browsing_display' ||
+      contentType === 'tether_quote' ||
+      contentType === 'sonic_webpage'
+    ) {
+      blocks.push({ type: 'text', text: '[Web browsing output]' });
+    } else if (contentType === 'system_error') {
+      blocks.push({ type: 'text', text: '[System error]' });
+    } else if (contentType === 'computer_output') {
+      blocks.push({ type: 'text', text: '[Computer output omitted]' });
+    } else if (contentType === 'multimodal_text') {
+      blocks.push({ type: 'text', text: '[Non-text content: multimodal_text]' });
+    } else if (content && contentType !== 'text' && contentType !== 'user_editable_context') {
+      blocks.push({ type: 'text', text: `[Non-text content: ${contentType}]` });
     }
   }
 
