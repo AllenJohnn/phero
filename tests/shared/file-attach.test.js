@@ -432,4 +432,28 @@ describe('Destination File Attach Flow', () => {
     const r = await attachMarkdownFiles(doc, multi, cfg, { verifyTimeoutMs: 80 });
     expect(r.attached).toBe('unverified');
   });
+
+  it('v0.8.1: keeps innermost chips when a list container also matches chipSelectors (1-file and 2-file)', async () => {
+    const dom = new JSDOM('<html><body><input type="file" multiple /><div data-testid="file-attachment-list"></div></body></html>');
+    const doc = dom.window.document;
+    const list = doc.querySelector('[data-testid="file-attachment-list"]');
+    const input = doc.querySelector('input');
+    input.addEventListener('change', () => {
+      for (const f of Array.from(input.files)) {
+        const chip = doc.createElement('div');
+        chip.setAttribute('data-testid', 'file-attachment-chip');
+        chip.textContent = f.name;
+        list.appendChild(chip);
+      }
+    });
+    const one = await attachMarkdownFiles(doc, [{ filename: 'single.md', content: '# S' }], CLAUDE_ATTACHMENT_CONFIG, { verifyTimeoutMs: 200 });
+    expect(one).toMatchObject({ attached: true, method: 'input' });
+
+    const multi = [
+      { filename: 'part-01-of-02.md', content: '# P1' },
+      { filename: 'part-02-of-02.md', content: '# P2' }
+    ];
+    const r = await attachMarkdownFiles(doc, multi, CLAUDE_ATTACHMENT_CONFIG, { verifyTimeoutMs: 200 });
+    expect(r).toMatchObject({ attached: true, method: 'input' });
+  });
 });

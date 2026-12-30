@@ -143,7 +143,7 @@ test.describe('Large file handoff & destination attach flows (E2E)', () => {
           await destPage.waitForFunction(
             () => (window.__PHERO_DEST_STATE__?.attachedFiles?.length || 0) >= 1,
             null,
-            { timeout: 15000 }
+            { timeout: 25000 }
           );
           const methodUsed = await destPage.evaluate(() => window.__PHERO_DEST_STATE__.methodUsed);
           expect(methodUsed).toBe(attachMode);

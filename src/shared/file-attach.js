@@ -38,8 +38,10 @@ function getAllMatchingChips(doc, chipSelectors = []) {
   if (!chipSelectors.length) return [];
   try {
     const raw = Array.from(doc.querySelectorAll(chipSelectors.join(', ')));
-    // Dedupe nested matches so a single chip matching outer + inner selectors counts once.
-    return raw.filter(el => !raw.some(other => other !== el && other.contains?.(el)));
+    // Dedupe nested matches by keeping innermost elements so list containers
+    // (e.g. [data-testid="file-attachment-list"]) don't shadow child chips,
+    // and outer+inner wrapper pairs for one chip still count as 1.
+    return raw.filter(el => !raw.some(other => other !== el && el.contains?.(other)));
   } catch {
     return [];
   }
@@ -77,20 +79,21 @@ function chipMatchesFilename(combinedLower, filename) {
   return Boolean(partMatch && combinedLower.includes(partMatch[0].toLowerCase()));
 }
 
-function hasNewAttachmentChips(doc, chipSelectors = [], filenames = [], baselineCount = 0) {
+function hasNewAttachmentChips(doc, chipSelectors = [], filenames = [], baselineSet = new Set()) {
   const chips = getAllMatchingChips(doc, chipSelectors);
-  if (chips.length === 0 || chips.length <= baselineCount) return false;
-  if (chips.length >= baselineCount + Math.max(1, filenames.length)) return true;
-  const combinedLower = chips
+  const newChips = chips.filter(el => !baselineSet.has(el));
+  if (newChips.length === 0) return false;
+  if (newChips.length >= Math.max(1, filenames.length)) return true;
+  const combinedLower = newChips
     .map(c => `${c.textContent || ''} ${c.getAttribute('aria-label') || ''} ${c.getAttribute('title') || ''} ${c.getAttribute('data-filename') || ''}`)
     .join(' ')
     .toLowerCase();
   return filenames.every(fn => chipMatchesFilename(combinedLower, fn));
 }
 
-function waitForAttachmentChips(doc, chipSelectors = [], filenames = [], baselineCount = 0, timeoutMs = DEFAULT_CHIP_VERIFY_TIMEOUT_MS) {
+function waitForAttachmentChips(doc, chipSelectors = [], filenames = [], baselineSet = new Set(), timeoutMs = DEFAULT_CHIP_VERIFY_TIMEOUT_MS) {
   return new Promise(resolve => {
-    const check = () => hasNewAttachmentChips(doc, chipSelectors, filenames, baselineCount);
+    const check = () => hasNewAttachmentChips(doc, chipSelectors, filenames, baselineSet);
     if (check()) {
       resolve(true);
       return;
@@ -281,7 +284,7 @@ export async function attachMarkdownFiles(doc, parts = [], selectorConfig = {}, 
 
   const filenames = pendingParts.map(p => p.filename || 'conversation.md');
   const files = buildMarkdownFiles(doc, pendingParts);
-  const baselineCount = existingChips.length;
+  const baselineSet = new Set(existingChips);
   const Win = doc.defaultView || globalThis;
   let dispatched = false;
 
@@ -294,10 +297,10 @@ export async function attachMarkdownFiles(doc, parts = [], selectorConfig = {}, 
   };
 
   const verifyAfterDispatch = async method => {
-    let ok = await waitForAttachmentChips(doc, chipSelectors, filenames, baselineCount, verifyTimeoutMs);
+    let ok = await waitForAttachmentChips(doc, chipSelectors, filenames, baselineSet, verifyTimeoutMs);
     if (!ok) {
       await Promise.resolve();
-      ok = hasNewAttachmentChips(doc, chipSelectors, filenames, baselineCount);
+      ok = hasNewAttachmentChips(doc, chipSelectors, filenames, baselineSet);
     }
     if (ok) {
       session.hadConfirmedChips = true;

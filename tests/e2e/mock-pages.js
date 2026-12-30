@@ -187,7 +187,7 @@ export function buildDestinationMockPageHtml({
   const isGemini = provider === 'gemini';
   const composerHtml = isGemini
     ? `<div class="ql-editor" contenteditable="true" aria-label="Enter a prompt for Gemini"></div>`
-    : `<div class="ProseMirror" contenteditable="true"></div>`;
+    : `<div class="ProseMirror"${attachMode === 'drop' ? '' : ' contenteditable="true"'}></div>`;
 
   const inputHtml =
     attachMode === 'input'
@@ -261,15 +261,14 @@ export function buildDestinationMockPageHtml({
       }
 
       const dropZone = document.querySelector('[data-testid="drop-zone"]') || composer;
-      if (composer && MODE === 'drop') {
-        Object.defineProperty(composer, 'focus', { value() { throw new Error('paste unavailable'); }, configurable: true });
-      }
       if (dropZone && MODE === 'drop') {
         dropZone.addEventListener('drop', e => {
           const files = e.dataTransfer?.files;
           if (files && files.length > 0) {
             e.preventDefault();
             addFiles(files, 'drop');
+            const pm = document.querySelector('.ProseMirror');
+            if (pm) pm.setAttribute('contenteditable', 'true');
           }
         });
       }
