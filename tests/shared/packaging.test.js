@@ -35,9 +35,9 @@ describe('Quality Gates: Packaging & Bundle Size Check', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('package script creates phero-<version>.zip from dist/ without tests, source maps, or .git', () => {
+  it('package script creates phero-v<version>.zip from dist/ without tests, source maps, duplicate assets, or .git', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'));
-    const zipName = `phero-${pkg.version}.zip`;
+    const zipName = `phero-v${pkg.version}.zip`;
     const zipPath = path.resolve(process.cwd(), zipName);
 
     execFileSync('node', [path.resolve(process.cwd(), 'scripts/package-extension.js')], {
@@ -56,6 +56,7 @@ describe('Quality Gates: Packaging & Bundle Size Check', () => {
     expect(entries.some(e => e.startsWith('tests/') || e.includes('/tests/'))).toBe(false);
     expect(entries.some(e => e.startsWith('node_modules/') || e.includes('vitest') || e.includes('playwright'))).toBe(false);
     expect(entries.some(e => e.endsWith('.md') || e.endsWith('.log'))).toBe(false);
+    expect(entries.some(e => e.startsWith('chunks/fonts/') || e.startsWith('chunks/icons/'))).toBe(false);
   });
 
   it('bundle-size check enforces per-bundle budgets (+5% v0.8.0 ceiling)', () => {

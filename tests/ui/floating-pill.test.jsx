@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { AdapterRegistry } from '@/adapters/registry.js';
+import * as contentAdapters from '@/content/content-adapters.js';
 import { FloatingPill } from '@/ui/floating-action/FloatingPill.jsx';
 
 describe('FloatingPill', () => {
@@ -47,8 +47,7 @@ describe('FloatingPill', () => {
       }))
     };
 
-    const registry = AdapterRegistry.getInstance();
-    vi.spyOn(registry, 'getAdapter').mockImplementation(id => {
+    vi.spyOn(contentAdapters, 'loadContentAdapter').mockImplementation(async id => {
       if (id === 'chatgpt') return mockAdapter;
       if (id === 'claude') return { id: 'claude', name: 'Claude' };
       if (id === 'gemini') return { id: 'gemini', name: 'Gemini' };
@@ -91,8 +90,7 @@ describe('FloatingPill', () => {
       })
     };
 
-    const registry = AdapterRegistry.getInstance();
-    vi.spyOn(registry, 'getAdapter').mockImplementation(id => {
+    vi.spyOn(contentAdapters, 'loadContentAdapter').mockImplementation(async id => {
       if (id === 'chatgpt') return mockAdapter;
       if (id === 'claude') return { id: 'claude', name: 'Claude' };
       return null;

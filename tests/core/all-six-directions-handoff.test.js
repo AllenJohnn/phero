@@ -2,12 +2,19 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
 import path from 'path';
-import { AdapterRegistry } from '@/adapters/registry.js';
+import { ChatGPTAdapter } from '@/adapters/chatgpt/index.js';
+import { ClaudeAdapter } from '@/adapters/claude/index.js';
+import { GeminiAdapter } from '@/adapters/gemini/index.js';
 import { buildContinuationPrompt } from '@/core/context/prompt-builder.js';
 import { SessionStorageManager } from '@/core/storage/session.js';
 const loadFixture = name => fs.readFileSync(path.resolve(__dirname, '../fixtures', name), 'utf-8');
 describe('Full Six-Way End-to-End Transfer Suite', () => {
-  const registry = AdapterRegistry.getInstance();
+  const localAdapters = {
+    chatgpt: new ChatGPTAdapter(),
+    claude: new ClaudeAdapter(),
+    gemini: new GeminiAdapter()
+  };
+  const registry = { getAdapter: id => localAdapters[id] };
   beforeEach(async () => {
     await chrome.storage.session.clear();
   });

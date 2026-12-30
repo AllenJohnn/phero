@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { InjectionCoordinator } from '@/content/injection-coordinator.js';
-import { AdapterRegistry } from '@/adapters/registry.js';
+import { loadContentAdapter } from '@/content/content-adapters.js';
 import * as fileAttach from '@/shared/file-attach.js';
 
 describe('InjectionCoordinator File Attachment Flow', () => {
@@ -267,8 +267,7 @@ describe('InjectionCoordinator File Attachment Flow', () => {
       </body></html>
     `, { url: 'https://claude.ai/new' });
     const doc = dom.window.document;
-    const registry = AdapterRegistry.getInstance();
-    const claudeAdapter = registry.getAdapter('claude');
+    const claudeAdapter = await loadContentAdapter('claude');
     vi.spyOn(claudeAdapter, 'injectPrompt').mockRejectedValueOnce(new Error('Unexpected DOM crash'));
 
     chrome.runtime.sendMessage.mockImplementation(async msg => {

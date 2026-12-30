@@ -4,7 +4,9 @@ import { verifyCapture } from '../src/adapters/chatgpt/completeness.js';
 import { buildVerificationReport } from '../src/adapters/chatgpt/verification-report.js';
 import { verifyClaudeCapture, verifyGeminiCapture } from '../src/core/capture/provider-verifier.js';
 import { registerLocalContentAdapterLoader } from '../src/content/content-adapters.js';
-import { AdapterRegistry } from '../src/adapters/registry.js';
+import { ChatGPTAdapter } from '../src/adapters/chatgpt/index.js';
+import { ClaudeAdapter } from '../src/adapters/claude/index.js';
+import { GeminiAdapter } from '../src/adapters/gemini/index.js';
 
 registerLocalVerifiers({
   verifyCapture,
@@ -13,7 +15,12 @@ registerLocalVerifiers({
   verifyGeminiCapture
 });
 
-registerLocalContentAdapterLoader(async id => AdapterRegistry.getInstance().getAdapter(id));
+const localAdapters = {
+  chatgpt: new ChatGPTAdapter(),
+  claude: new ClaudeAdapter(),
+  gemini: new GeminiAdapter()
+};
+registerLocalContentAdapterLoader(async id => localAdapters[id] || null);
 
 // JSDOM scroll & matchMedia polyfills (covers both global window and standalone `new JSDOM()` instances)
 import { JSDOM } from 'jsdom';

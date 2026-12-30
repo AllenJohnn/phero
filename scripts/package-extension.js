@@ -136,7 +136,7 @@ function main() {
   }
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const version = pkg.version || '0.1.0';
-  const outName = `phero-${version}.zip`;
+  const outName = `phero-v${version}.zip`;
   const outPath = path.join(root, outName);
 
   const files = collectFiles(distDir);

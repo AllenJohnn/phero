@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Lint, Unit Tests, Build, Size, Audit & E2E
+    name: Lint, Dead Code, Tests, Build, Size, Audit, Package & E2E
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -31,6 +31,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Dead code check
+        run: npm run dead
+
       - name: Unit & property tests (fresh clone, no dist/)
         run: rm -rf dist && npm test
 
@@ -42,6 +45,16 @@ jobs:
 
       - name: Production dependency audit
         run: npm run audit:prod
+
+      - name: Package release zip
+        run: node scripts/package-extension.js
+
+      - name: Upload packaged extension zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: phero-extension-zip
+          path: phero-v*.zip
+          retention-days: 30
 
       - name: Install Playwright Chromium & system deps
         run: npx playwright install --with-deps chromium
