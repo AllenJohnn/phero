@@ -2,6 +2,17 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.7.4] — 2026-12-30
+
+### Fixed
+- **Summary Card Date (`1970-01-21`) (`date-utils.js`, `message-router.js`, `CaptureSummaryCard.jsx`, `markdown-renderer.js`, `conversation-io.js`, `ImportPanel.jsx`)**:
+  - Added shared `normalizeTimestampToMs()` and `formatShortDate()` helpers (`< 1e11` treated as seconds and multiplied by `1000`) and used them everywhere dates are formatted. `CaptureSummaryCard` now shows the newest message's normalized `create_time` date.
+- **`ORDER` Warning Wording (`completeness.js`, `error-helper.js`)**:
+  - Removed misleading `"message chain is intact"` claims; warning now reads `"Some replies have timestamps a few seconds out of order (max N s). Message order from ChatGPT is unchanged; this is usually overlapping reasoning/tool steps."` using the real max drop across report `detail`, `warnings[]`, and card copy.
+- **Progress vs. Completion Record Counts (`CaptureProgressPanel.jsx`, `FloatingPill.jsx`, `CaptureSummaryCard.jsx`, `api-client.js`, `error-helper.js`)**:
+  - While fetching via API/legacy, progress now displays `"Reading chat: N records fetched"` (`Records fetched` / `records fetched` on the finish-early button) instead of labeling raw records as messages.
+  - At completion, `CaptureSummaryCard` shows `"N conversation turns (M internal records not sent)"` alongside the role breakdown, and diagnostics include `totalRaw` separately from `messageCount`.
+
 ## [0.7.3] — 2026-12-30
 
 ### Fixed
