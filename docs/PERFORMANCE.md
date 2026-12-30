@@ -80,3 +80,14 @@ Measured on Node v24.11.0 / headless Chromium (Windows, production build `npm ru
 | 973-raw v2 chat (7 pages, warm) | — | **25.8 ms** (shown=768, `COMPLETE`, 26 KB `.md`) | Fast path, placeholder handling + drop ledger enabled |
 | 10,000-msg parse + markdown stream | — | **119.4 ms**, **+7.63 MB** heap delta | Streams `563 KB` `.md` with bounded memory |
 
+## v0.9.0 Release Candidate Measurements (2026-12-30)
+
+Measured on Node v24.11.0 / headless Chromium (Windows, production build `npm run build`, mocked local routes):
+
+| Metric | v0.8.0 | v0.9.0 | Notes |
+| --- | ---: | ---: | --- |
+| Popup open → interactive (`No conversation open`) | 194 ms median (146, 194, 395) | **183 ms median** (120, 183, 218) | **CLS = 0**, zero flash of unstyled content |
+| Mock ChatGPT page `DCL / load` (`document_idle`) | — | **17 ms / 48 ms** | Lazy adapters; zero heavy work on load |
+| Pill mount wall (`#phero-floating-host`) | — | **136 ms** | Attached cleanly on AI sites; **`false`** on unrelated non-AI sites |
+| 2,000-msg v2 capture + markdown stream | — | **111.5 ms**, **+7.90 MB** heap delta (`45.73 MB` peak) | Streams `229 KB` `.md` (`1` part) with bounded memory |
+
