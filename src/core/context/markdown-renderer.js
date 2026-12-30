@@ -119,6 +119,8 @@ export function buildConversationHeader(conversation, options = {}) {
 
   const totalRawCount = roleCounts.totalRaw ?? messages.length;
   const shownTurns = roleCounts.shownTurns ?? visibleTurns;
+  const emptyCount = roleCounts.empty ?? 0;
+  const emptyField = emptyCount > 0 ? `,empty:${emptyCount}` : '';
   const frontMatter = [
     '---',
     `source: ${source}`,
@@ -129,21 +131,23 @@ export function buildConversationHeader(conversation, options = {}) {
     ...(completeness !== 'COMPLETE' ? ['partial_history: true'] : []),
     'resume: last_assistant',
     'code: verbatim',
-    `counts: {total:${totalRawCount},shown:${shownTurns},visible:${shownTurns},user:${roleCounts.user ?? 0},assistant:${roleCounts.assistant ?? 0},tool_calls:${roleCounts.toolCalls ?? 0},tool:${roleCounts.tool ?? 0},hidden:${roleCounts.hidden ?? 0},system:${roleCounts.system ?? 0},other:${roleCounts.other ?? 0}}`,
+    `counts: {total:${totalRawCount},shown:${shownTurns},visible:${shownTurns},user:${roleCounts.user ?? 0},assistant:${roleCounts.assistant ?? 0},tool_calls:${roleCounts.toolCalls ?? 0},tool:${roleCounts.tool ?? 0},hidden:${roleCounts.hidden ?? 0},system:${roleCounts.system ?? 0}${emptyField},other:${roleCounts.other ?? 0}}`,
     '---'
   ].join('\n');
 
   const extraCounts = [];
   if ((roleCounts.hidden ?? 0) > 0) extraCounts.push(`${roleCounts.hidden} hidden`);
+  if ((roleCounts.toolCalls ?? 0) > 0) extraCounts.push(`${roleCounts.toolCalls} tool-call`);
   if ((roleCounts.tool ?? 0) > 0) extraCounts.push(`${roleCounts.tool} tool`);
   if ((roleCounts.system ?? 0) > 0) extraCounts.push(`${roleCounts.system} system`);
+  if (emptyCount > 0) extraCounts.push(`${emptyCount} empty`);
   const countDetail = extraCounts.length > 0 ? ` (${extraCounts.join(', ')} separate)` : '';
 
   return [
     frontMatter,
     '',
     `# ${title}`,
-    `Source: ${source} · Captured: ${capturedIso} · Messages: ${visibleTurns}${countDetail} · Completeness: ${completeness}${branchText}${altText}`
+    `Source: ${source} · Captured: ${capturedIso} · Messages: ${shownTurns}${countDetail} · Completeness: ${completeness}${branchText}${altText}`
   ].join('\n');
 }
 

@@ -75,6 +75,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
   const toolCount = roleCounts?.tool ?? 0;
   const hiddenCount = roleCounts?.hidden ?? 0;
   const systemCount = roleCounts?.system ?? 0;
+  const emptyCount = roleCounts?.empty ?? 0;
   const verificationLevel = summary?.verificationLevel || summary?.verificationReport?.verificationLevel || null;
   const deepStatus = deepVerifyState?.result || summary?.verificationReport?.deepVerify || null;
   const deepRunning = Boolean(deepVerifyState?.running);
@@ -177,7 +178,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
             <span>~{approxTokens.toLocaleString()} tokens (estimate)</span>
           </div>
           <div className="flex flex-wrap gap-x-2 gap-y-0.5">
-            <span>Shown: <strong className="text-[var(--phero-text-primary)]">{shownMsgCount}</strong> ({roleCounts.user ?? 0} user, {roleCounts.assistant ?? 0} assistant); not shown: tool-call <strong className="text-[var(--phero-text-primary)]">{toolCallsCount}</strong>, tool <strong className="text-[var(--phero-text-primary)]">{toolCount}</strong>, hidden <strong className="text-[var(--phero-text-primary)]">{hiddenCount}</strong>, system <strong className="text-[var(--phero-text-primary)]">{systemCount}</strong>; total raw <strong className="text-[var(--phero-text-primary)]">{totalRawCount}</strong></span>
+            <span>Shown: <strong className="text-[var(--phero-text-primary)]">{shownMsgCount}</strong> ({roleCounts.user ?? 0} user, {roleCounts.assistant ?? 0} assistant); not shown: tool-call <strong className="text-[var(--phero-text-primary)]">{toolCallsCount}</strong>, tool <strong className="text-[var(--phero-text-primary)]">{toolCount}</strong>, hidden <strong className="text-[var(--phero-text-primary)]">{hiddenCount}</strong>, system <strong className="text-[var(--phero-text-primary)]">{systemCount}</strong>{emptyCount > 0 && (<>, empty <strong className="text-[var(--phero-text-primary)]">{emptyCount}</strong></>)}; total raw <strong className="text-[var(--phero-text-primary)]">{totalRawCount}</strong></span>
             {(roleCounts.other ?? 0) > 0 && (
               <span>Other: <strong className="text-[var(--phero-text-primary)]">{roleCounts.other}</strong></span>
             )}

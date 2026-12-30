@@ -285,6 +285,8 @@ function buildDropLedger(rawMessages = [], options = {}) {
   const contentTypesSet = new Set();
   const messages = [];
   let totalDropped = 0;
+  let droppedUser = 0;
+  let droppedAssistant = 0;
 
   for (const raw of rawMessages) {
     if (!raw) continue;
@@ -299,11 +301,16 @@ function buildDropLedger(rawMessages = [], options = {}) {
       byReason[reason] = (byReason[reason] || 0) + 1;
       byContentType[ct] = (byContentType[ct] || 0) + 1;
       totalDropped++;
+      const role = raw.author?.role ?? raw.role;
+      if (role === 'user') droppedUser++;
+      else if (role === 'assistant') droppedAssistant++;
     }
   }
 
   return {
     messages,
+    droppedUser,
+    droppedAssistant,
     dropLedger: {
       totalDropped,
       byReason,
@@ -311,6 +318,20 @@ function buildDropLedger(rawMessages = [], options = {}) {
     },
     contentTypesSeen: Array.from(contentTypesSet).sort()
   };
+}
+
+function reconcileRoleCountsWithRendered(rawMessages, renderedMessages, droppedUser = 0, droppedAssistant = 0) {
+  const counts = computeRoleCounts(rawMessages);
+  const droppedShown = droppedUser + droppedAssistant;
+  if (droppedShown > 0) {
+    counts.user = Math.max(0, counts.user - droppedUser);
+    counts.assistant = Math.max(0, counts.assistant - droppedAssistant);
+    counts.empty = droppedShown;
+  }
+  const shown = renderedMessages.length;
+  counts.shownTurns = shown;
+  counts.visibleTurns = shown;
+  return counts;
 }
 
 export function normalizeChatGPTMessage(rawMsg, options = {}) {
@@ -389,9 +410,8 @@ export function parseLegacyMappingPayload(data, options = {}) {
     }));
 
   const rawMsgObjects = rawMessages.map(entry => entry.raw);
-  const roleCounts = computeRoleCounts(rawMsgObjects);
-
-  const { messages, dropLedger, contentTypesSeen } = buildDropLedger(rawMsgObjects, options);
+  const { messages, dropLedger, contentTypesSeen, droppedUser, droppedAssistant } = buildDropLedger(rawMsgObjects, options);
+  const roleCounts = reconcileRoleCountsWithRendered(rawMsgObjects, messages, droppedUser, droppedAssistant);
 
   return {
     messages,
@@ -463,10 +483,10 @@ export function parseFlatMessagesPayload(rawMessages = [], meta = {}) {
     branchCount = 1;
   }
 
-  const roleCounts = computeRoleCounts(dedupedRaw);
-  const { messages, dropLedger, contentTypesSeen } = buildDropLedger(dedupedRaw, {
+  const { messages, dropLedger, contentTypesSeen, droppedUser, droppedAssistant } = buildDropLedger(dedupedRaw, {
     includeToolAndSystem: meta.includeToolAndSystem
   });
+  const roleCounts = reconcileRoleCountsWithRendered(dedupedRaw, messages, droppedUser, droppedAssistant);
 
   return {
     messages,

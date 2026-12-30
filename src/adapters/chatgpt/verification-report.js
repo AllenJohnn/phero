@@ -144,6 +144,15 @@ export function buildVerificationReport({
     totalRaw: idSource.length
   };
   const visibleTurns = resolvedRoleCounts.visibleTurns ?? ((resolvedRoleCounts.user ?? 0) + (resolvedRoleCounts.assistant ?? 0));
+  const hasRenderedMessages = Array.isArray(messages) && messages.length > 0;
+  const unifiedShown = hasRenderedMessages
+    ? messages.length
+    : (resolvedRoleCounts.shownTurns ?? visibleTurns);
+  const unifiedRoleCounts = {
+    ...resolvedRoleCounts,
+    shownTurns: unifiedShown,
+    visibleTurns: unifiedShown
+  };
 
   return {
     reportVersion: 1,
@@ -166,12 +175,12 @@ export function buildVerificationReport({
       ...(c.technicalDetail ? { technicalDetail: c.technicalDetail } : {}),
       detail: c.detail
     })),
-    roleCounts: resolvedRoleCounts,
-    shownMessages: resolvedRoleCounts.shownTurns ?? visibleTurns,
-    visibleMessages: resolvedRoleCounts.shownTurns ?? visibleTurns,
-    messageCount: resolvedRoleCounts.shownTurns ?? visibleTurns,
+    roleCounts: unifiedRoleCounts,
+    shownMessages: unifiedShown,
+    visibleMessages: unifiedShown,
+    messageCount: unifiedShown,
     totalRaw: resolvedRoleCounts.totalRaw ?? idSource.length,
-    renderedInMarkdown: messages.length,
+    renderedInMarkdown: unifiedShown,
     totalMessages: messageIdHashes.length,
     pageCount,
     pageSizes,

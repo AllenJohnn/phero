@@ -181,7 +181,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               status: report.status,
               reasonCode: report.reasonCode,
               method: report.method,
-              messageCount: report.totalMessages,
+              messageCount: report.messageCount,
               verificationReport: report
             });
             await appendTraceEntry({

@@ -1,8 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
+import React from 'react';
+import { render, screen } from '@testing-library/react';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fetchChatGPTConversationViaApi } from '../../src/adapters/chatgpt/api-client.js';
 import { renderConversationToMarkdown } from '../../src/core/context/markdown-renderer.js';
+import { CaptureSummaryCard } from '../../src/ui/popup/CaptureSummaryCard.jsx';
+import { buildDiagnosticInfo, buildFullTestReport } from '../../src/ui/popup/error-helper.js';
 
 const fixture = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, '../fixtures/chatgpt-v2-multimodal-loss.json'), 'utf8')
@@ -93,6 +97,73 @@ describe('v0.7.3 reproduction: non-text and empty v2 turns must not be silently 
     }
 
     // Markdown front matter matches exact shown count
-    expect(md).toContain('shown:15,visible:15');
+    expect(md).toContain('counts: {total:20,shown:15,visible:15,user:6,assistant:9,tool_calls:1,tool:1,hidden:1,system:1,empty:1,other:0}');
+    expect(res.roleCounts.empty).toBe(1);
+    expect(res.verificationReport.dropLedger.totalDropped).toBe(1);
+    expect(res.verificationReport.dropLedger.byReason).toEqual({ empty_text: 1 });
+    expect(res.verificationReport.dropLedger.byContentType).toEqual({ text: 1 });
+  });
+
+  it('regression: card, report, diagnostics, full test report, and markdown front matter all agree on shownTurns with not-shown listed separately', async () => {
+    const res = await fetchChatGPTConversationViaApi(PAGE_URL, {
+      fetchImpl: makeV2Fetch(),
+      sleepFn: async () => {},
+      interPageDelayMs: 0
+    });
+
+    const summary = {
+      title: res.title,
+      completeness: res.completeness,
+      reasonCode: res.reasonCode,
+      method: res.method,
+      stats: { messages: res.messages.length, codeBlocks: 0, images: 3, files: 2, branches: 0 },
+      roleCounts: res.roleCounts,
+      verification: res.verification,
+      verificationReport: res.verificationReport,
+      totalBytes: 2048,
+      partCount: 1
+    };
+
+    const md = renderConversationToMarkdown(
+      { title: res.title, sourceProvider: 'chatgpt', messages: res.messages },
+      { completeness: res.completeness, roleCounts: res.roleCounts }
+    );
+    const diag = JSON.parse(buildDiagnosticInfo({ providerId: 'chatgpt', summary }));
+    const full = JSON.parse(buildFullTestReport({
+      providerId: 'chatgpt',
+      summary,
+      verificationReport: res.verificationReport
+    }));
+
+    const expected = 15;
+    expect(res.messages.length).toBe(expected);
+    expect(res.roleCounts.shownTurns).toBe(expected);
+    expect(res.roleCounts.visibleTurns).toBe(expected);
+    expect(res.verificationReport.messageCount).toBe(expected);
+    expect(res.verificationReport.visibleMessages).toBe(expected);
+    expect(res.verificationReport.shownMessages).toBe(expected);
+    expect(res.verificationReport.renderedInMarkdown).toBe(expected);
+    expect(diag.messageCount).toBe(expected);
+    expect(full.messageCount).toBe(expected);
+    expect(full.verificationReport.messageCount).toBe(expected);
+    expect(full.verificationReport.renderedInMarkdown).toBe(expected);
+    expect(md).toContain(`Messages: ${expected} (`);
+    expect(md).toContain(`shown:${expected},visible:${expected}`);
+    expect(md).toContain('1 empty separate');
+
+    render(
+      React.createElement(CaptureSummaryCard, {
+        summary,
+        destinationName: 'Claude',
+        deliveryMode: 'file',
+        onChangeDeliveryMode: () => {},
+        onConfirmSend: () => {},
+        onCancel: () => {}
+      })
+    );
+
+    expect(screen.getByText(/Shown: 15 \(6 user, 9 assistant\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/empty/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Rendered in markdown:/i)).not.toBeInTheDocument();
   });
 });

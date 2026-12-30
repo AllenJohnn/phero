@@ -173,23 +173,24 @@ describe('ChatGPT v2 HEAD_UNKNOWN / CHAIN_UNKNOWN verification deadlock', () => 
     expect(cc?.info).toBe(true);
   });
 
-  it('keeps visible, hidden, tool, system, and totalRaw counts identical across report, markdown front matter, and card', () => {
+  it('keeps shownTurns, visible, hidden, tool, system, and totalRaw counts identical across report, markdown front matter, and card', () => {
     const roleCounts = {
-      user: 179,
-      assistant: 179,
+      user: 147,
+      assistant: 147,
       system: 20,
       toolCalls: 0,
       tool: 154,
       hidden: 100,
+      empty: 64,
       other: 0,
-      shownTurns: 358,
-      visibleTurns: 358,
+      shownTurns: 294,
+      visibleTurns: 294,
       totalRaw: 632
     };
     const rawMessages = Array.from({ length: 632 }, (_, i) => ({
       id: `r-${i}`,
-      author: { role: i < 179 ? 'user' : i < 358 ? 'assistant' : i < 378 ? 'system' : i < 532 ? 'tool' : 'user' },
-      metadata: i >= 532 ? { is_visually_hidden_from_conversation: true } : {}
+      author: { role: i < 147 ? 'user' : i < 294 ? 'assistant' : i < 314 ? 'system' : i < 468 ? 'tool' : 'user' },
+      metadata: i >= 468 && i < 568 ? { is_visually_hidden_from_conversation: true } : {}
     }));
     const renderedMessages = Array.from({ length: 294 }, (_, i) => ({
       id: `r-${i}`,
@@ -203,16 +204,16 @@ describe('ChatGPT v2 HEAD_UNKNOWN / CHAIN_UNKNOWN verification deadlock', () => 
       messages: renderedMessages,
       roleCounts
     });
-    expect(report.visibleMessages).toBe(358);
+    expect(report.visibleMessages).toBe(294);
     expect(report.totalRaw).toBe(632);
-    expect(report.messageCount).toBe(358);
+    expect(report.messageCount).toBe(294);
     expect(report.renderedInMarkdown).toBe(294);
 
     const md = renderConversationToMarkdown(
       { title: 'Counts Check', sourceProvider: 'chatgpt', messages: renderedMessages },
       { completeness: 'UNKNOWN', roleCounts }
     );
-    expect(md).toContain('counts: {total:632,shown:358,visible:358,user:179,assistant:179,tool_calls:0,tool:154,hidden:100,system:20,other:0}');
+    expect(md).toContain('counts: {total:632,shown:294,visible:294,user:147,assistant:147,tool_calls:0,tool:154,hidden:100,system:20,empty:64,other:0}');
 
     const onRunFullCheck = vi.fn();
     render(
@@ -221,7 +222,7 @@ describe('ChatGPT v2 HEAD_UNKNOWN / CHAIN_UNKNOWN verification deadlock', () => 
           title: 'Counts Check',
           completeness: 'UNKNOWN',
           reasonCode: 'HEAD_UNKNOWN',
-          stats: { messages: 294, visibleTurns: 358, codeBlocks: 0, images: 0, files: 0, branches: 1 },
+          stats: { messages: 294, visibleTurns: 294, codeBlocks: 0, images: 0, files: 0, branches: 1 },
           roleCounts,
           verification: { checks: [{ id: 'HEAD_IS_ROOT', status: 'unknown', detail: 'no parent' }] },
           verificationReport: report,
@@ -238,7 +239,7 @@ describe('ChatGPT v2 HEAD_UNKNOWN / CHAIN_UNKNOWN verification deadlock', () => 
     );
 
     expect(screen.getByText(/Could not confirm the oldest message is the start of the chat/i)).toBeInTheDocument();
-    expect(screen.getByText(/Shown: 358 \(179 user, 179 assistant\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Shown: 294 \(147 user, 147 assistant\)/i)).toBeInTheDocument();
     const btn = screen.getByRole('button', { name: /Run full check/i });
     fireEvent.click(btn);
     expect(onRunFullCheck).toHaveBeenCalledTimes(1);
