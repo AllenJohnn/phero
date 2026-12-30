@@ -1,0 +1,320 @@
+{
+  "conversation_id": "22222222-3333-4444-5555-777777777777",
+  "title": "Multimodal v2 Content-Loss Fixture",
+  "current_node": "m-final-a",
+  "page_info": {
+    "has_previous_page": false,
+    "start_cursor": null
+  },
+  "messages": [
+    {
+      "id": "m-sys-1",
+      "author": { "role": "system" },
+      "create_time": 1730000001,
+      "update_time": 1730000001,
+      "content": { "content_type": "text", "parts": ["You are a helpful assistant."] },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 0,
+      "metadata": {},
+      "recipient": "all",
+      "channel": null
+    },
+    {
+      "id": "m-u-text-1",
+      "author": { "role": "user" },
+      "create_time": 1730000010,
+      "update_time": 1730000010,
+      "content": { "content_type": "text", "parts": ["Hello, let us review these assets."] },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": null
+    },
+    {
+      "id": "m-a-thoughts",
+      "author": { "role": "assistant" },
+      "create_time": 1730000015,
+      "update_time": 1730000015,
+      "content": {
+        "content_type": "thoughts",
+        "thoughts": [{ "summary": "Planning the asset review", "content": "hidden internal chain", "chunks": [], "finished": true }]
+      },
+      "status": "finished_successfully",
+      "end_turn": false,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": "commentary"
+    },
+    {
+      "id": "m-a-recap",
+      "author": { "role": "assistant" },
+      "create_time": 1730000018,
+      "update_time": 1730000018,
+      "content": {
+        "content_type": "reasoning_recap",
+        "content": "Thought for 4 seconds"
+      },
+      "status": "finished_successfully",
+      "end_turn": false,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": "commentary"
+    },
+    {
+      "id": "m-a-text-1",
+      "author": { "role": "assistant" },
+      "create_time": 1730000020,
+      "update_time": 1730000020,
+      "content": { "content_type": "text", "parts": ["Sure, send the first image or file."] },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": "final"
+    },
+    {
+      "id": "m-u-img-only",
+      "author": { "role": "user" },
+      "create_time": 1730000030,
+      "update_time": 1730000030,
+      "content": {
+        "content_type": "multimodal_text",
+        "parts": [
+          {
+            "content_type": "image_asset_pointer",
+            "asset_pointer": "file-service://user-img-only-1",
+            "size_bytes": 12345
+          }
+        ]
+      },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": null
+    },
+    {
+      "id": "m-a-gen-img",
+      "author": { "role": "assistant" },
+      "create_time": 1730000040,
+      "update_time": 1730000040,
+      "content": {
+        "content_type": "multimodal_text",
+        "parts": [
+          {
+            "content_type": "image_asset_pointer",
+            "asset_pointer": "file-service://gen-img-1",
+            "metadata": { "dalle": { "gen_id": "g-1" } }
+          }
+        ]
+      },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 1,
+      "metadata": { "dalle": { "gen_id": "g-1" } },
+      "recipient": "all",
+      "channel": "final"
+    },
+    {
+      "id": "m-u-file-named",
+      "author": { "role": "user" },
+      "create_time": 1730000050,
+      "update_time": 1730000050,
+      "content": { "content_type": "text", "parts": [""] },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 1,
+      "metadata": {
+        "attachments": [
+          { "id": "att-1", "name": "architecture-spec.pdf", "mime_type": "application/pdf", "size": 42000 }
+        ]
+      },
+      "recipient": "all",
+      "channel": null
+    },
+    {
+      "id": "m-u-file-unnamed",
+      "author": { "role": "user" },
+      "create_time": 1730000060,
+      "update_time": 1730000060,
+      "content": { "content_type": "text", "parts": [""] },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 1,
+      "metadata": {
+        "attachments": [
+          { "id": "att-unnamed-1", "mime_type": "application/octet-stream" }
+        ]
+      },
+      "recipient": "all",
+      "channel": null
+    },
+    {
+      "id": "m-u-hidden",
+      "author": { "role": "user" },
+      "create_time": 1730000065,
+      "update_time": 1730000065,
+      "content": { "content_type": "text", "parts": ["HIDDEN_INTERNAL_MARKER"] },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 0,
+      "metadata": { "is_visually_hidden_from_conversation": true },
+      "recipient": "all",
+      "channel": null
+    },
+    {
+      "id": "m-a-toolcall",
+      "author": { "role": "assistant" },
+      "create_time": 1730000068,
+      "update_time": 1730000068,
+      "content": { "content_type": "code", "language": "python", "text": "print('toolcall')" },
+      "status": "finished_successfully",
+      "end_turn": false,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "python",
+      "channel": "commentary"
+    },
+    {
+      "id": "m-tool-1",
+      "author": { "role": "tool" },
+      "create_time": 1730000069,
+      "update_time": 1730000069,
+      "content": { "content_type": "execution_output", "text": "toolcall\n" },
+      "status": "finished_successfully",
+      "end_turn": false,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": null
+    },
+    {
+      "id": "m-a-exec-out",
+      "author": { "role": "assistant" },
+      "create_time": 1730000070,
+      "update_time": 1730000070,
+      "content": { "content_type": "execution_output", "text": "line 1\nline 2\nline 3" },
+      "status": "finished_successfully",
+      "end_turn": false,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": "final"
+    },
+    {
+      "id": "m-a-code-empty",
+      "author": { "role": "assistant" },
+      "create_time": 1730000075,
+      "update_time": 1730000075,
+      "content": { "content_type": "code", "language": "python", "text": "" },
+      "status": "finished_successfully",
+      "end_turn": false,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": "final"
+    },
+    {
+      "id": "m-a-canvas",
+      "author": { "role": "assistant" },
+      "create_time": 1730000080,
+      "update_time": 1730000080,
+      "content": { "content_type": "canvas", "title": "Project Plan" },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 1,
+      "metadata": { "canvas": { "title": "Project Plan" } },
+      "recipient": "all",
+      "channel": "final"
+    },
+    {
+      "id": "m-u-mm-text-img",
+      "author": { "role": "user" },
+      "create_time": 1730000090,
+      "update_time": 1730000090,
+      "content": {
+        "content_type": "multimodal_text",
+        "parts": [
+          "Please annotate this screenshot:",
+          {
+            "content_type": "image_asset_pointer",
+            "asset_pointer": "file-service://user-img-2"
+          }
+        ]
+      },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": null
+    },
+    {
+      "id": "m-u-audio",
+      "author": { "role": "user" },
+      "create_time": 1730000095,
+      "update_time": 1730000095,
+      "content": {
+        "content_type": "multimodal_text",
+        "parts": [
+          {
+            "content_type": "audio_asset_pointer",
+            "asset_pointer": "sediment://audio-1"
+          }
+        ]
+      },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": null
+    },
+    {
+      "id": "m-a-browse",
+      "author": { "role": "assistant" },
+      "create_time": 1730000100,
+      "update_time": 1730000100,
+      "content": { "content_type": "tether_browsing_display" },
+      "status": "finished_successfully",
+      "end_turn": false,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": "commentary"
+    },
+    {
+      "id": "m-u-empty",
+      "author": { "role": "user" },
+      "create_time": 1730000105,
+      "update_time": 1730000105,
+      "content": { "content_type": "text", "parts": [""] },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": null
+    },
+    {
+      "id": "m-final-a",
+      "author": { "role": "assistant" },
+      "create_time": 1730000110,
+      "update_time": 1730000110,
+      "content": { "content_type": "text", "parts": ["All assets reviewed and complete."] },
+      "status": "finished_successfully",
+      "end_turn": true,
+      "weight": 1,
+      "metadata": {},
+      "recipient": "all",
+      "channel": "final"
+    }
+  ]
+}
