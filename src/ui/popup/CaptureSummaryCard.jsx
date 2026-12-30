@@ -5,17 +5,23 @@ import { formatDateRangeLabel } from '../../shared/date-utils.js';
 import { Badge, Button, Card, Disclosure, Toast } from '../components/primitives.jsx';
 
 function formatBytes(bytes = 0) {
-  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  const n = Number.isFinite(Number(bytes)) && Number(bytes) > 0 ? Number(bytes) : 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 function formatTokens(bytes = 0) {
-  const approx = Math.max(1, Math.round((bytes || 0) / 4));
+  const n = Number.isFinite(Number(bytes)) && Number(bytes) > 0 ? Number(bytes) : 0;
+  const approx = Math.max(1, Math.round(n / 4));
   if (approx >= 1000) {
     return `~${Math.round(approx / 1000)}k tokens`;
   }
   return `~${approx} tokens`;
+}
+
+function plural(count, singular, pluralWord = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : pluralWord}`;
 }
 
 const VERDICT_COPY = {
@@ -40,7 +46,8 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
   onCancelDeepVerify,
   deepVerifyState = null,
   onCancel,
-  sending = false
+  sending = false,
+  sent = false
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
@@ -90,7 +97,8 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
   };
 
   const badgeTone = isComplete ? 'success' : isUnknown ? 'neutral' : 'warn';
-  const summaryLine = `${shownMsgCount} messages · ${fileCount} ${fileCount === 1 ? 'file' : 'files'} · ${formatTokens(summary?.totalBytes)} · ${formatBytes(summary?.totalBytes)} (${partCount} ${partCount === 1 ? 'part' : 'parts'})`;
+  const safeDestName = destinationName || 'destination';
+  const summaryLine = `${plural(shownMsgCount, 'message')} · ${plural(fileCount, 'file')} · ${formatTokens(summary?.totalBytes)} · ${formatBytes(summary?.totalBytes)} (${plural(partCount, 'part')})`;
 
   return (
     <Card className="space-y-3" aria-live="polite">
@@ -126,7 +134,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
         <Toast tone="warn" role="radiogroup" className="space-y-1.5">
           <div className="flex items-start gap-1.5 font-medium">
             <AlertIcon size={12} className="shrink-0 mt-0.5" />
-            <span>Very large chat ({formatBytes(summary.totalBytes)}, {partCount} parts)</span>
+            <span>Very large chat ({formatBytes(summary.totalBytes)}, {plural(partCount, 'part')})</span>
           </div>
           <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-[var(--phero-text-primary)]">
             <input
@@ -146,7 +154,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
               onChange={() => onChangeLargeChatStrategy?.('outline')}
               className="accent-[var(--phero-accent)]"
             />
-            <span>Trim to recent {summary.recentMessagesCount || 20} messages + outline</span>
+            <span>Trim to recent {plural(summary.recentMessagesCount || 20, 'message')} + outline</span>
           </label>
         </Toast>
       )}
@@ -192,17 +200,22 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
         <Button
           variant={isPartial ? 'warn' : 'primary'}
           onClick={onConfirmSend}
-          disabled={sending}
+          disabled={sending || sent}
           className="w-full"
         >
-          {sending ? (
+          {sent ? (
+            <>
+              <CheckIcon size={13} />
+              <span>Sent {plural(shownMsgCount, 'message')} to {safeDestName}</span>
+            </>
+          ) : sending ? (
             <>
               <SpinnerIcon size={13} />
-              <span>Opening {destinationName}…</span>
+              <span>Opening {safeDestName}…</span>
             </>
           ) : (
             <>
-              <span>{isPartial ? `Continue anyway (${shownMsgCount} messages)` : `Continue in ${destinationName}`}</span>
+              <span>{isPartial ? `Continue anyway (${plural(shownMsgCount, 'message')})` : `Continue in ${safeDestName}`}</span>
               <TransitArrow size={13} />
             </>
           )}
@@ -246,7 +259,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
             {roleCounts && (
               <div className="space-y-0.5">
                 <div className="font-medium text-[var(--phero-text-primary)]">
-                  {shownMsgCount} conversation turns ({internalNotSentCount} internal records not sent)
+                  {plural(shownMsgCount, 'conversation turn')} ({plural(internalNotSentCount, 'internal record')} not sent)
                 </div>
                 <div>
                   Shown: {shownMsgCount} ({roleCounts.user ?? 0} user, {roleCounts.assistant ?? 0} assistant); not shown: tool-call {roleCounts.toolCalls ?? 0}, tool {roleCounts.tool ?? 0}, hidden {roleCounts.hidden ?? 0}, system {roleCounts.system ?? 0}

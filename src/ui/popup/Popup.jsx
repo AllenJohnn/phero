@@ -458,6 +458,7 @@ const PopupInner = () => {
                 setPendingDest(null);
               }}
               sending={transferring}
+              sent={transferSuccess}
             />
           ) : (
             <>
