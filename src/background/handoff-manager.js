@@ -4,7 +4,7 @@ import {
   computeSlidingExpiresAt
 } from '../core/storage/session.js';
 import { defaultHandoffIdbStore } from '../core/storage/handoff-idb.js';
-import { AdapterRegistry } from '../adapters/registry.js';
+import { getProviderMeta } from '../shared/provider-meta.js';
 import { Logger } from '../shared/logger.js';
 
 export class BackgroundHandoffManager {
@@ -29,12 +29,11 @@ export class BackgroundHandoffManager {
         source: payload.sourceProvider,
         destination: payload.destinationProvider
       });
-      const registry = AdapterRegistry.getInstance();
-      const destAdapter = registry.getAdapter(payload.destinationProvider);
-      if (!destAdapter) {
+      const destMeta = getProviderMeta(payload.destinationProvider);
+      if (!destMeta) {
         throw new Error(`Unsupported destination provider: ${payload.destinationProvider}`);
       }
-      const destinationUrl = destAdapter.getDestinationUrl();
+      const destinationUrl = destMeta.destinationUrl;
       const now = Date.now();
       const createdAt = typeof payload.createdAt === 'number' && Number.isFinite(payload.createdAt) ? payload.createdAt : now;
       const expiresAt = typeof payload.expiresAt === 'number' && Number.isFinite(payload.expiresAt)

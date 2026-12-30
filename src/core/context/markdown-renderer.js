@@ -1,4 +1,4 @@
-import { AdapterRegistry } from '../../adapters/registry.js';
+import { getProviderName } from '../../shared/provider-meta.js';
 
 export const DEFAULT_MARKDOWN_PART_BYTES = Math.floor(1.5 * 1024 * 1024);
 
@@ -71,11 +71,7 @@ export function renderMessageBlocksToMarkdown(blocks = []) {
 
 function getProviderDisplayName(sourceProvider) {
   if (!sourceProvider) return 'Unknown';
-  try {
-    const adapter = AdapterRegistry.getInstance().getAdapter(sourceProvider);
-    if (adapter?.name) return adapter.name;
-  } catch {}
-  return sourceProvider.charAt(0).toUpperCase() + sourceProvider.slice(1);
+  return getProviderName(sourceProvider) || (sourceProvider.charAt(0).toUpperCase() + sourceProvider.slice(1));
 }
 
 function getRoleDisplay(role) {
@@ -93,7 +89,7 @@ export function buildConversationHeader(conversation, options = {}) {
   const messages = conversation?.messages || [];
   const completeness = options.completeness || 'COMPLETE';
   const method = options.method || 'API';
-  const pheroVersion = options.pheroVersion || '0.7.2';
+  const pheroVersion = options.pheroVersion || '0.7.3';
   const roleCounts = options.roleCounts || (() => {
     const c = { user: 0, assistant: 0, system: 0, tool: 0, hidden: 0, other: 0 };
     for (const m of messages) {

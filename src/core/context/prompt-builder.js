@@ -1,5 +1,5 @@
 import { partitionConversation, getBudgetConfigForProvider } from './budget.js';
-import { AdapterRegistry } from '../../adapters/registry.js';
+import { getProviderName } from '../../shared/provider-meta.js';
 
 export const CONTINUATION_HEADER_MARKER = 'You are continuing';
 export const INLINE_TEXT_FALLBACK_THRESHOLD_CHARS = 60000;
@@ -17,8 +17,7 @@ export function getLatestUserRequest(conversation) {
 
 export function buildFileAttachmentPrompt(conversation, options = {}) {
   const { filenames = [], latestUserRequest } = options;
-  const registry = AdapterRegistry.getInstance();
-  const providerDisplay = registry.getAdapter(conversation?.sourceProvider)?.name || conversation?.sourceProvider || 'another AI assistant';
+  const providerDisplay = getProviderName(conversation?.sourceProvider) || conversation?.sourceProvider || 'another AI assistant';
   const title = conversation?.title || 'Untitled Conversation';
   const totalMessages = conversation?.messages?.length || 0;
 
@@ -106,8 +105,7 @@ export function buildContinuationPrompt(conversation, options = {}) {
   if (isPartial) {
     sections.push(`Partial history: ${messages.length} messages (oldest part missing).`);
   }
-  const registry = AdapterRegistry.getInstance();
-  const providerDisplay = registry.getAdapter(conversation.sourceProvider)?.name || conversation.sourceProvider;
+  const providerDisplay = getProviderName(conversation.sourceProvider) || conversation.sourceProvider;
   let contextHeader = `=== CONTEXT ===\nSource: ${providerDisplay}`;
   if (conversation.title) {
     contextHeader += `\nTopic: ${conversation.title}`;

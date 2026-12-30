@@ -2,6 +2,24 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.7.3] — 2026-12-30
+
+### Fixed
+- **Dropped Non-Text & Empty Shown Turns (`api-parsers.js`, `markdown-renderer.js`)**:
+  - Previously, `normalizeChatGPTMessage()` returned `null` whenever `extractChatGPTMessageBlocks()` produced zero blocks — silently dropping user-visible turns (`thoughts`, `reasoning_recap`, `canvas`/document, empty `code`/`execution_output`, `tether_browsing_display`, unnamed `metadata.attachments`, and unknown non-text `content_type`s) and misclassifying `audio_asset_pointer` as an image because `part.asset_pointer` matched first. Meanwhile `computeRoleCounts()` still counted them in `shownTurns`.
+  - Now renders continuity placeholders while preserving any accompanying text: `[Image attached]`, `[Generated image]` (with DALL-E prompt when present), `[File attached: <filename>]` / `[File attached]`, `[Code output omitted: N lines]` / `[Code output omitted]`, `[Canvas document: <title>]` / `[Canvas document]`, `[Reasoning summary: ...]`, `[Audio attached]`, `[Video attached]`, `[Web browsing output]`, and `[Non-text content: <content_type>]`. Hidden, tool, tool-call, and system turns remain excluded as before.
+  - Truly empty text-only turns (`content_type: 'text'` with empty parts and no attachments/metadata) are skipped as not user-visible and counted separately under `empty` ("not shown").
+- **Unified `shownTurns` / `renderedInMarkdown` / `messageCount` (`api-parsers.js`, `verification-report.js`, `background/index.js`, `markdown-renderer.js`, `CaptureSummaryCard.jsx`, `error-helper.js`)**:
+  - Reconciles `roleCounts` against the actual rendered turns so `shownTurns`, `visibleTurns`, `messageCount`, `visibleMessages`, `shownMessages`, `renderedInMarkdown`, top-level `messageCount` (including `background/index.js` saved tab report, diagnostics, and **Copy full test report**), and markdown front matter all agree on one number, with `empty` listed alongside `tool-call`, `tool`, `hidden`, and `system` as "not shown".
+- **ChatGPT v2 Parent-Link Check Copy (`completeness.js`, `api-client.js`, `CaptureSummaryCard.jsx`, `error-helper.js`, `docs/LIMITATIONS.md`)**:
+  - ChatGPT's v2 endpoint never returns parent links; `HEAD_IS_ROOT` and `CHAIN_INTEGRITY` are now reported as `not_available` (`"not available from this endpoint"`) instead of `"unknown/lacks parent_id"`, and `docs/LIMITATIONS.md` explicitly documents the four Standard verification signals (`has_previous_page === false`, `tail == current_node`, unique IDs, and page-size sum).
+
+### Added
+- **Privacy-Safe Drop Ledger (`api-parsers.js`, `verification-report.js`, `api-client.js`, `api-legacy.js`, `error-helper.js`)**:
+  - Reports `dropLedger` (`totalDropped`, `byReason`, `byContentType`) and distinct sorted `contentTypesSeen` (names and integer counts only — never message content) in both `verificationReport` and **Copy full test report**.
+- **Regression & E2E Coverage (`tests/fixtures/chatgpt-v2-multimodal-loss.json`, `tests/adapters/chatgpt-v073-content-loss.test.js`, `tests/adapters/chatgpt-drop-ledger.test.js`, `tests/e2e/v073-content-loss.spec.js`)**:
+  - Verifies placeholder ordering, zero silent drops, drop-ledger privacy, unified counts across all surfaces, v2 `not_available` parent-link checks, and full extension `.md` export.
+
 ## [0.7.2] — 2026-12-29
 
 ### Fixed
