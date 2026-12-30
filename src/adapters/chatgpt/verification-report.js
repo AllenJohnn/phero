@@ -123,6 +123,8 @@ export function buildVerificationReport({
   verificationLevel = null,
   pageLog = null,
   stage = null,
+  dropLedger = null,
+  contentTypesSeen = null,
   trace = []
 } = {}) {
   const idSource = Array.isArray(rawMessages) && rawMessages.length > 0 ? rawMessages : messages;
@@ -177,6 +179,8 @@ export function buildVerificationReport({
     methodRanges,
     ...(verificationLevel ? { verificationLevel } : {}),
     ...(stage ? { stage } : {}),
+    ...(dropLedger ? { dropLedger } : {}),
+    ...(Array.isArray(contentTypesSeen) ? { contentTypesSeen } : {}),
     ...(Array.isArray(pageLog) ? { pageLog } : {}),
     ...(crossCheck ? { crossCheck } : {}),
     ...(v2PayloadKeys ? { v2PayloadKeys } : {}),

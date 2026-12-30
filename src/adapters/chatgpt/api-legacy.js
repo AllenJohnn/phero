@@ -288,6 +288,8 @@ export async function buildLegacyMappingResult({
     alternateVersionsCount: parsed.alternateVersionsCount,
     methodRanges,
     method: 'API',
+    dropLedger: parsed.dropLedger,
+    contentTypesSeen: parsed.contentTypesSeen,
     crossCheck
   });
   const warnings = verification.checks.filter(c => c.status === 'fail' || c.status === 'warning').map(c => c.detail);
@@ -305,6 +307,8 @@ export async function buildLegacyMappingResult({
     branchCount: parsed.branchCount,
     alternateVersionsCount: parsed.alternateVersionsCount,
     roleCounts: parsed.roleCounts,
+    dropLedger: parsed.dropLedger,
+    contentTypesSeen: parsed.contentTypesSeen,
     verification,
     verificationReport,
     method: 'API',

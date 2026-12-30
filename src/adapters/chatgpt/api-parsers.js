@@ -116,6 +116,54 @@ export function extractChatGPTMessageBlocks(msg) {
   return blocks;
 }
 
+function getRawContentTypeName(msg) {
+  const ct = msg?.content?.content_type;
+  return typeof ct === 'string' && ct.trim() ? ct.trim() : (msg?.content ? 'unknown' : 'missing');
+}
+
+function classifyDropReason(msg) {
+  if (!msg?.content) return 'missing_content';
+  const ct = getRawContentTypeName(msg);
+  if (ct === 'text') return 'empty_text';
+  if (ct === 'multimodal_text') return 'empty_multimodal_text';
+  if (ct === 'code' || ct === 'execution_output') return 'empty_code';
+  return ct;
+}
+
+function buildDropLedger(rawMessages = [], options = {}) {
+  const byReason = {};
+  const byContentType = {};
+  const contentTypesSet = new Set();
+  const messages = [];
+  let totalDropped = 0;
+
+  for (const raw of rawMessages) {
+    if (!raw) continue;
+    const ct = getRawContentTypeName(raw);
+    contentTypesSet.add(ct);
+    if (!shouldIncludeRawMessage(raw, options)) continue;
+    const normalized = normalizeChatGPTMessage(raw, options);
+    if (normalized) {
+      messages.push(normalized);
+    } else {
+      const reason = classifyDropReason(raw);
+      byReason[reason] = (byReason[reason] || 0) + 1;
+      byContentType[ct] = (byContentType[ct] || 0) + 1;
+      totalDropped++;
+    }
+  }
+
+  return {
+    messages,
+    dropLedger: {
+      totalDropped,
+      byReason,
+      byContentType
+    },
+    contentTypesSeen: Array.from(contentTypesSet).sort()
+  };
+}
+
 export function normalizeChatGPTMessage(rawMsg, options = {}) {
   if (!shouldIncludeRawMessage(rawMsg, options)) return null;
   const authorRole = rawMsg.author.role;
@@ -194,13 +242,13 @@ export function parseLegacyMappingPayload(data, options = {}) {
   const rawMsgObjects = rawMessages.map(entry => entry.raw);
   const roleCounts = computeRoleCounts(rawMsgObjects);
 
-  const messages = rawMessages
-    .map(entry => normalizeChatGPTMessage(entry.raw, options))
-    .filter(Boolean);
+  const { messages, dropLedger, contentTypesSeen } = buildDropLedger(rawMsgObjects, options);
 
   return {
     messages,
     rawMessages: rawMsgObjects,
+    dropLedger,
+    contentTypesSeen,
     rawChain: rawMessages.map(m => ({
       id: m.id,
       parent: m.parent,
@@ -267,13 +315,15 @@ export function parseFlatMessagesPayload(rawMessages = [], meta = {}) {
   }
 
   const roleCounts = computeRoleCounts(dedupedRaw);
-  const messages = dedupedRaw
-    .map(m => normalizeChatGPTMessage(m, { includeToolAndSystem: meta.includeToolAndSystem }))
-    .filter(Boolean);
+  const { messages, dropLedger, contentTypesSeen } = buildDropLedger(dedupedRaw, {
+    includeToolAndSystem: meta.includeToolAndSystem
+  });
 
   return {
     messages,
     rawMessages: dedupedRaw,
+    dropLedger,
+    contentTypesSeen,
     rawChain: dedupedRaw.map(m => {
       const parentVal = extractParentField(m);
       return {

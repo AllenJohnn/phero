@@ -252,6 +252,8 @@ export function buildFullTestReport({
     elapsedMs: effectiveReport?.elapsedMs ?? 0,
     pageLog: Array.isArray(effectiveReport?.pageLog) ? effectiveReport.pageLog : [],
     v2PayloadKeys: effectiveReport?.v2PayloadKeys || null,
+    ...(effectiveReport?.dropLedger ? { dropLedger: effectiveReport.dropLedger } : {}),
+    ...(Array.isArray(effectiveReport?.contentTypesSeen) ? { contentTypesSeen: effectiveReport.contentTypesSeen } : {}),
     traceLast50: reportTrace.slice(-50),
     verificationReport: effectiveReport,
     handoff: {

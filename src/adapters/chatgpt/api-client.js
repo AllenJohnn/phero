@@ -974,6 +974,8 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         v2PayloadKeys,
         verificationLevel,
         pageLog,
+        dropLedger: parsed.dropLedger,
+        contentTypesSeen: parsed.contentTypesSeen,
         stage: 'complete',
         trace
       });
@@ -1075,6 +1077,8 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         branchCount: parsed.branchCount,
         alternateVersionsCount: parsed.alternateVersionsCount,
         roleCounts: parsed.roleCounts,
+        dropLedger: parsed.dropLedger,
+        contentTypesSeen: parsed.contentTypesSeen,
         verification,
         verificationReport,
         method: 'API',
