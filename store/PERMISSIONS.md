@@ -3,7 +3,7 @@
 | Permission / Host | Required? | Justification |
 | --- | --- | --- |
 | `storage` | Yes | Stores user preferences (`chrome.storage.local`) and lightweight ephemeral handoff metadata and tab-scoped verification reports (`chrome.storage.session`, no message text). |
-| `scripting` | Yes | Injects `content.js` on demand when the user invokes PHERO on a provider tab that was already open before install/reload. |
+| `scripting` | Yes | Injects `content.js` on demand when the user invokes PHERO on a provider tab that was already open before install/reload (`Popup.jsx`). |
 | `https://chatgpt.com/*`, `https://chat.openai.com/*` | Yes | Reads active tab URL/title on ChatGPT, captures and injects conversations. |
 | `https://claude.ai/*` | Yes | Reads active tab URL/title on Claude, captures and injects conversations. |
 | `https://gemini.google.com/*` | Yes | Reads active tab URL/title on Gemini, captures and injects conversations. |

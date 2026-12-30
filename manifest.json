@@ -3,6 +3,7 @@
   "name": "PHERO — Carry the conversation forward",
   "short_name": "PHERO",
   "version": "0.8.1",
+  "minimum_chrome_version": "116",
   "description": "Seamlessly continue AI conversations between ChatGPT, Claude, and Gemini with 1-click handoff.",
   "permissions": [
     "storage",

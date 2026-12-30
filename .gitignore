@@ -11,6 +11,7 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
+debug.log
 
 .vscode/*
 !.vscode/extensions.json
@@ -21,9 +22,11 @@ lerna-debug.log*
 *.njsproj
 *.sln
 *.sw?
+.env
+.env.*
 test-results/
 playwright-report/
-phero-*.zip
+*.zip
 coverage/
 reports/
 .stryker-tmp/

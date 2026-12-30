@@ -1,30 +1,43 @@
 {
   "name": "phero",
   "version": "0.8.1",
-  "description": "PHERO — Carry the conversation forward. Seamless AI conversation handoff.",
+  "description": "PHERO — Carry the conversation forward. Zero-backend AI conversation handoff between ChatGPT, Claude, and Gemini.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AllenJohnn/phero.git"
+  },
+  "homepage": "https://github.com/AllenJohnn/phero#readme",
+  "bugs": {
+    "url": "https://github.com/AllenJohnn/phero/issues"
+  },
+  "keywords": [
+    "chrome-extension",
+    "mv3",
+    "chatgpt",
+    "claude",
+    "gemini",
+    "markdown",
+    "conversation-handoff"
+  ],
   "type": "module",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "dev": "vite build --watch --mode development",
     "build": "vite build",
     "lint": "eslint .",
-    "check:size": "node scripts/check-bundle-size.js",
     "dead": "node scripts/check-dead-code.js",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "coverage": "vitest run --coverage",
+    "check:size": "node scripts/check-bundle-size.js",
     "audit:prod": "npm audit --omit=dev",
     "check": "npm run lint && npm test && npm run build && npm run check:size",
     "check:all": "npm run lint && npm run dead && npm test && npm run build && npm run check:size && npm run audit:prod",
     "package": "npm run build && node scripts/package-extension.js",
-    "test": "vitest run",
-    "coverage": "vitest run --coverage",
-    "test:watch": "vitest",
-    "test:e2e": "playwright test",
-    "test:e2e:update": "playwright test --update-snapshots=all",
-    "verify:export": "node scripts/verify-against-export.mjs",
-    "demo": "node tools/demo-server.mjs",
-    "eval": "node tools/eval-continuation.mjs",
-    "eval:matrix": "node tools/eval-matrix.mjs"
+    "verify:export": "node scripts/verify-against-export.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
