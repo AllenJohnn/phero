@@ -58,14 +58,17 @@ describe('Quality Gates: Packaging & Bundle Size Check', () => {
     expect(entries.some(e => e.endsWith('.md') || e.endsWith('.log'))).toBe(false);
   });
 
-  it('bundle-size check enforces per-bundle budgets (+15% content.js ceiling)', () => {
-    expect(CONTENT_JS_BASELINE_BYTES).toBe(288069);
-    expect(MAX_ALLOWED_BYTES).toBe(Math.floor(288069 * 1.15));
+  it('bundle-size check enforces per-bundle budgets (+5% v0.8.0 ceiling)', () => {
+    expect(CONTENT_JS_BASELINE_BYTES).toBe(216368);
+    expect(MAX_ALLOWED_BYTES).toBe(Math.floor(216368 * 1.05));
     const output = execFileSync('node', [path.resolve(process.cwd(), 'scripts/check-bundle-size.js')], {
       encoding: 'utf8'
     });
     expect(output).toContain('dist/content.js size:');
     expect(output).toContain('dist/background.js size:');
     expect(output).toContain('dist/assets/popup-*.js size:');
+    expect(output).toContain('dist/chunks/adapter-chatgpt.js size:');
+    expect(output).toContain('dist/chunks/adapter-claude.js size:');
+    expect(output).toContain('dist/chunks/adapter-gemini.js size:');
   });
 });

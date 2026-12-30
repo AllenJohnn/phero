@@ -2,6 +2,20 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.8.0] — 2026-12-30
+
+### Changed ("Lean Release")
+- **Dead Code Removal & Gate (`scripts/check-dead-code.js`)**: Deleted unreachable modules (`src/adapters/chatgpt/api-validator.js`, `src/core/context/destination-limits.js`, `src/core/drift/selector-health.js`, `tests/adapters/chatgpt-api-validator.test.js`), merged selector health into `src/shared/selector-health.js`, removed/unexported ~49 unused exports, and added zero-dependency `npm run dead` (wired into `check:all`).
+- **Streamlined Popup & Options UI (`Popup.jsx`, `CaptureSummaryCard.jsx`, `OptionsPanel.jsx`)**:
+  - Focused the popup on four states (`idle`, `capturing`, `result`, `error` with `Copy details`) and one compact summary card: title, date, status verdict + one sentence, single metrics line (`N messages · M files · ~Xk tokens · size (P parts)`), segmented `Attach .md` / `Paste` control, primary `Continue in <destination>`, secondary `Save as .md`, and collapsed `Details` (verification level, raw/internal counts, Deep verify, `Copy verification report`, per-check list with `ORDER` shown only in Details when drop > 10 s or failed).
+  - Removed `ImportPanel.jsx`, `PopupDiagnosticsBar.jsx`, `conversation-io.js`, `recent-captures.js`, Quick Start onboarding, 4-box count grid, `"What gets sent"` box, `"Exclude oldest messages"` on main card, and `ORDER` warning banner.
+  - Pruned `OptionsPanel.jsx` (now lazy-loaded via `React.lazy`) to theme, default destination, default delivery mode, strict verification, deep verify after capture, large-chat trimming, diagnostics (`Selector health` + `Copy full test report`), and reset.
+- **Minimal Floating Pill (`FloatingPill.jsx`)**: Deleted `QuickSwitcher.jsx` and stripped duplicate capture/handoff/drag/collapse logic so the pill (`188` lines, down from `547 + 55`) delegates directly to `content/index.js`'s shared `executeHandoff`.
+- **Bundle & Big-File Diet**: Decoupled `settings.js` from `markdown-renderer.js`, extracted `computePartLayout()`, `recordStop()`, and `pushCheck()`. Cut `dist/assets/popup-*.js` **378,150 B → 195,622 B (-48.3%)**, `dist/content.js` **224,150 B → 216,368 B (-3.5%)**, and `dist/background.js` **87,518 B → 86,190 B (-1.5%)**.
+- **Deep Verify ID Diff (`api-client.js`)**: Compares message IDs between v2 and legacy mapping (`"Deep check: all N messages match"` or `"n only in v2, m only in legacy"`), explaining extra internal steps shown by v2 and never downgrading `COMPLETE` unless legacy contains IDs missing from v2.
+- **Repo Hygiene & Stricter ESLint**: Removed `AGY_LOG.md`, `docs/archive/`, merged four `docs/RESEARCH-*.md` files into `docs/RESEARCH.md`, moved utility scripts into `tools/`, shortened `README.md` and `docs/ARCHITECTURE.md`, and enforced strict `no-unused-vars`, `no-console` (warn/error allowed), and `no-empty` in `eslint.config.js`.
+- **Locked Bundle Budgets (`scripts/check-bundle-size.js`)**: Lowered ceilings to v0.8.0 actual + 5% across `content.js`, `background.js`, `popup-*.js`, and all three lazy adapter chunks (`adapter-chatgpt.js`, `adapter-claude.js`, `adapter-gemini.js`). See `docs/PERFORMANCE.md` for measurements.
+
 ## [0.7.4] — 2026-12-30
 
 ### Fixed

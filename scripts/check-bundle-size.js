@@ -2,59 +2,59 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Baseline recorded after Task 6 (Round 2 start baseline was 259,334 bytes).
-// Bumped from 1.10 to 1.15 after Part 0 live-bug fixes (overlap hash fallback, finish-early UI, unified selector configs, trace/report senders).
-export const CONTENT_JS_BASELINE_BYTES = 288069;
-export const MAX_GROWTH_MULTIPLIER = 1.15;
+// Locked at v0.8.0 actual measured sizes + 5% ceiling.
+export const CONTENT_JS_BASELINE_BYTES = 216368;
+export const MAX_GROWTH_MULTIPLIER = 1.05;
 export const MAX_ALLOWED_BYTES = Math.floor(CONTENT_JS_BASELINE_BYTES * MAX_GROWTH_MULTIPLIER);
 
+function budget(name, find, baseline) {
+  return {
+    name,
+    find,
+    baseline,
+    maxBytes: Math.floor(baseline * MAX_GROWTH_MULTIPLIER)
+  };
+}
+
 export const BUNDLE_BUDGETS = [
-  {
-    name: 'dist/content.js',
-    find: distDir => path.join(distDir, 'content.js'),
-    baseline: CONTENT_JS_BASELINE_BYTES,
-    maxBytes: MAX_ALLOWED_BYTES
-  },
-  {
-    name: 'dist/background.js',
-    find: distDir => path.join(distDir, 'background.js'),
-    baseline: 172800,
-    maxBytes: 260000
-  },
-  {
-    name: 'dist/assets/popup-*.js',
-    find: distDir => {
+  budget('dist/content.js', distDir => path.join(distDir, 'content.js'), CONTENT_JS_BASELINE_BYTES),
+  budget('dist/background.js', distDir => path.join(distDir, 'background.js'), 86190),
+  budget(
+    'dist/assets/popup-*.js',
+    distDir => {
       const assetsDir = path.join(distDir, 'assets');
       if (!fs.existsSync(assetsDir)) return null;
       const match = fs.readdirSync(assetsDir).find(f => /^popup-.*\.js$/.test(f));
       return match ? path.join(assetsDir, match) : null;
     },
-    baseline: 341820,
-    maxBytes: 420000
-  }
+    195622
+  ),
+  budget('dist/chunks/adapter-chatgpt.js', distDir => path.join(distDir, 'chunks', 'adapter-chatgpt.js'), 128325),
+  budget('dist/chunks/adapter-claude.js', distDir => path.join(distDir, 'chunks', 'adapter-claude.js'), 64314),
+  budget('dist/chunks/adapter-gemini.js', distDir => path.join(distDir, 'chunks', 'adapter-gemini.js'), 57742)
 ];
 
 function main() {
   const distDir = path.resolve(process.cwd(), 'dist');
   let failed = false;
 
-  for (const budget of BUNDLE_BUDGETS) {
-    const targetPath = budget.find(distDir);
+  for (const item of BUNDLE_BUDGETS) {
+    const targetPath = item.find(distDir);
     if (!targetPath || !fs.existsSync(targetPath)) {
-      console.error(`${budget.name} not found. Run \`npm run build\` first.`);
+      console.error(`${item.name} not found. Run \`npm run build\` first.`);
       failed = true;
       continue;
     }
 
     const size = fs.statSync(targetPath).size;
-    const pct = (((size - budget.baseline) / budget.baseline) * 100).toFixed(2);
+    const pct = (((size - item.baseline) / item.baseline) * 100).toFixed(2);
     console.log(
-      `${budget.name} size: ${size} bytes (baseline: ${budget.baseline} bytes, max: ${budget.maxBytes} bytes, diff: ${pct}%)`
+      `${item.name} size: ${size} bytes (baseline: ${item.baseline} bytes, max: ${item.maxBytes} bytes, diff: ${pct}%)`
     );
 
-    if (size > budget.maxBytes) {
+    if (size > item.maxBytes) {
       console.error(
-        `Bundle size check FAILED: ${budget.name} (${size} bytes) exceeds budget (${budget.maxBytes} bytes).`
+        `Bundle size check FAILED: ${item.name} (${size} bytes) exceeds budget (${item.maxBytes} bytes).`
       );
       failed = true;
     }
