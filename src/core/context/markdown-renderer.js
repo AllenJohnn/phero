@@ -1,5 +1,5 @@
 import { getProviderName } from '../../shared/provider-meta.js';
-import { normalizeTimestampToMs } from '../../shared/date-utils.js';
+import { normalizeTimestampToMs, computeMessageDateRange, formatDateRangeIso } from '../../shared/date-utils.js';
 
 export const DEFAULT_MARKDOWN_PART_BYTES = Math.floor(1.5 * 1024 * 1024);
 export const FRONT_MATTER_DELIMITER = '---';
@@ -120,10 +120,12 @@ function buildConversationHeader(conversation, options = {}) {
   const shownTurns = roleCounts.shownTurns ?? visibleTurns;
   const emptyCount = roleCounts.empty ?? 0;
   const emptyField = emptyCount > 0 ? `,empty:${emptyCount}` : '';
+  const dateRangeIso = formatDateRangeIso(options.dateRange || conversation?.dateRange || computeMessageDateRange(messages));
   const frontMatter = [
     FRONT_MATTER_DELIMITER,
     `source: ${source}`,
     `captured_at: ${capturedIso}`,
+    ...(dateRangeIso ? [`date_range: ${dateRangeIso}`] : []),
     `status: ${completeness}`,
     `method: ${method}`,
     `phero_version: ${pheroVersion}`,

@@ -1,5 +1,6 @@
 import { partitionConversation, getBudgetConfigForProvider } from './budget.js';
 import { getProviderName } from '../../shared/provider-meta.js';
+import { computeMessageDateRange, formatDateRangeLabel } from '../../shared/date-utils.js';
 
 export const CONTINUATION_HEADER_MARKER = 'You are continuing';
 export const INLINE_TEXT_FALLBACK_THRESHOLD_CHARS = 60000;
@@ -51,8 +52,14 @@ export function buildFileAttachmentPrompt(conversation, options = {}) {
       ? 'Role: Continue as the assistant using the attached transcript in chronological order.'
       : 'Role: Continue as the assistant from the attached transcript.';
 
+  const dateRangeLabel = formatDateRangeLabel(
+    options.dateRange || conversation?.dateRange || computeMessageDateRange(conversation?.messages || [])
+  );
+  const spanLine = dateRangeLabel ? `Conversation spans ${dateRangeLabel}.` : null;
+
   return [
     `${CONTINUATION_HEADER_MARKER} an ongoing conversation transferred from ${providerDisplay} ("${title}", ${totalMessages} messages).`,
+    ...(spanLine ? [spanLine] : []),
     destNote,
     ...(partialNotice ? [partialNotice] : []),
     `${fileListText}\n${readLine}`,
@@ -106,9 +113,15 @@ export function buildContinuationPrompt(conversation, options = {}) {
     sections.push(`Partial history: ${messages.length} messages (oldest part missing).`);
   }
   const providerDisplay = getProviderName(conversation.sourceProvider) || conversation.sourceProvider;
+  const dateRangeLabel = formatDateRangeLabel(
+    options.dateRange || conversation?.dateRange || computeMessageDateRange(messages)
+  );
   let contextHeader = `=== CONTEXT ===\nSource: ${providerDisplay}`;
   if (conversation.title) {
     contextHeader += `\nTopic: ${conversation.title}`;
+  }
+  if (dateRangeLabel) {
+    contextHeader += `\nConversation spans ${dateRangeLabel}.`;
   }
   sections.push(contextHeader);
   const importantContextItems = [];

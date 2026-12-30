@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { parseImportFile } from '../../core/context/import-parser.js';
 import { launchPreparedHandoffViaBg } from '../../content/handoff-bg-client.js';
 import { getProviderName } from '../../shared/provider-meta.js';
+import { formatDateRangeLabel } from '../../shared/date-utils.js';
 import { AlertIcon, ClaudeLogo, ChatGPTLogo, GeminiLogo, SpinnerIcon, TransitArrow } from '../icons/index.jsx';
 import { Button, Card, Toast } from '../components/primitives.jsx';
 
@@ -78,11 +79,7 @@ export const ImportPanel = ({ onClose, defaultDestination = 'claude', deliveryMo
     .filter(id => id !== parsed?.sourceProvider)
     .sort((a, b) => (a === defaultDestination ? -1 : b === defaultDestination ? 1 : 0));
 
-  const dateText = parsed?.dateRange
-    ? (parsed.dateRange.start === parsed.dateRange.end
-      ? parsed.dateRange.start
-      : `${parsed.dateRange.start} → ${parsed.dateRange.end}`)
-    : null;
+  const dateText = formatDateRangeLabel(parsed?.dateRange);
   const metaParts = parsed ? [
     `${parsed.turns.length} ${parsed.turns.length === 1 ? 'message' : 'messages'}`,
     ...(dateText ? [dateText] : []),

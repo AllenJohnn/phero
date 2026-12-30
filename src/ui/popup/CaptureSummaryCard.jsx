@@ -1,7 +1,7 @@
 import React, { useState, memo } from 'react';
 import { AlertIcon, CheckIcon, SpinnerIcon, TransitArrow, CopyIcon, FileTextIcon } from '../icons/index.jsx';
 import { formatReasonCodePlainEnglish } from './error-helper.js';
-import { formatShortDate } from '../../shared/date-utils.js';
+import { formatDateRangeLabel } from '../../shared/date-utils.js';
 import { Badge, Button, Card, Disclosure, Toast } from '../components/primitives.jsx';
 
 function formatBytes(bytes = 0) {
@@ -54,7 +54,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
   const checks = Array.isArray(summary?.verification?.checks) ? summary.verification.checks : [];
   const altVersions = summary?.alternateVersionsCount ?? 0;
   const reasonText = isPartial && summary?.reasonCode ? formatReasonCodePlainEnglish(summary.reasonCode) : null;
-  const dateLabel = formatShortDate(summary?.dateRange?.end ?? summary?.dateRange?.start);
+  const dateLabel = formatDateRangeLabel(summary?.dateRange);
 
   const totalMsgCount = stats.messages ?? 0;
   const shownMsgCount = roleCounts
@@ -102,7 +102,9 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
               {summary?.title || 'Captured Conversation'}
             </div>
             {dateLabel && (
-              <div className="text-[10px] text-[var(--phero-text-muted)]">{dateLabel}</div>
+              <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded-[var(--phero-r-pill)] bg-[var(--phero-neutral-bg)] border border-[var(--phero-border)] text-[10px] text-[var(--phero-text-muted)] leading-none whitespace-nowrap">
+                {dateLabel}
+              </span>
             )}
           </div>
           <Badge tone={badgeTone} className="shrink-0">
