@@ -283,22 +283,8 @@ export function planConversationMarkdownParts(conversation, maxBytes = DEFAULT_M
   }
 
   // Two-pass range packing so TOC overhead is included in each part's byte budget
-  let reserveBytes = utf8ByteLength(makePartHeader(header, 99, 99, ''));
-  let ranges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
-  let filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
-  let tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
-
-  for (let pass = 0; pass < 5 && ranges.length > 1; pass++) {
-    const actualReserve = utf8ByteLength(makePartHeader(header, ranges.length, ranges.length, tocBlock));
-    if (actualReserve <= reserveBytes) break;
-    reserveBytes = actualReserve;
-    ranges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
-    filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
-    tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
-  }
-
+  const { ranges, filenames, tocBlock: finalToc } = computePartLayout(header, sectionBytes, maxBytes, title, date);
   const totalParts = ranges.length;
-  const finalToc = totalParts > 1 ? buildMultiPartToc(ranges, filenames, maxBytes) : '';
   let totalBytes = 0;
   for (let i = 0; i < ranges.length; i++) {
     const partHeaderStr = totalParts > 1 ? makePartHeader(header, i + 1, totalParts, finalToc) : `${header}\n\n`;
@@ -314,6 +300,22 @@ export function planConversationMarkdownParts(conversation, maxBytes = DEFAULT_M
     totalBytes,
     estimatedChars: totalBytes
   };
+}
+
+function computePartLayout(header, sectionBytes, maxBytes, title, date) {
+  let reserveBytes = utf8ByteLength(makePartHeader(header, 99, 99, ''));
+  let ranges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
+  let filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
+  let tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
+  for (let pass = 0; pass < 5 && ranges.length > 1; pass++) {
+    const actualReserve = utf8ByteLength(makePartHeader(header, ranges.length, ranges.length, tocBlock));
+    if (actualReserve <= reserveBytes) break;
+    reserveBytes = actualReserve;
+    ranges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
+    filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
+    tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
+  }
+  return { ranges, filenames, tocBlock: ranges.length > 1 ? buildMultiPartToc(ranges, filenames, maxBytes) : '' };
 }
 
 /**
@@ -393,22 +395,8 @@ export function splitMarkdown(md, maxBytes = DEFAULT_MARKDOWN_PART_BYTES, option
   }
 
   const sectionBytes = sections.map(s => utf8ByteLength(s));
-  let reserveBytes = utf8ByteLength(makePartHeader(header, 99, 99, ''));
-  let ranges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
-  let filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
-  let tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
-
-  for (let pass = 0; pass < 5 && ranges.length > 1; pass++) {
-    const actualReserve = utf8ByteLength(makePartHeader(header, ranges.length, ranges.length, tocBlock));
-    if (actualReserve <= reserveBytes) break;
-    reserveBytes = actualReserve;
-    ranges = packRangesByByteLength(sectionBytes, maxBytes, reserveBytes);
-    filenames = ranges.map((_, idx) => buildMarkdownFilename(title, date, idx + 1, ranges.length));
-    tocBlock = buildMultiPartToc(ranges, filenames, maxBytes);
-  }
-
+  const { ranges, filenames, tocBlock: finalToc } = computePartLayout(header, sectionBytes, maxBytes, title, date);
   const totalParts = ranges.length;
-  const finalToc = totalParts > 1 ? buildMultiPartToc(ranges, filenames, maxBytes) : '';
 
   return ranges.map((range, idx) => {
     const partIndex = idx + 1;

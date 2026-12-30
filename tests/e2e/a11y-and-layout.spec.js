@@ -84,6 +84,7 @@ test.describe('Accessibility (axe-core), keyboard, visual regression & responsiv
         await page.setViewportSize({ width: 340, height: 520 });
         await page.goto(`chrome-extension://${extensionId}/src/ui/popup/index.html`);
         await page.waitForSelector('main', { timeout: 5000 });
+        await page.waitForSelector('text=No conversation open', { timeout: 5000 });
         await applyTheme(page, theme);
 
         // Axe audit: empty/idle state

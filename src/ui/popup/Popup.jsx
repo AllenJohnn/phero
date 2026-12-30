@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, lazy, Suspense } from 'react';
 import { AlertIcon, CopyIcon, SpinnerIcon } from '../icons/index.jsx';
 import { Logger } from '../../shared/logger.js';
 import { getProviderName } from '../../shared/provider-meta.js';
@@ -10,7 +10,7 @@ import {
 } from '../../core/storage/settings.js';
 import { CaptureProgressPanel } from './CaptureProgressPanel.jsx';
 import { CaptureSummaryCard } from './CaptureSummaryCard.jsx';
-import { OptionsPanel } from './OptionsPanel.jsx';
+const OptionsPanel = lazy(() => import('./OptionsPanel.jsx').then(m => ({ default: m.OptionsPanel })));
 import { PopupHeader } from './PopupHeader.jsx';
 import { PopupDestinationsList } from './PopupIdleSections.jsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
@@ -366,15 +366,17 @@ const PopupInner = () => {
       />
 
       {showOptions && settings ? (
-        <OptionsPanel
-          settings={settings}
-          onUpdateSettings={handleUpdateSettings}
-          onCheckSelectorHealth={runSelectorHealthCheck}
-          selectorHealth={selectorHealth}
-          checkingHealth={checkingHealth}
-          onCopyFullTestReport={handleCopyFullTestReport}
-          onClose={() => setShowOptions(false)}
-        />
+        <Suspense fallback={<div className="p-3 text-xs text-[var(--phero-text-secondary)]">Loading settings…</div>}>
+          <OptionsPanel
+            settings={settings}
+            onUpdateSettings={handleUpdateSettings}
+            onCheckSelectorHealth={runSelectorHealthCheck}
+            selectorHealth={selectorHealth}
+            checkingHealth={checkingHealth}
+            onCopyFullTestReport={handleCopyFullTestReport}
+            onClose={() => setShowOptions(false)}
+          />
+        </Suspense>
       ) : loading ? (
         <div className="space-y-2 py-2" role="status" aria-label="Detecting workspace">
           <div className="h-10 rounded-[var(--phero-r-md)] bg-[var(--phero-card)] border border-[var(--phero-border)] animate-pulse motion-reduce:animate-none" />

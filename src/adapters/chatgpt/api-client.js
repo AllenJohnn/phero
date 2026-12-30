@@ -467,20 +467,20 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         elapsed: Date.now() - startTime
       });
 
+      const recordStop = (code, { httpStatus = null, cursorState, message, stage = 'api' } = {}) => {
+        const resolvedCursor = cursorState ?? getCursorState({ cursor, cursorUrl });
+        const resolvedMsg = message || `API stopped at page ${pageCount}: ${code}${httpStatus ? ` (HTTP ${httpStatus})` : ''}`;
+        apiStopInfo = { code, httpStatus, page: pageCount, cursorState: resolvedCursor, message: resolvedMsg };
+        pushTrace({ stage, page: pageCount, status: httpStatus, code, cursorState: resolvedCursor, message: resolvedMsg });
+      };
+
       while (hasPreviousPage) {
         if (signal?.aborted) {
           throw new DOMException('Aborted', 'AbortError');
         }
         if (effectiveSignal.aborted || Date.now() >= apiDeadline) {
           stopReasonCode = 'STAGE_TIMEOUT:api';
-          apiStopInfo = {
-            code: stopReasonCode,
-            httpStatus: null,
-            page: pageCount,
-            cursorState: getCursorState({ cursor, cursorUrl }),
-            message: `API stopped at page ${pageCount}: ${stopReasonCode} (budget ${apiTimeoutMs}ms exceeded)`
-          };
-          pushTrace({ stage: 'api', page: pageCount, code: stopReasonCode, cursorState: apiStopInfo.cursorState, message: apiStopInfo.message });
+          recordStop(stopReasonCode, { message: `API stopped at page ${pageCount}: ${stopReasonCode} (budget ${apiTimeoutMs}ms exceeded)` });
           extraWarnings.push(`API phase timed out after ${apiTimeoutMs}ms; keeping ${seenMessageIds.size} fetched records.`);
           emitLiveReport('api_timeout', { reasonCode: stopReasonCode });
           break;
@@ -498,42 +498,21 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
           unresolvedCursor = true;
           unresolvedReason = 'cursor_unresolved';
           stopReasonCode = REASON_CODES.CURSOR_MISSING;
-          apiStopInfo = {
-            code: stopReasonCode,
-            httpStatus: null,
-            page: pageCount,
-            cursorState: 'missing',
-            message: `API stopped at page ${pageCount}: ${stopReasonCode} (no cursor)`
-          };
-          pushTrace({ stage: 'api', page: pageCount, status: null, code: stopReasonCode, cursorState: 'missing', message: apiStopInfo.message });
+          recordStop(stopReasonCode, { cursorState: 'missing', message: `API stopped at page ${pageCount}: ${stopReasonCode} (no cursor)` });
           extraWarnings.push('API indicated previous page without a pagination cursor (cursor_unresolved).');
           break;
         }
         if (pageCount >= maxPages) {
           hitPageCap = true;
           stopReasonCode = REASON_CODES.PAGE_LIMIT_EXCEEDED;
-          apiStopInfo = {
-            code: stopReasonCode,
-            httpStatus: null,
-            page: pageCount,
-            cursorState: getCursorState({ cursor, cursorUrl }),
-            message: `API stopped at page ${pageCount}: ${stopReasonCode}`
-          };
-          pushTrace({ stage: 'api', page: pageCount, code: stopReasonCode, cursorState: apiStopInfo.cursorState, message: apiStopInfo.message });
+          recordStop(stopReasonCode);
           extraWarnings.push(`Reached maximum pagination cap (${maxPages} pages).`);
           break;
         }
         if (totalBytes >= maxBytes) {
           hitByteCap = true;
           stopReasonCode = REASON_CODES.BYTE_LIMIT_EXCEEDED;
-          apiStopInfo = {
-            code: stopReasonCode,
-            httpStatus: null,
-            page: pageCount,
-            cursorState: getCursorState({ cursor, cursorUrl }),
-            message: `API stopped at page ${pageCount}: ${stopReasonCode}`
-          };
-          pushTrace({ stage: 'api', page: pageCount, code: stopReasonCode, cursorState: apiStopInfo.cursorState, message: apiStopInfo.message });
+          recordStop(stopReasonCode);
           extraWarnings.push(`Reached max byte limit (${maxBytes} bytes).`);
           break;
         }
@@ -542,14 +521,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
           repeatedCursor = true;
           unresolvedReason = 'cursor_unresolved';
           stopReasonCode = REASON_CODES.CURSOR_REPEATED;
-          apiStopInfo = {
-            code: stopReasonCode,
-            httpStatus: null,
-            page: pageCount,
-            cursorState: 'repeated',
-            message: `API stopped at page ${pageCount}: ${stopReasonCode}`
-          };
-          pushTrace({ stage: 'api', page: pageCount, code: stopReasonCode, cursorState: 'repeated', message: apiStopInfo.message });
+          recordStop(stopReasonCode, { cursorState: 'repeated' });
           extraWarnings.push('Pagination cursor repeated without yielding older messages (cursor_unresolved).');
           break;
         }
@@ -647,14 +619,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
 
         if (!acceptedData) {
           if (stopReasonCode === 'STAGE_TIMEOUT:api') {
-            apiStopInfo = {
-              code: stopReasonCode,
-              httpStatus: null,
-              page: pageCount,
-              cursorState: getCursorState({ cursor, cursorUrl }),
-              message: `API stopped at page ${pageCount}: ${stopReasonCode} (budget ${apiTimeoutMs}ms exceeded)`
-            };
-            pushTrace({ stage: 'api', page: pageCount, code: stopReasonCode, cursorState: apiStopInfo.cursorState, message: apiStopInfo.message });
+            recordStop(stopReasonCode, { message: `API stopped at page ${pageCount}: ${stopReasonCode} (budget ${apiTimeoutMs}ms exceeded)` });
             emitLiveReport('api_timeout', { reasonCode: stopReasonCode });
             break;
           }
@@ -662,21 +627,14 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
             cooldownRoundsUsed++;
             const cursorState = getCursorState({ cursor, cursorUrl });
             const statusText = `API stopped at page ${pageCount}: ${stopReasonCode}${stopHttpStatus ? ` (HTTP ${stopHttpStatus})` : ''}, cooling down (${cooldownRoundsUsed}/${maxCooldownRounds})…`;
-            pushTrace({
-              stage: 'cooldown',
-              page: pageCount,
-              status: stopHttpStatus,
-              code: stopReasonCode,
-              cursorState,
-              message: statusText
-            });
+            recordStop(stopReasonCode, { httpStatus: stopHttpStatus, cursorState, message: statusText, stage: 'cooldown' });
             onProgress?.({
               messagesCaptured: seenMessageIds.size,
               pagesFetched: pageCount,
               method: 'API',
               stage: 'cooldown',
               statusText,
-              apiStopInfo: { code: stopReasonCode, httpStatus: stopHttpStatus, page: pageCount, cursorState, message: statusText },
+              apiStopInfo,
               elapsed: Date.now() - startTime
             });
             await sleep(cooldownMs, signal);
@@ -694,22 +652,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
             stopReasonCode = REASON_CODES.CURSOR_NO_PROGRESS;
             extraWarnings.push('ChatGPT pagination returned no older messages across cursor parameters (cursor_unresolved).');
           }
-          const cursorState = getCursorState({ cursor, cursorUrl, unresolvedCursor });
-          apiStopInfo = {
-            code: stopReasonCode,
-            httpStatus: stopHttpStatus,
-            page: pageCount,
-            cursorState,
-            message: `API stopped at page ${pageCount}: ${stopReasonCode}${stopHttpStatus ? ` (HTTP ${stopHttpStatus})` : ''}`
-          };
-          pushTrace({
-            stage: 'api',
-            page: pageCount,
-            status: stopHttpStatus,
-            code: stopReasonCode,
-            cursorState,
-            message: apiStopInfo.message
-          });
+          recordStop(stopReasonCode, { httpStatus: stopHttpStatus, cursorState: getCursorState({ cursor, cursorUrl, unresolvedCursor }) });
           break;
         }
 

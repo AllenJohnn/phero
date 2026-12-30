@@ -130,190 +130,70 @@ export function verifyCapture(capture = {}) {
         : []
   );
 
+  const pushCheck = (id, status, reasonCode, detail, extra) =>
+    checks.push({ id, status, reasonCode, detail, ...(extra || {}) });
+
   // a) PAGINATION_END
   if (hasPreviousPage === false && !hitPageCap && !hitByteCap && !unresolvedCursor && !stopReasonCode) {
-    checks.push({
-      id: 'PAGINATION_END',
-      status: CHECK_STATUS.PASS,
-      reasonCode: REASON_CODES.OK,
-      detail: 'Last API response explicitly confirmed has_previous_page === false.'
-    });
+    pushCheck('PAGINATION_END', CHECK_STATUS.PASS, REASON_CODES.OK, 'Last API response explicitly confirmed has_previous_page === false.');
   } else if (hasPreviousPage === true || hitPageCap || hitByteCap || unresolvedCursor || stopReasonCode) {
     const code = stopReasonCode
       || (hitPageCap ? REASON_CODES.PAGE_LIMIT_EXCEEDED
         : hitByteCap ? REASON_CODES.BYTE_LIMIT_EXCEEDED
         : unresolvedCursor ? REASON_CODES.CURSOR_UNRESOLVED
         : REASON_CODES.PAGINATION_NOT_ENDED);
-    checks.push({
-      id: 'PAGINATION_END',
-      status: CHECK_STATUS.FAIL,
-      reasonCode: code,
-      detail: `Pagination did not reach has_previous_page === false (${code}).`
-    });
+    pushCheck('PAGINATION_END', CHECK_STATUS.FAIL, code, `Pagination did not reach has_previous_page === false (${code}).`);
   } else {
-    checks.push({
-      id: 'PAGINATION_END',
-      status: CHECK_STATUS.UNKNOWN,
-      reasonCode: REASON_CODES.PAGINATION_UNKNOWN,
-      detail: 'has_previous_page flag was not provided as an explicit boolean by the source endpoint.'
-    });
+    pushCheck('PAGINATION_END', CHECK_STATUS.UNKNOWN, REASON_CODES.PAGINATION_UNKNOWN, 'has_previous_page flag was not provided as an explicit boolean by the source endpoint.');
   }
 
-  // b) HEAD_IS_ROOT
+  // b) HEAD_IS_ROOT, c) TAIL_IS_CURRENT, d) CHAIN_INTEGRITY, e) NO_DUPLICATES & ORDER
   if (chainSource.length === 0) {
-    checks.push({
-      id: 'HEAD_IS_ROOT',
-      status: CHECK_STATUS.FAIL,
-      reasonCode: REASON_CODES.EMPTY_CAPTURE,
-      detail: 'No messages were captured.'
-    });
+    for (const id of ['HEAD_IS_ROOT', 'TAIL_IS_CURRENT', 'CHAIN_INTEGRITY', 'NO_DUPLICATES', 'ORDER']) {
+      pushCheck(id, CHECK_STATUS.FAIL, REASON_CODES.EMPTY_CAPTURE, 'No messages were captured.');
+    }
   } else {
     const first = chainSource[0];
     const parentVal = first.parent !== undefined ? first.parent : first.parent_id;
-    const normalizedFirst = {
-      ...first,
-      parent: parentVal
-    };
-    if (isRootOrSystemParent(normalizedFirst, knownRootNodeIds)) {
-      checks.push({
-        id: 'HEAD_IS_ROOT',
-        status: CHECK_STATUS.PASS,
-        reasonCode: REASON_CODES.OK,
-        detail: 'Oldest captured message has positive root evidence (explicit null, client-created-root, or known root node).'
-      });
+    if (isRootOrSystemParent({ ...first, parent: parentVal }, knownRootNodeIds)) {
+      pushCheck('HEAD_IS_ROOT', CHECK_STATUS.PASS, REASON_CODES.OK, 'Oldest captured message has positive root evidence (explicit null, client-created-root, or known root node).');
     } else if (parentVal === undefined || parentVal === '') {
-      checks.push({
-        id: 'HEAD_IS_ROOT',
-        status: CHECK_STATUS.UNKNOWN,
-        reasonCode: REASON_CODES.HEAD_UNKNOWN,
-        detail: 'not available from this endpoint (parent links are not provided).'
-      });
+      pushCheck('HEAD_IS_ROOT', CHECK_STATUS.UNKNOWN, REASON_CODES.HEAD_UNKNOWN, 'not available from this endpoint (parent links are not provided).');
     } else {
-      checks.push({
-        id: 'HEAD_IS_ROOT',
-        status: CHECK_STATUS.FAIL,
-        reasonCode: REASON_CODES.HEAD_PARENT_UNLOADED,
-        detail: 'Oldest captured message still references an unloaded parent node.'
-      });
+      pushCheck('HEAD_IS_ROOT', CHECK_STATUS.FAIL, REASON_CODES.HEAD_PARENT_UNLOADED, 'Oldest captured message still references an unloaded parent node.');
     }
-  }
 
-  // c) TAIL_IS_CURRENT
-  if (chainSource.length === 0) {
-    checks.push({
-      id: 'TAIL_IS_CURRENT',
-      status: CHECK_STATUS.FAIL,
-      reasonCode: REASON_CODES.EMPTY_CAPTURE,
-      detail: 'No messages were captured.'
-    });
-  } else if (!currentNode) {
-    checks.push({
-      id: 'TAIL_IS_CURRENT',
-      status: CHECK_STATUS.UNKNOWN,
-      reasonCode: REASON_CODES.TAIL_UNKNOWN,
-      detail: 'current_node was not provided by the source endpoint.'
-    });
-  } else {
-    const last = chainSource[chainSource.length - 1];
-    if (last?.id === currentNode) {
-      checks.push({
-        id: 'TAIL_IS_CURRENT',
-        status: CHECK_STATUS.PASS,
-        reasonCode: REASON_CODES.OK,
-        detail: 'Newest captured message id matches current_node.'
-      });
+    if (!currentNode) {
+      pushCheck('TAIL_IS_CURRENT', CHECK_STATUS.UNKNOWN, REASON_CODES.TAIL_UNKNOWN, 'current_node was not provided by the source endpoint.');
+    } else if (chainSource[chainSource.length - 1]?.id === currentNode) {
+      pushCheck('TAIL_IS_CURRENT', CHECK_STATUS.PASS, REASON_CODES.OK, 'Newest captured message id matches current_node.');
     } else {
-      checks.push({
-        id: 'TAIL_IS_CURRENT',
-        status: CHECK_STATUS.FAIL,
-        reasonCode: REASON_CODES.TAIL_MISMATCH,
-        detail: 'Newest captured message id does not match current_node.'
-      });
+      pushCheck('TAIL_IS_CURRENT', CHECK_STATUS.FAIL, REASON_CODES.TAIL_MISMATCH, 'Newest captured message id does not match current_node.');
     }
-  }
 
-  // d) CHAIN_INTEGRITY
-  if (chainSource.length === 0) {
-    checks.push({
-      id: 'CHAIN_INTEGRITY',
-      status: CHECK_STATUS.FAIL,
-      reasonCode: REASON_CODES.EMPTY_CAPTURE,
-      detail: 'No messages were captured.'
-    });
-  } else if (chainSource.length === 1) {
-    const firstParent = chainSource[0]?.parent !== undefined ? chainSource[0].parent : chainSource[0]?.parent_id;
-    if (firstParent === undefined && chainSource[0]?.parentIsRoot !== true) {
-      checks.push({
-        id: 'CHAIN_INTEGRITY',
-        status: CHECK_STATUS.UNKNOWN,
-        reasonCode: REASON_CODES.CHAIN_UNKNOWN,
-        detail: 'not available from this endpoint (parent links are not provided).'
-      });
-    } else {
-      checks.push({
-        id: 'CHAIN_INTEGRITY',
-        status: CHECK_STATUS.PASS,
-        reasonCode: REASON_CODES.OK,
-        detail: 'Single message chain has explicit parent metadata.'
-      });
-    }
-  } else {
-    let firstBreakIndex = -1;
-    let missingParentCount = 0;
-    for (let i = 1; i < chainSource.length; i++) {
-      const prev = chainSource[i - 1];
-      const curr = chainSource[i];
-      const parentId = curr?.parent !== undefined ? curr.parent : curr?.parent_id;
-      if (parentId === undefined || parentId === '') {
-        missingParentCount++;
-        continue;
+    if (chainSource.length === 1) {
+      const firstParent = chainSource[0]?.parent !== undefined ? chainSource[0].parent : chainSource[0]?.parent_id;
+      if (firstParent === undefined && chainSource[0]?.parentIsRoot !== true) {
+        pushCheck('CHAIN_INTEGRITY', CHECK_STATUS.UNKNOWN, REASON_CODES.CHAIN_UNKNOWN, 'not available from this endpoint (parent links are not provided).');
+      } else {
+        pushCheck('CHAIN_INTEGRITY', CHECK_STATUS.PASS, REASON_CODES.OK, 'Single message chain has explicit parent metadata.');
       }
-      if (parentId === null || parentId !== prev?.id) {
-        firstBreakIndex = i;
-        break;
+    } else {
+      let firstBreakIndex = -1;
+      let missingParentCount = 0;
+      for (let i = 1; i < chainSource.length; i++) {
+        const parentId = chainSource[i]?.parent !== undefined ? chainSource[i].parent : chainSource[i]?.parent_id;
+        if (parentId === undefined || parentId === '') { missingParentCount++; continue; }
+        if (parentId === null || parentId !== chainSource[i - 1]?.id) { firstBreakIndex = i; break; }
+      }
+      if (firstBreakIndex !== -1) {
+        pushCheck('CHAIN_INTEGRITY', CHECK_STATUS.FAIL, REASON_CODES.CHAIN_BROKEN, `Parent chain link broke at index ${firstBreakIndex}.`, { firstBreakIndex });
+      } else if (missingParentCount > 0) {
+        pushCheck('CHAIN_INTEGRITY', CHECK_STATUS.UNKNOWN, REASON_CODES.CHAIN_UNKNOWN, 'not available from this endpoint (parent links are not provided).', { missingParentCount });
+      } else {
+        pushCheck('CHAIN_INTEGRITY', CHECK_STATUS.PASS, REASON_CODES.OK, 'Every message links to the previous message via parent_id.');
       }
     }
-    if (firstBreakIndex !== -1) {
-      checks.push({
-        id: 'CHAIN_INTEGRITY',
-        status: CHECK_STATUS.FAIL,
-        reasonCode: REASON_CODES.CHAIN_BROKEN,
-        firstBreakIndex,
-        detail: `Parent chain link broke at index ${firstBreakIndex}.`
-      });
-    } else if (missingParentCount > 0) {
-      checks.push({
-        id: 'CHAIN_INTEGRITY',
-        status: CHECK_STATUS.UNKNOWN,
-        reasonCode: REASON_CODES.CHAIN_UNKNOWN,
-        missingParentCount,
-        detail: 'not available from this endpoint (parent links are not provided).'
-      });
-    } else {
-      checks.push({
-        id: 'CHAIN_INTEGRITY',
-        status: CHECK_STATUS.PASS,
-        reasonCode: REASON_CODES.OK,
-        detail: 'Every message links to the previous message via parent_id.'
-      });
-    }
-  }
-
-  // e) NO_DUPLICATES and ORDER
-  if (chainSource.length === 0) {
-    checks.push({
-      id: 'NO_DUPLICATES',
-      status: CHECK_STATUS.FAIL,
-      reasonCode: REASON_CODES.EMPTY_CAPTURE,
-      detail: 'No messages were captured.'
-    });
-    checks.push({
-      id: 'ORDER',
-      status: CHECK_STATUS.FAIL,
-      reasonCode: REASON_CODES.EMPTY_CAPTURE,
-      detail: 'No messages were captured.'
-    });
-  } else {
     const seenIds = new Set();
     let duplicateCount = 0;
     let firstDupIndex = -1;
