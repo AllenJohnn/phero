@@ -6,7 +6,6 @@ import { sha256HexSync } from './verification-report.js';
 export { CHECK_STATUS, REASON_CODES, computeRoleCounts };
 
 const ORDER_TOLERANCE_SECONDS = 2;
-const ORDER_WARNING_MAX_SECONDS = 10;
 const ORDER_HARD_FAIL_SECONDS = 60;
 
 function getMessageRole(msg) {
@@ -397,6 +396,7 @@ export function verifyCapture(capture = {}) {
 
     if (anomalies.length > 0) {
       const maxDropSeconds = Math.max(...anomalies.map(a => Math.abs(a.deltaSeconds)));
+      const maxDropLabel = Number.isInteger(maxDropSeconds) ? maxDropSeconds : Math.round(maxDropSeconds);
       const isHardFail = maxDropSeconds > ORDER_HARD_FAIL_SECONDS;
       checks.push({
         id: 'ORDER',
@@ -406,10 +406,8 @@ export function verifyCapture(capture = {}) {
         maxDropSeconds,
         anomalies,
         detail: isHardFail
-          ? `Message timestamps jumped backwards by ${Math.round(maxDropSeconds)}s (exceeds ${ORDER_HARD_FAIL_SECONDS}s limit; possible role grouping or reordering).`
-          : maxDropSeconds <= ORDER_WARNING_MAX_SECONDS
-            ? 'Small timestamp inversions detected (<=10s, e.g. regenerations); message chain is intact.'
-            : 'Some timestamps are out of order (10-60s), but the message chain is intact.',
+          ? `Message timestamps jumped backwards by ${maxDropLabel}s (exceeds ${ORDER_HARD_FAIL_SECONDS}s limit; possible role grouping or reordering).`
+          : `Some replies have timestamps a few seconds out of order (max ${maxDropLabel} s). Message order from ChatGPT is unchanged; this is usually overlapping reasoning/tool steps.`,
         technicalDetail: `create_time decreased by more than ${ORDER_TOLERANCE_SECONDS}s at index ${anomalies[0].index} (max drop ${maxDropSeconds}s, ${anomalies.length} anomaly/anomalies).`
       });
     } else if (skippedNullCount > 0) {
@@ -417,7 +415,7 @@ export function verifyCapture(capture = {}) {
         id: 'ORDER',
         status: CHECK_STATUS.WARNING,
         reasonCode: chainSource.length > 1 && tsCount < 2 ? REASON_CODES.ORDER_UNKNOWN : REASON_CODES.OK,
-        detail: 'Some messages are missing timestamps, but the message chain is intact',
+        detail: 'Some messages are missing timestamps; message order from ChatGPT is unchanged.',
         technicalDetail: `${skippedNullCount} visible message(s) had null, 0, or missing create_time.`
       });
     } else if (ignoredNonVisibleAnomalyCount > 0) {
@@ -433,7 +431,7 @@ export function verifyCapture(capture = {}) {
         id: 'ORDER',
         status: CHECK_STATUS.WARNING,
         reasonCode: REASON_CODES.ORDER_UNKNOWN,
-        detail: 'Some timestamps are unavailable, but the message chain is intact',
+        detail: 'Some timestamps are unavailable; message order from ChatGPT is unchanged.',
         technicalDetail: 'Insufficient create_time timestamps to verify ordering.'
       });
     } else {

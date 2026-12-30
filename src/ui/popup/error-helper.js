@@ -130,7 +130,7 @@ const REASON_MESSAGES = {
   CHAIN_UNKNOWN: 'Chain verification is not available from this endpoint (parent links are not provided).',
   NOT_AVAILABLE: 'Not available from this endpoint.',
   DUPLICATE_IDS: 'Duplicate message IDs were detected in the capture.',
-  TIMESTAMP_DECREASING: 'Some timestamps are out of order, but the message chain is intact.',
+  TIMESTAMP_DECREASING: 'Some replies have timestamps a few seconds out of order. Message order from ChatGPT is unchanged; this is usually overlapping reasoning/tool steps.',
   ORDER_UNKNOWN: 'Not enough timestamps were provided to verify message order.',
   CURSOR_REPEATED: 'Could not load earlier pages because the provider returned the same page twice. Retry or use Import from export.',
   CURSOR_NO_PROGRESS: 'Could not load earlier messages from the provider. Retry or use Import from export.',

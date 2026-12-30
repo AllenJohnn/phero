@@ -114,7 +114,17 @@ describe('ChatGPT verifyCapture completeness engine', () => {
     const orderCheck = decRes.checks.find(c => c.id === 'ORDER');
     expect(orderCheck.status).toBe(CHECK_STATUS.WARNING);
     expect(orderCheck.reasonCode).toBe(REASON_CODES.TIMESTAMP_DECREASING);
-    expect(orderCheck.detail).toBe('Small timestamp inversions detected (<=10s, e.g. regenerations); message chain is intact.');
+    expect(orderCheck.detail).toBe('Some replies have timestamps a few seconds out of order (max 5 s). Message order from ChatGPT is unchanged; this is usually overlapping reasoning/tool steps.');
+    expect(decRes.warnings[0]).toBe(orderCheck.detail);
+    expect(orderCheck.detail).not.toMatch(/chain is intact/i);
+
+    const midDrop = makeChain(3);
+    midDrop[2].create_time = midDrop[1].create_time - 23;
+    const midRes = verifyCapture({ rawChain: midDrop, hasPreviousPage: false, currentNode: 'm-2' });
+    const midOrder = midRes.checks.find(c => c.id === 'ORDER');
+    expect(midOrder.status).toBe(CHECK_STATUS.WARNING);
+    expect(midOrder.detail).toBe('Some replies have timestamps a few seconds out of order (max 23 s). Message order from ChatGPT is unchanged; this is usually overlapping reasoning/tool steps.');
+    expect(midRes.warnings[0]).toBe(midOrder.detail);
     expect(orderCheck.anomalies).toHaveLength(1);
     expect(orderCheck.anomalies[0]).toMatchObject({
       index: 2,
