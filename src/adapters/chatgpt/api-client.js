@@ -134,7 +134,7 @@ export async function runDeepVerifyCrossCheck({
   if (fullOrderMatch) {
     return {
       status: 'verified',
-      label: 'Deep: verified',
+      label: `Deep check: all ${v2Summary.visibleCount} messages match`,
       apiVisibleCount: v2Summary.visibleCount,
       legacyVisibleCount: legacySummary.visibleCount,
       reachesRoot: Boolean(legacySummary.reachesRoot),
@@ -145,7 +145,10 @@ export async function runDeepVerifyCrossCheck({
   }
 
   const rawDiff = await diffShownTurns(v2Summary.visibleEntries, legacySummary.visibleEntries);
-  // Check whether differences are pure classification (ID exists in both raw sets)
+  const INTERNAL_CONTENT_TYPES = new Set([
+    'thoughts', 'reasoning_recap', 'code', 'execution_output', 'canvas', 'textdoc',
+    'document', 'tether_browsing_display', 'tether_quote', 'sonic_webpage', 'computer_output'
+  ]);
   const v2AllIds = v2Summary.allIds;
   const legacyAllIds = legacySummary.allIds;
   const missingInLegacy = v2Summary.visibleEntries.filter(e => !legacyAllIds.has(e.id));
@@ -156,7 +159,31 @@ export async function runDeepVerifyCrossCheck({
     return {
       status: 'verified',
       note: 'classification_only_diff',
-      label: 'Deep: verified (classification differences ignored)',
+      label: `Deep check: all ${v2Summary.visibleCount} messages match`,
+      apiVisibleCount: v2Summary.visibleCount,
+      legacyVisibleCount: legacySummary.visibleCount,
+      reachesRoot: Boolean(legacySummary.reachesRoot),
+      tailMatchesCurrent,
+      diff: rawDiff,
+      elapsedMs: Date.now() - startedAt
+    };
+  }
+
+  const rawById = new Map((rawMessages || []).filter(m => m?.id).map(m => [m.id, m]));
+  const extraInternalSteps = missingInLegacy.length > 0 && missingInLegacy.every(e => {
+    const ct = rawById.get(e.id)?.content?.content_type;
+    return Boolean(ct && INTERNAL_CONTENT_TYPES.has(ct));
+  });
+  const suffix = extraInternalSteps ? ' (extra internal steps shown by v2)' : '';
+  const onlyInV2Count = rawDiff.onlyInV2.length;
+  const onlyInLegacyCount = rawDiff.onlyInLegacy.length;
+
+  // Never mark mismatch unless legacy has messages that v2 lacks
+  if (onlyInLegacyCount === 0) {
+    return {
+      status: 'verified',
+      note: 'v2_superset',
+      label: `Deep check: ${onlyInV2Count} only in v2, 0 only in legacy${suffix}`,
       apiVisibleCount: v2Summary.visibleCount,
       legacyVisibleCount: legacySummary.visibleCount,
       reachesRoot: Boolean(legacySummary.reachesRoot),
@@ -168,7 +195,7 @@ export async function runDeepVerifyCrossCheck({
 
   return {
     status: 'mismatch',
-    label: `Deep: mismatch (v2 ${v2Summary.visibleCount} vs legacy ${legacySummary.visibleCount})`,
+    label: `Deep check: ${onlyInV2Count} only in v2, ${onlyInLegacyCount} only in legacy${suffix}`,
     apiVisibleCount: v2Summary.visibleCount,
     legacyVisibleCount: legacySummary.visibleCount,
     reachesRoot: Boolean(legacySummary.reachesRoot),
@@ -936,6 +963,26 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
                 completeness = 'COMPLETE';
                 finalReasonCode = REASON_CODES.OK;
               }
+            } else if (legacySummary && rawDiff.onlyInLegacy.length === 0) {
+              crossCheck = {
+                status: 'verified',
+                apiVisibleCount: v2Summary.visibleCount,
+                legacyVisibleCount: legacySummary.visibleCount,
+                diff: rawDiff,
+                note: 'v2_superset'
+              };
+              verification = {
+                ...verification,
+                checks: [
+                  ...verification.checks,
+                  {
+                    id: 'LEGACY_CROSS_CHECK',
+                    status: 'pass',
+                    reasonCode: REASON_CODES.OK,
+                    detail: `Deep check: ${rawDiff.onlyInV2.length} only in v2, 0 only in legacy.`
+                  }
+                ]
+              };
             } else {
               // Deep verify mismatch only informs; NEVER replaces or reorders the captured list.
               crossCheck = {
@@ -955,14 +1002,14 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
                     id: 'LEGACY_CROSS_CHECK',
                     status: 'fail',
                     reasonCode: REASON_CODES.LEGACY_MISMATCH,
-                    detail: `LEGACY_MISMATCH: API v2 (${v2Summary.visibleCount} shown) did not match legacy (${legacySummary?.visibleCount ?? 'invalid'} shown). Only-in-v2: ${rawDiff.onlyInV2.length}, only-in-legacy: ${rawDiff.onlyInLegacy.length}.`
+                    detail: `Deep check: ${rawDiff.onlyInV2.length} only in v2, ${rawDiff.onlyInLegacy.length} only in legacy.`
                   }
                 ]
               };
               completeness = 'PARTIAL';
               finalReasonCode = REASON_CODES.LEGACY_MISMATCH;
               extraWarnings.push(
-                `LEGACY_MISMATCH: API v2 (${v2Summary.visibleCount} shown) did not match legacy (${legacySummary?.visibleCount ?? 'invalid'} shown).`
+                `Deep check: ${rawDiff.onlyInV2.length} only in v2, ${rawDiff.onlyInLegacy.length} only in legacy.`
               );
             }
           }

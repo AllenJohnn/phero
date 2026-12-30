@@ -82,7 +82,7 @@ function getRoleDisplay(role) {
   return 'System';
 }
 
-export function buildConversationHeader(conversation, options = {}) {
+function buildConversationHeader(conversation, options = {}) {
   const title = conversation?.title || 'Conversation';
   const source = getProviderDisplayName(conversation?.sourceProvider);
   const capturedIso = options.capturedAt
@@ -149,7 +149,7 @@ export function buildConversationHeader(conversation, options = {}) {
   ].join('\n');
 }
 
-export function renderSingleMessageMarkdown(msg, index) {
+function renderSingleMessageMarkdown(msg, index) {
   const heading = `## ${index + 1}. ${getRoleDisplay(msg?.role)}`;
   const body = renderMessageBlocksToMarkdown(msg?.content);
   return `${heading}\n${body}`;

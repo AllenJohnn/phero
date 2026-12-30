@@ -14,9 +14,24 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseImportedMarkdown } from '../src/core/context/conversation-io.js';
 import { buildFileAttachmentPrompt, buildContinuationPrompt } from '../src/core/context/prompt-builder.js';
 import { streamConversationMarkdownParts, DEFAULT_MARKDOWN_PART_BYTES } from '../src/core/context/markdown-renderer.js';
+
+function parseImportedMarkdown(markdownText, fallbackTitle = 'Imported Conversation') {
+  const raw = String(markdownText || '');
+  const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+  const body = fmMatch ? raw.slice(fmMatch[0].length) : raw;
+  const title = (body.match(/^#\s+(.+)$/m)?.[1] || fallbackTitle).trim();
+  const re = /^##\s+\d+\.\s+(User|Assistant|System|Tool)\s*$/gm;
+  const matches = [];
+  let m;
+  while ((m = re.exec(body)) !== null) matches.push({ index: m.index, end: re.lastIndex, role: m[1].toLowerCase() });
+  const messages = matches.map((cur, i) => {
+    const slice = body.slice(cur.end, i + 1 < matches.length ? matches[i + 1].index : body.length).replace(/\n---\s*$/, '').trim();
+    return { id: `imp-md-${i + 1}`, role: cur.role, content: [{ type: 'text', text: slice }] };
+  });
+  return { id: `imported-${Date.now()}`, title, sourceProvider: 'chatgpt', createdAt: Date.now(), messages };
+}
 
 function estimateTokens(text) {
   return Math.ceil(String(text || '').length / 4);

@@ -9,20 +9,15 @@ export const DEFAULT_LARGE_CHAT_MAX_PARTS = 6;
 const DEFAULT_LARGE_CHAT_RECENT_COUNT = 20;
 
 export const DEFAULT_SETTINGS = {
+  defaultDestination: 'claude', // 'claude' | 'chatgpt' | 'gemini'
   defaultDeliveryMode: 'auto', // 'auto' | 'file' | 'text'
   partSizeBytes: DEFAULT_MARKDOWN_PART_BYTES,
   largeChatThresholdBytes: DEFAULT_LARGE_CHAT_BYTES,
   largeChatMaxParts: DEFAULT_LARGE_CHAT_MAX_PARTS,
   largeChatRecentCount: DEFAULT_LARGE_CHAT_RECENT_COUNT,
-  includeThinkingAndTools: false,
-  includeToolAndSystem: false,
   strictVerification: true,
   deepVerifyAfterCapture: false,
   theme: 'system',
-  debugLogging: false,
-  experimentalGeminiRpc: false,
-  onboardingDismissed: false,
-  verboseDiagnostics: false,
   schemaVersion: CURRENT_SCHEMA_VERSION
 };
 

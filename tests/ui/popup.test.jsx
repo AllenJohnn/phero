@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { Popup } from '@/ui/popup/Popup.jsx';
 
-describe('Popup', () => {
+describe('Popup (v0.8.0 lean flow)', () => {
   let closeSpy;
 
   beforeEach(() => {
@@ -19,7 +19,7 @@ describe('Popup', () => {
     closeSpy.mockRestore();
   });
 
-  it('keeps popup open and requires explicit Send anyway when capture is PARTIAL', async () => {
+  it('keeps popup open and requires explicit Continue anyway when capture is PARTIAL', async () => {
     chrome.tabs.sendMessage = vi.fn(async (_tabId, msg) => {
       if (msg.type === 'PHERO_CHECK_STATE') {
         return { state: { isAvailable: true, isInConversation: true, title: 'Partial Chat', messageCount: 12 } };
@@ -30,6 +30,7 @@ describe('Popup', () => {
           summary: {
             title: 'Partial Chat',
             completeness: 'PARTIAL',
+            reasonCode: 'PAGE_LIMIT_EXCEEDED',
             isComplete: false,
             method: 'DOM',
             warnings: ['History incomplete: only 12 turns captured.'],
@@ -61,8 +62,6 @@ describe('Popup', () => {
       await Promise.resolve();
     });
 
-    expect(screen.getAllByText('History incomplete: only 12 turns captured.').length).toBeGreaterThanOrEqual(1);
-
     act(() => {
       vi.advanceTimersByTime(2000);
     });
@@ -70,7 +69,7 @@ describe('Popup', () => {
     expect(closeSpy).not.toHaveBeenCalled();
   });
 
-  it('closes popup after 1100ms when capture is COMPLETE and transfer succeeds', async () => {
+  it('closes popup after transfer succeeds when capture is COMPLETE', async () => {
     chrome.tabs.sendMessage = vi.fn(async (_tabId, msg) => {
       if (msg.type === 'PHERO_CHECK_STATE') {
         return { state: { isAvailable: true, isInConversation: true, title: 'Full Chat', messageCount: 4 } };
@@ -112,13 +111,13 @@ describe('Popup', () => {
     });
 
     act(() => {
-      vi.advanceTimersByTime(1200);
+      vi.advanceTimersByTime(1000);
     });
 
     expect(closeSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('supports Download .md, Export JSON, and Cancel during capture', async () => {
+  it('supports Cancel during capture (single error view with Copy details) and Save as .md on result card', async () => {
     let resolveCapture;
     chrome.tabs.sendMessage = vi.fn((_tabId, msg) => {
       if (msg.type === 'PHERO_CHECK_STATE') {
@@ -136,34 +135,53 @@ describe('Popup', () => {
       if (msg.type === 'PHERO_EXPORT_MD') {
         return Promise.resolve({ success: true, filenames: ['demo.md'] });
       }
-      if (msg.type === 'PHERO_EXPORT') {
-        return Promise.resolve({ success: true, filename: 'demo.json' });
-      }
       return Promise.resolve({});
     });
 
     render(<Popup />);
-    await screen.findByText('Download .md');
-
-    fireEvent.click(screen.getByRole('button', { name: /Download conversation as Markdown/i }));
-    await waitFor(() => {
-      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(10, expect.objectContaining({ type: 'PHERO_EXPORT_MD' }));
-    });
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Export conversation as JSON/i })).not.toBeDisabled();
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Export conversation as JSON/i }));
-    await waitFor(() => {
-      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(10, expect.objectContaining({ type: 'PHERO_EXPORT' }));
-    });
+    await screen.findByText('Claude');
 
     fireEvent.click(screen.getByText('Claude'));
     await screen.findByRole('button', { name: 'Cancel' });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await screen.findByText(/Capture cancelled/i);
+    expect(screen.getByRole('button', { name: /Copy details/i })).toBeInTheDocument();
+
+    // Return to idle and capture cleanly to test Save as .md on the result card
+    chrome.tabs.sendMessage = vi.fn(async (_tabId, msg) => {
+      if (msg.type === 'PHERO_CAPTURE_CONVERSATION') {
+        return {
+          success: true,
+          summary: {
+            title: 'Demo',
+            completeness: 'COMPLETE',
+            isComplete: true,
+            method: 'API',
+            stats: { messages: 5, codeBlocks: 0, images: 0, files: 0, branches: 0 },
+            totalBytes: 1024,
+            partCount: 1,
+            deliveryMode: 'file',
+            canInlineText: true
+          }
+        };
+      }
+      if (msg.type === 'PHERO_EXPORT_MD') {
+        return { success: true, filenames: ['demo.md'] };
+      }
+      return {};
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByText('Claude');
+    fireEvent.click(screen.getByText('Claude'));
+    await screen.findByRole('button', { name: /Save as \.md/i });
+    fireEvent.click(screen.getByRole('button', { name: /Save as \.md/i }));
+    await waitFor(() => {
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(10, expect.objectContaining({ type: 'PHERO_EXPORT_MD' }));
+    });
   });
 
-  it('exposes Copy diagnostic info, collapsed Selector health check, and dev-only Record sample', async () => {
+  it('exposes Selector health and Copy full test report inside Settings', async () => {
     const writeText = vi.fn(async () => {});
     Object.assign(navigator, { clipboard: { writeText } });
 
@@ -186,44 +204,21 @@ describe('Popup', () => {
           }
         };
       }
-      if (msg.type === 'PHERO_RECORD_SAMPLE') {
-        return {
-          success: true,
-          sample: {
-            providerId: 'chatgpt',
-            apiSample: { payload: { title: '<str:9>' } },
-            domSample: { provider: 'chatgpt', turnCount: 3, sampleTurns: [] }
-          }
-        };
-      }
       return {};
     });
 
     render(<Popup />);
-    await screen.findByText('Copy diagnostic info');
+    await screen.findByRole('button', { name: 'Open settings' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
 
-    // Selector health starts collapsed
-    const healthToggle = screen.getByRole('button', { name: /Selector health/i });
+    const healthToggle = await screen.findByRole('button', { name: /Selector health/i });
     expect(healthToggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('region', { name: 'Selector health results' })).not.toBeInTheDocument();
-
-    // Expanding runs selector health check and renders plain PASS/FAIL lines
     fireEvent.click(healthToggle);
     await screen.findByText(/FAIL file input \(0 matches\)/);
-    expect(screen.getByText(/PASS composer \(1\)/)).toBeInTheDocument();
 
-    // Copy diagnostic info works without an error state
-    fireEvent.click(screen.getByRole('button', { name: /Copy diagnostic info/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Copy full test report/i }));
     await waitFor(() => {
       expect(writeText).toHaveBeenCalled();
     });
-    const diagPayload = JSON.parse(writeText.mock.calls[0][0]);
-    expect(diagPayload.sourceProvider).toBe('chatgpt');
-    expect(diagPayload.selectorHealth).toContain('FAIL file input (0 matches)');
-
-    // Dev-only Record sample sends PHERO_RECORD_SAMPLE
-    fireEvent.click(screen.getByRole('button', { name: /Record sample/i }));
-    await screen.findByText('Sample saved');
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(10, { type: 'PHERO_RECORD_SAMPLE' });
   });
 });

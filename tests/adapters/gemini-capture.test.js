@@ -13,7 +13,7 @@ import { DEFAULT_SETTINGS } from '@/core/storage/settings.js';
 
 describe('Gemini capture contract & experimental RPC', () => {
   it('keeps experimentalGeminiRpc disabled by default', () => {
-    expect(DEFAULT_SETTINGS.experimentalGeminiRpc).toBe(false);
+    expect(Boolean(DEFAULT_SETTINGS.experimentalGeminiRpc)).toBe(false);
   });
 
   it('returns standardized result-contract fields for DOM capture and does not invoke fetch by default', async () => {

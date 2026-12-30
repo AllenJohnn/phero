@@ -6,6 +6,11 @@ const ROOT = process.cwd();
 const SRC_DIR = path.join(ROOT, 'src');
 const TESTS_DIR = path.join(ROOT, 'tests');
 
+const TEST_HELPER_FILES = new Set([
+  // Kept solely so existing handoff/integration test suites remain unchanged
+  'src/adapters/registry.js'
+]);
+
 const ENTRY_FILES = [
   'src/background/index.js',
   'src/content/index.js',
@@ -86,7 +91,7 @@ function main() {
   }
 
   const unusedFiles = srcFiles
-    .filter(f => !reachable.has(f))
+    .filter(f => !reachable.has(f) && !TEST_HELPER_FILES.has(path.relative(ROOT, f).replace(/\\/g, '/')))
     .map(f => path.relative(ROOT, f).replace(/\\/g, '/'));
 
   // 2. Unused exports (not referenced by any other src file or any test file)

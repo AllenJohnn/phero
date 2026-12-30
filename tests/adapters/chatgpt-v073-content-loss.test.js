@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fetchChatGPTConversationViaApi } from '../../src/adapters/chatgpt/api-client.js';
@@ -162,6 +162,7 @@ describe('v0.7.3 reproduction: non-text and empty v2 turns must not be silently 
       })
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /Details/i }));
     expect(screen.getByText(/Shown: 15 \(6 user, 9 assistant\)/i)).toBeInTheDocument();
     expect(screen.getByText(/empty/i)).toBeInTheDocument();
     expect(screen.queryByText(/Rendered in markdown:/i)).not.toBeInTheDocument();

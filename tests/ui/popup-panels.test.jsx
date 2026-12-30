@@ -55,11 +55,12 @@ describe('Popup sub-panels', () => {
     expect(screen.getByText(/ETA/)).toBeInTheDocument();
   });
 
-  it('renders CaptureSummaryCard with PARTIAL warning requiring explicit Send anyway and very large chat options', () => {
+  it('renders CaptureSummaryCard with single summary line, collapsed Details, PARTIAL warning, and very large chat options', () => {
     const onConfirmSend = vi.fn();
     const onChangeDeliveryMode = vi.fn();
     const onChangeLargeChatStrategy = vi.fn();
     const onRetryCapture = vi.fn();
+    const onSaveMd = vi.fn();
     render(
       <CaptureSummaryCard
         destinationName="Gemini"
@@ -68,6 +69,7 @@ describe('Popup sub-panels', () => {
         largeChatStrategy="all"
         onChangeLargeChatStrategy={onChangeLargeChatStrategy}
         onConfirmSend={onConfirmSend}
+        onSaveMd={onSaveMd}
         onRetryCapture={onRetryCapture}
         onCancel={vi.fn()}
         summary={{
@@ -80,92 +82,85 @@ describe('Popup sub-panels', () => {
           elapsedMs: 1250,
           method: 'API',
           alternateVersionsCount: 3,
-          roleCounts: { user: 400, assistant: 400, system: 2, tool: 5, hidden: 1 },
+          roleCounts: { user: 400, assistant: 400, system: 2, tool: 5, hidden: 1, totalRaw: 808, shownTurns: 800 },
           verification: {
             checks: [
               { id: 'PAGINATION_END', status: 'fail', detail: 'Hit cap' },
-              { id: 'TAIL_IS_CURRENT', status: 'pass', detail: 'Matches tip' }
+              { id: 'TAIL_IS_CURRENT', status: 'pass', detail: 'Matches tip' },
+              { id: 'ORDER', status: 'warning', maxDropSeconds: 5, detail: 'Some replies have timestamps a few seconds out of order (max 5 s).' }
             ]
           },
           verificationReport: { reportVersion: 1, status: 'PARTIAL', messageIdHashes: [] },
           isVeryLarge: true,
           recentMessagesCount: 20,
           canInlineText: false,
-          branchInfo: {
-            exportedBranchId: 'leaf-b',
-            exportedBranchIndex: 2,
-            totalBranches: 3,
-            alternateCount: 2
-          },
           stats: { messages: 800, codeBlocks: 24, images: 3, files: 1, branches: 3 }
         }}
       />
     );
 
     expect(screen.getByText('PARTIAL')).toBeInTheDocument();
-    expect(screen.getByText('API pagination hit page cap')).toBeInTheDocument();
-    expect(screen.getByText(/Active branch only \(3 alternate answers skipped\)/)).toBeInTheDocument();
-    expect(screen.getAllByText('800').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/Branch 2\/3 \(2 alternates\)/)).toBeInTheDocument();
-    expect(screen.getByText(/9\.35 MB \(7 parts\)/)).toBeInTheDocument();
+    expect(screen.getByText(/800 messages · 4 files · ~2450k tokens · 9\.35 MB \(7 parts\)/)).toBeInTheDocument();
     expect(screen.getByText(/Very large chat/i)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Send all parts' })).toBeChecked();
-    fireEvent.click(screen.getByRole('radio', { name: /Send recent 20 messages \+ outline of older ones/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /Trim to recent 20 messages \+ outline/i }));
     expect(onChangeLargeChatStrategy).toHaveBeenCalledWith('outline');
-    expect(screen.getByRole('radio', { name: 'Paste as text' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'Paste' })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole('button', { name: /How we verified this/i }));
+    // Details start collapsed; ORDER <= 10s must never show as a banner or inside Details
+    expect(screen.queryByText(/PAGINATION_END/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/max 5 s/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Details/i }));
     expect(screen.getByText(/PAGINATION_END/)).toBeInTheDocument();
     expect(screen.getByText(/TAIL_IS_CURRENT/)).toBeInTheDocument();
+    expect(screen.queryByText(/max 5 s/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Active branch only \(3 alternate answers skipped\)/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Copy verification report/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retry full capture' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save as \.md/i }));
+    expect(onSaveMd).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onRetryCapture).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: /Continue anyway \(800 messages\)/i }));
     expect(onConfirmSend).toHaveBeenCalledTimes(1);
   });
 
-  it('renders OptionsPanel and updates settings', () => {
+  it('renders streamlined OptionsPanel with only core user settings', () => {
     const onUpdateSettings = vi.fn();
     const onClose = vi.fn();
     render(
       <OptionsPanel
         settings={{
+          theme: 'system',
+          defaultDestination: 'claude',
           defaultDeliveryMode: 'auto',
-          partSizeBytes: 1572864,
-          includeThinkingAndTools: false,
-          debugLogging: false,
-          experimentalGeminiRpc: false
+          strictVerification: true,
+          deepVerifyAfterCapture: false,
+          largeChatThresholdBytes: 8 * 1024 * 1024,
+          largeChatRecentCount: 20
         }}
         onUpdateSettings={onUpdateSettings}
         onClose={onClose}
       />
     );
 
+    fireEvent.change(screen.getByLabelText('Default destination'), { target: { value: 'gemini' } });
+    expect(onUpdateSettings).toHaveBeenCalledWith({ defaultDestination: 'gemini' });
+
     fireEvent.change(screen.getByLabelText('Default delivery mode'), { target: { value: 'file' } });
     expect(onUpdateSettings).toHaveBeenCalledWith({ defaultDeliveryMode: 'file' });
 
-    fireEvent.click(screen.getByText(/Debug logs/i));
-    expect(onUpdateSettings).toHaveBeenCalledWith({ debugLogging: true });
+    fireEvent.click(screen.getByLabelText(/Deep verify after capture/i));
+    expect(onUpdateSettings).toHaveBeenCalledWith({ deepVerifyAfterCapture: true });
 
-    expect(screen.getByText('experimental')).toBeInTheDocument();
-    const geminiToggle = screen.getByLabelText(/Use experimental Gemini data capture/i);
-    expect(geminiToggle).not.toBeChecked();
-    fireEvent.click(geminiToggle);
-    expect(onUpdateSettings).toHaveBeenCalledWith({ experimentalGeminiRpc: true });
-
-    expect(screen.getByText('Capture')).toBeInTheDocument();
-    expect(screen.getByText('Handoff')).toBeInTheDocument();
-    expect(screen.getByText('Privacy')).toBeInTheDocument();
+    expect(screen.getByLabelText('Trim to most recent N messages')).toBeInTheDocument();
+    expect(screen.getByText('Preferences')).toBeInTheDocument();
+    expect(screen.getByText('Verification')).toBeInTheDocument();
+    expect(screen.getByText('Large chats')).toBeInTheDocument();
     expect(screen.getByText('Diagnostics')).toBeInTheDocument();
     expect(screen.getByText(/Alt\+Shift\+P/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByLabelText(/Include tool and system messages/i));
-    expect(onUpdateSettings).toHaveBeenCalledWith({ includeToolAndSystem: true });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Show tips again' }));
-    expect(onUpdateSettings).toHaveBeenCalledWith({ onboardingDismissed: false });
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
     expect(onUpdateSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultDeliveryMode: 'auto' }));
@@ -219,6 +214,7 @@ describe('Popup sub-panels', () => {
         }}
       />
     );
+    fireEvent.click(screen.getByRole('button', { name: /Details/i }));
     expect(screen.getByText('768 conversation turns (205 internal records not sent)')).toBeInTheDocument();
   });
 });

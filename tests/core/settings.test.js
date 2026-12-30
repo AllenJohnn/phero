@@ -15,14 +15,13 @@ describe('Settings & Delivery Mode Storage', () => {
     }
   });
 
-  it('returns defaults with thinking/tools off and debug logging off', async () => {
+  it('returns streamlined defaults with strict verification on and deep verify off', async () => {
     const settings = await getSettings();
-    expect(settings).toEqual(DEFAULT_SETTINGS);
-    expect(settings.includeThinkingAndTools).toBe(false);
+    expect(settings).toMatchObject(DEFAULT_SETTINGS);
+    expect(settings.defaultDestination).toBe('claude');
     expect(settings.strictVerification).toBe(true);
+    expect(settings.deepVerifyAfterCapture).toBe(false);
     expect(settings.theme).toBe('system');
-    expect(settings.debugLogging).toBe(false);
-    expect(settings.experimentalGeminiRpc).toBe(false);
   });
 
   it('persists and merges updated settings and delivery preference', async () => {
