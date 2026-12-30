@@ -9,6 +9,17 @@ import tokensCss from '../ui/styles/tokens.css?inline';
 
 const INJECTION_BANNER_ID = 'phero-injection-banner-host';
 const DEFAULT_INJECTION_STEP_TIMEOUT_MS = HANDOFF_FETCH_TIMEOUT_MS;
+const attemptedAttachHandoffsByDoc = new WeakMap();
+
+function getAttemptedAttachSet(doc) {
+  if (!doc || typeof doc !== 'object') return new Set();
+  let set = attemptedAttachHandoffsByDoc.get(doc);
+  if (!set) {
+    set = new Set();
+    attemptedAttachHandoffsByDoc.set(doc, set);
+  }
+  return set;
+}
 
 function withTimeout(promise, timeoutMs, message, onTimeout) {
   if (!timeoutMs || timeoutMs <= 0) return promise;
@@ -140,30 +151,69 @@ export class InjectionCoordinator {
 
         if (localController.signal.aborted) return;
         if (fetchedParts.length > 0) {
-          try {
-            attachResult = await withTimeout(
-              attachMarkdownFiles(
-                doc,
-                fetchedParts,
-                adapter.getAttachmentSelectors?.() || {},
-                options.attachOptions
-              ),
-              attachTimeoutMs,
-              'Timed out attaching conversation markdown file.'
-            );
-          } catch (attachErr) {
-            if (localController.signal.aborted) return;
-            Logger.error('Failed to attach markdown files', attachErr);
-            const downloaded = safeDownloadMarkdown(doc, fetchedParts);
-            const warningText = attachErr?.name === 'TimeoutError'
-              ? `Attaching the file timed out for ${adapter.name}. ${downloaded ? 'The .md file was downloaded — attach it manually' : 'Use Download .md below'} and copy the continuation prompt.`
-              : `Couldn't attach the file in ${adapter.name}. ${downloaded ? 'The .md file was downloaded — attach it manually' : 'Use Download .md below'} and copy the continuation prompt.`;
-            this.showFallbackBanner(
-              { ...handoff, destinationProvider: handoff.destinationProvider || destinationProvider, continuationPrompt: promptToInsert },
-              doc,
-              { warningText, parts: fetchedParts, variant: 'warning' }
-            );
-            return;
+          const attemptedSet = getAttemptedAttachSet(doc);
+          const handoffKey = handoff.handoffId || null;
+          if (handoffKey && attemptedSet.has(handoffKey)) {
+            Logger.info('Skipped repeat attachMarkdownFiles call for same handoffId on this page', {
+              handoffId: handoffKey
+            });
+            attachResult = {
+              attached: true,
+              alreadyAttached: true,
+              skippedDuplicate: true,
+              method: 'skipped',
+              filenames: fetchedParts.map(p => p.filename || 'conversation.md')
+            };
+          } else {
+            if (handoffKey) attemptedSet.add(handoffKey);
+            const dispatchState = { dispatched: false, method: null };
+            try {
+              attachResult = await withTimeout(
+                attachMarkdownFiles(
+                  doc,
+                  fetchedParts,
+                  adapter.getAttachmentSelectors?.() || {},
+                  {
+                    ...(options.attachOptions || {}),
+                    handoffId: handoffKey,
+                    destinationName: adapter.name,
+                    onDispatch: (method, fns) => {
+                      dispatchState.dispatched = true;
+                      dispatchState.method = method;
+                      options.attachOptions?.onDispatch?.(method, fns);
+                    }
+                  }
+                ),
+                attachTimeoutMs,
+                'Timed out attaching conversation markdown file.'
+              );
+            } catch (attachErr) {
+              if (localController.signal.aborted) return;
+              if (dispatchState.dispatched) {
+                // Files were already dispatched: never download or re-attach on timeout.
+                Logger.warn('Attach timed out after files were dispatched; surfacing soft warning', {
+                  method: dispatchState.method
+                });
+                attachResult = {
+                  attached: 'unverified',
+                  method: dispatchState.method || 'input',
+                  filenames: fetchedParts.map(p => p.filename || 'conversation.md'),
+                  bannerText: `Files were sent to ${adapter.name} — check they appear, then press send`
+                };
+              } else {
+                Logger.error('Failed to attach markdown files', attachErr);
+                const downloaded = safeDownloadMarkdown(doc, fetchedParts);
+                const warningText = attachErr?.name === 'TimeoutError'
+                  ? `Attaching the file timed out for ${adapter.name}. ${downloaded ? 'The .md file was downloaded — attach it manually' : 'Use Download .md below'} and copy the continuation prompt.`
+                  : `Couldn't attach the file in ${adapter.name}. ${downloaded ? 'The .md file was downloaded — attach it manually' : 'Use Download .md below'} and copy the continuation prompt.`;
+                this.showFallbackBanner(
+                  { ...handoff, destinationProvider: handoff.destinationProvider || destinationProvider, continuationPrompt: promptToInsert },
+                  doc,
+                  { warningText, parts: fetchedParts, variant: 'warning' }
+                );
+                return;
+              }
+            }
           }
           promptToInsert = handoff.shortPrompt || handoff.continuationPrompt;
         }
@@ -194,6 +244,18 @@ export class InjectionCoordinator {
       }
 
       if (localController.signal.aborted) return;
+
+      if (useFileMode && attachResult && attachResult.attached === 'unverified') {
+        const softBannerText = attachResult.bannerText
+          || `Files were sent to ${adapter.name} — check they appear, then press send`;
+        this.showStatusBanner(softBannerText, 'warning', doc, { persistent: true });
+        await chrome.runtime.sendMessage({
+          type: 'PHERO_CLEAR_HANDOFF',
+          handoffId: handoff.handoffId,
+          destinationProvider: handoff.destinationProvider
+        });
+        return;
+      }
 
       if (useFileMode && attachResult && !attachResult.attached) {
         const missing = attachResult.missingSelectors || [];

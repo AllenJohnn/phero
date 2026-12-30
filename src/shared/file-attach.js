@@ -1,24 +1,26 @@
 import { Logger } from './logger.js';
 
-export const DEFAULT_CHIP_VERIFY_TIMEOUT_MS = 6000;
-const FALLBACK_CHIP_VERIFY_TIMEOUT_MS = 1500;
+export const DEFAULT_CHIP_VERIFY_TIMEOUT_MS = 12000;
 const CHIP_POLL_INTERVAL_MS = 100;
+const PART_SUFFIX_RE = /part-\d+-of-\d+/i;
 
-const attachedFilenamesByDoc = new WeakMap();
+const attachedStateByDoc = new WeakMap();
 
-function getSessionAttachedSet(doc) {
-  if (!doc || typeof doc !== 'object') return new Set();
-  let set = attachedFilenamesByDoc.get(doc);
-  if (!set) {
-    set = new Set();
-    attachedFilenamesByDoc.set(doc, set);
+function getSessionState(doc) {
+  if (!doc || typeof doc !== 'object') {
+    return { filenames: new Set(), handoffId: null, hadConfirmedChips: false };
   }
-  return set;
+  let state = attachedStateByDoc.get(doc);
+  if (!state) {
+    state = { filenames: new Set(), handoffId: null, hadConfirmedChips: false };
+    attachedStateByDoc.set(doc, state);
+  }
+  return state;
 }
 
 export function resetAttachedFilesSession(doc) {
   if (doc && typeof doc === 'object') {
-    attachedFilenamesByDoc.delete(doc);
+    attachedStateByDoc.delete(doc);
   }
 }
 
@@ -35,7 +37,9 @@ function findFirstMatch(doc, selectors = []) {
 function getAllMatchingChips(doc, chipSelectors = []) {
   if (!chipSelectors.length) return [];
   try {
-    return Array.from(doc.querySelectorAll(chipSelectors.join(', ')));
+    const raw = Array.from(doc.querySelectorAll(chipSelectors.join(', ')));
+    // Dedupe nested matches so a single chip matching outer + inner selectors counts once.
+    return raw.filter(el => !raw.some(other => other !== el && other.contains?.(el)));
   } catch {
     return [];
   }
@@ -57,44 +61,40 @@ function buildDataTransfer(doc, files = []) {
   const DataTransferCtor = doc.defaultView?.DataTransfer || globalThis.DataTransfer;
   if (typeof DataTransferCtor === 'function') {
     const dt = new DataTransferCtor();
-    for (const file of files) {
-      dt.items.add(file);
-    }
+    for (const file of files) dt.items.add(file);
     return dt;
   }
-  const fileList = Object.assign([...files], {
-    item: idx => files[idx] ?? null
-  });
-  return {
-    files: fileList,
-    items: {
-      add: f => fileList.push(f)
-    }
-  };
+  const fileList = Object.assign([...files], { item: idx => files[idx] ?? null });
+  return { files: fileList, items: { add: f => fileList.push(f) } };
+}
+
+function chipMatchesFilename(combinedLower, filename) {
+  const lower = String(filename || '').toLowerCase();
+  if (!lower) return false;
+  if (combinedLower.includes(lower)) return true;
+  if (lower.length >= 4 && combinedLower.includes(lower.slice(0, Math.min(12, lower.length)))) return true;
+  const partMatch = lower.match(PART_SUFFIX_RE);
+  return Boolean(partMatch && combinedLower.includes(partMatch[0].toLowerCase()));
 }
 
 function hasNewAttachmentChips(doc, chipSelectors = [], filenames = [], baselineCount = 0) {
   const chips = getAllMatchingChips(doc, chipSelectors);
   if (chips.length === 0 || chips.length <= baselineCount) return false;
-  if (filenames.length > 1) {
-    if (chips.length >= baselineCount + filenames.length) return true;
-    const combined = chips
-      .map(c => `${c.textContent || ''} ${c.getAttribute('aria-label') || ''} ${c.getAttribute('data-filename') || ''}`)
-      .join(' ');
-    return filenames.every(fn => combined.includes(fn));
-  }
-  return true;
+  if (chips.length >= baselineCount + Math.max(1, filenames.length)) return true;
+  const combinedLower = chips
+    .map(c => `${c.textContent || ''} ${c.getAttribute('aria-label') || ''} ${c.getAttribute('title') || ''} ${c.getAttribute('data-filename') || ''}`)
+    .join(' ')
+    .toLowerCase();
+  return filenames.every(fn => chipMatchesFilename(combinedLower, fn));
 }
 
 function waitForAttachmentChips(doc, chipSelectors = [], filenames = [], baselineCount = 0, timeoutMs = DEFAULT_CHIP_VERIFY_TIMEOUT_MS) {
   return new Promise(resolve => {
     const check = () => hasNewAttachmentChips(doc, chipSelectors, filenames, baselineCount);
-
     if (check()) {
       resolve(true);
       return;
     }
-
     if (timeoutMs <= 0) {
       resolve(false);
       return;
@@ -122,7 +122,6 @@ function waitForAttachmentChips(doc, chipSelectors = [], filenames = [], baselin
       observer.observe(doc.body, { childList: true, subtree: true, attributes: true });
     }
 
-    // Short-interval poll catches chips rendered outside observed subtrees/mutations
     if (timeoutMs >= CHIP_POLL_INTERVAL_MS) {
       pollTimer = setInterval(() => {
         if (check()) finish(true);
@@ -231,8 +230,11 @@ export function triggerMarkdownDownloads(doc, parts = []) {
  * 1. File input[type=file] (optionally clicking attach button first)
  * 2. Paste event with clipboardData on composer
  * 3. Drag-and-drop events on dropzone
- * 4. Download fallback with user banner instructions
- * Never auto-sends.
+ * 4. Download fallback ONLY if no method could dispatch
+ *
+ * Once ANY method dispatches without throwing, never re-dispatches the same
+ * files via another method in the same call; waits for chips and returns
+ * { attached: 'unverified', method, filenames } if still unconfirmed.
  */
 export async function attachMarkdownFiles(doc, parts = [], selectorConfig = {}, options = {}) {
   const {
@@ -245,24 +247,27 @@ export async function attachMarkdownFiles(doc, parts = [], selectorConfig = {}, 
 
   const {
     verifyTimeoutMs = DEFAULT_CHIP_VERIFY_TIMEOUT_MS,
-    fallbackVerifyTimeoutMs = Math.min(verifyTimeoutMs, FALLBACK_CHIP_VERIFY_TIMEOUT_MS),
-    attachButtonWaitMs = 500
+    attachButtonWaitMs = 500,
+    handoffId = null,
+    onDispatch = null,
+    destinationName = 'the destination'
   } = options;
 
-  let primaryAttempted = false;
-  const nextVerifyTimeout = () => {
-    if (!primaryAttempted) {
-      primaryAttempted = true;
-      return verifyTimeoutMs;
-    }
-    return fallbackVerifyTimeoutMs;
-  };
+  const session = getSessionState(doc);
+  const existingChips = getAllMatchingChips(doc, chipSelectors);
+  const isNewHandoff = Boolean(handoffId && session.handoffId !== null && session.handoffId !== handoffId);
+  if (isNewHandoff || (session.hadConfirmedChips && existingChips.length === 0)) {
+    session.filenames.clear();
+    session.hadConfirmedChips = false;
+  }
+  if (handoffId) {
+    session.handoffId = handoffId;
+  }
 
-  const sessionSet = getSessionAttachedSet(doc);
   const requestedFilenames = parts.map(p => p.filename || 'conversation.md');
-  const pendingParts = parts.filter((part, idx) => !sessionSet.has(requestedFilenames[idx]));
+  const pendingParts = parts.filter((_, idx) => !session.filenames.has(requestedFilenames[idx]));
   if (pendingParts.length === 0) {
-    Logger.info('Skipped duplicate attachment; file(s) already attached in this page session', {
+    Logger.info('Skipped duplicate attachment; file(s) already dispatched in this page session', {
       count: requestedFilenames.length
     });
     return {
@@ -276,10 +281,38 @@ export async function attachMarkdownFiles(doc, parts = [], selectorConfig = {}, 
 
   const filenames = pendingParts.map(p => p.filename || 'conversation.md');
   const files = buildMarkdownFiles(doc, pendingParts);
-  const baselineCount = getAllMatchingChips(doc, chipSelectors).length;
+  const baselineCount = existingChips.length;
   const Win = doc.defaultView || globalThis;
-  const markAttached = () => {
-    for (const fn of filenames) sessionSet.add(fn);
+  let dispatched = false;
+
+  const markDispatched = method => {
+    dispatched = true;
+    for (const fn of filenames) session.filenames.add(fn);
+    try {
+      onDispatch?.(method, filenames);
+    } catch { /* ignore */ }
+  };
+
+  const verifyAfterDispatch = async method => {
+    let ok = await waitForAttachmentChips(doc, chipSelectors, filenames, baselineCount, verifyTimeoutMs);
+    if (!ok) {
+      await Promise.resolve();
+      ok = hasNewAttachmentChips(doc, chipSelectors, filenames, baselineCount);
+    }
+    if (ok) {
+      session.hadConfirmedChips = true;
+      Logger.info(`Attached markdown file(s) via ${method}`, { count: files.length });
+      return { attached: true, method, filenames };
+    }
+    Logger.warn(`Files dispatched via ${method} but chip confirmation timed out; not re-dispatching`, {
+      count: files.length
+    });
+    return {
+      attached: 'unverified',
+      method,
+      filenames,
+      bannerText: `Files were sent to ${destinationName} — check they appear, then press send`
+    };
   };
 
   // 1. Try input[type=file]
@@ -287,61 +320,64 @@ export async function attachMarkdownFiles(doc, parts = [], selectorConfig = {}, 
   if (!fileInput && attachButtonSelectors.length > 0) {
     const attachBtn = findFirstMatch(doc, attachButtonSelectors);
     if (attachBtn && typeof attachBtn.click === 'function') {
-      attachBtn.click();
+      try {
+        attachBtn.click();
+      } catch { /* ignore */ }
       fileInput = await waitForFileInput(doc, fileInputSelectors, attachButtonWaitMs);
     }
   }
   if (fileInput) {
-    const dt = buildDataTransfer(doc, files);
     try {
-      fileInput.files = dt.files;
-    } catch {
-      Object.defineProperty(fileInput, 'files', { value: dt.files, configurable: true });
+      const dt = buildDataTransfer(doc, files);
+      try {
+        fileInput.files = dt.files;
+      } catch {
+        Object.defineProperty(fileInput, 'files', { value: dt.files, configurable: true });
+      }
+      fileInput.dispatchEvent(new Win.Event('input', { bubbles: true }));
+      fileInput.dispatchEvent(new Win.Event('change', { bubbles: true }));
+      markDispatched('input');
+    } catch (err) {
+      Logger.warn('File input dispatch threw; trying next attach method', {
+        error: err instanceof Error ? err.message : String(err)
+      });
     }
-    fileInput.dispatchEvent(new Win.Event('input', { bubbles: true }));
-    fileInput.dispatchEvent(new Win.Event('change', { bubbles: true }));
-    let ok = await waitForAttachmentChips(doc, chipSelectors, filenames, baselineCount, nextVerifyTimeout());
-    if (!ok) {
-      // Do not immediately fall through after dispatching change: re-check baseline once.
-      await Promise.resolve();
-      ok = hasNewAttachmentChips(doc, chipSelectors, filenames, baselineCount);
-    }
-    if (ok) {
-      markAttached();
-      Logger.info('Attached markdown file(s) via file input', { count: files.length });
-      return { attached: true, method: 'input', filenames };
-    }
+    if (dispatched) return verifyAfterDispatch('input');
   }
 
-  // 2. Try paste event on composer
+  // 2. Try paste event on composer (only if step 1 did not dispatch)
   const composer = findFirstMatch(doc, composerSelectors);
   if (composer) {
-    composer.focus?.();
-    const dt = buildDataTransfer(doc, files);
-    dispatchClipboardPaste(doc, composer, dt);
-    const ok = await waitForAttachmentChips(doc, chipSelectors, filenames, baselineCount, nextVerifyTimeout());
-    if (ok) {
-      markAttached();
-      Logger.info('Attached markdown file(s) via paste event', { count: files.length });
-      return { attached: true, method: 'paste', filenames };
+    try {
+      composer.focus?.();
+      const dt = buildDataTransfer(doc, files);
+      dispatchClipboardPaste(doc, composer, dt);
+      markDispatched('paste');
+    } catch (err) {
+      Logger.warn('Paste dispatch threw; trying drag-and-drop', {
+        error: err instanceof Error ? err.message : String(err)
+      });
     }
+    if (dispatched) return verifyAfterDispatch('paste');
   }
 
-  // 3. Try dragenter / dragover / drop on dropzone
+  // 3. Try dragenter / dragover / drop on dropzone (only if steps 1 & 2 did not dispatch)
   const dropzone = findFirstMatch(doc, dropzoneSelectors) || composer;
   if (dropzone) {
-    const dt = buildDataTransfer(doc, files);
-    dispatchDragDrop(doc, dropzone, dt);
-    const ok = await waitForAttachmentChips(doc, chipSelectors, filenames, baselineCount, nextVerifyTimeout());
-    if (ok) {
-      markAttached();
-      Logger.info('Attached markdown file(s) via drag-and-drop', { count: files.length });
-      return { attached: true, method: 'drop', filenames };
+    try {
+      const dt = buildDataTransfer(doc, files);
+      dispatchDragDrop(doc, dropzone, dt);
+      markDispatched('drop');
+    } catch (err) {
+      Logger.warn('Drag-and-drop dispatch threw; falling back to download', {
+        error: err instanceof Error ? err.message : String(err)
+      });
     }
+    if (dispatched) return verifyAfterDispatch('drop');
   }
 
-  // 4. Download fallback
-  Logger.warn('All programmatic attachment methods failed, falling back to file download');
+  // 4. Download fallback ONLY when no method dispatched
+  Logger.warn('No programmatic attachment method could dispatch; falling back to file download');
   triggerMarkdownDownloads(doc, pendingParts);
   return {
     attached: false,

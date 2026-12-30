@@ -261,6 +261,9 @@ export function buildDestinationMockPageHtml({
       }
 
       const dropZone = document.querySelector('[data-testid="drop-zone"]') || composer;
+      if (composer && MODE === 'drop') {
+        Object.defineProperty(composer, 'focus', { value() { throw new Error('paste unavailable'); }, configurable: true });
+      }
       if (dropZone && MODE === 'drop') {
         dropZone.addEventListener('drop', e => {
           const files = e.dataTransfer?.files;

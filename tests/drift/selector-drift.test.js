@@ -149,8 +149,10 @@ describe('Selector drift resilience suite', () => {
     expect(rPaste).toMatchObject({ attached: true, method: 'paste' });
     resetAttachedFilesSession(pasteDoc);
 
-    // 3. Missing file input & paste ignored falls back to drop
+    // 3. Missing file input & paste throws falls back to drop
     const dropDoc = makeDoc('<div class="drop-area"><div contenteditable="true"></div></div>');
+    const dropComposer = dropDoc.querySelector('[contenteditable="true"]');
+    vi.spyOn(dropComposer, 'dispatchEvent').mockImplementation(() => { throw new Error('paste blocked'); });
     const dropZone = dropDoc.querySelector('.drop-area');
     dropZone.addEventListener('drop', () => {
       const chip = dropDoc.createElement('div');

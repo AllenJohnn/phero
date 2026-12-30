@@ -113,6 +113,16 @@ describe('InjectionCoordinator File Attachment Flow', () => {
       return { success: true };
     });
 
+    vi.spyOn(fileAttach, 'attachMarkdownFiles').mockImplementationOnce(async d => {
+      fileAttach.triggerMarkdownDownloads(d, [{ filename: 'chat.md', content: '# Chat' }]);
+      return {
+        attached: false,
+        method: 'download',
+        filenames: ['chat.md'],
+        bannerText: 'Attach the downloaded file, then press send'
+      };
+    });
+
     await InjectionCoordinator.checkAndPerformInjection('gemini', doc, {
       attachOptions: { verifyTimeoutMs: 50 }
     });
@@ -284,5 +294,60 @@ describe('InjectionCoordinator File Attachment Flow', () => {
     expect(bannerHost?.shadowRoot?.querySelector('[data-banner-type="warning"]')).not.toBeNull();
     expect(bannerText).toContain('Unexpected DOM crash');
     expect(bannerHost?.shadowRoot?.getElementById('btn-copy')).not.toBeNull();
+  });
+
+  it('v0.8.1: does not trigger download fallback when attach times out after files were already dispatched', async () => {
+    vi.useFakeTimers();
+    const dom = new JSDOM(`
+      <html><body>
+        <input type="file" />
+        <rich-textarea><div class="ql-editor" contenteditable="true"><p><br></p></div></rich-textarea>
+      </body></html>
+    `, { url: 'https://gemini.google.com/app' });
+    const doc = dom.window.document;
+    const downloadSpy = vi.spyOn(fileAttach, 'triggerMarkdownDownloads').mockImplementation(() => {});
+    const attachSpy = vi.spyOn(fileAttach, 'attachMarkdownFiles').mockImplementation((_d, _p, _c, opts) => {
+      opts?.onDispatch?.('input', ['part-01.md']);
+      return new Promise(() => {});
+    });
+
+    chrome.runtime.sendMessage.mockImplementation(async msg => {
+      if (msg.type === 'PHERO_GET_PENDING_HANDOFF') {
+        return {
+          handoff: {
+            handoffId: 'h-dispatched-timeout',
+            destinationProvider: 'gemini',
+            deliveryMode: 'file',
+            hasIdbMarkdown: true,
+            partCount: 1,
+            filenames: ['part-01.md'],
+            shortPrompt
+          }
+        };
+      }
+      if (msg.type === 'PHERO_GET_HANDOFF_CHUNK') {
+        return {
+          success: true,
+          chunkData: { partIndex: 1, totalParts: 1, filename: 'part-01.md', chunk: '# Chat', partDone: true, done: true }
+        };
+      }
+      return { success: true };
+    });
+
+    const promise = InjectionCoordinator.checkAndPerformInjection('gemini', doc, { attachTimeoutMs: 500 });
+    await vi.advanceTimersByTimeAsync(600);
+    await promise;
+
+    expect(attachSpy).toHaveBeenCalledTimes(1);
+    expect(downloadSpy).not.toHaveBeenCalled();
+    const bannerText = doc.getElementById('phero-injection-banner-host')?.shadowRoot?.textContent || '';
+    expect(bannerText).toContain('Files were sent to Gemini');
+    expect(bannerText).toContain('press send');
+
+    // Second invocation for same handoffId on same page must not call attachMarkdownFiles again
+    const secondPromise = InjectionCoordinator.checkAndPerformInjection('gemini', doc, { attachTimeoutMs: 500 });
+    await vi.advanceTimersByTimeAsync(2000);
+    await secondPromise;
+    expect(attachSpy).toHaveBeenCalledTimes(1);
   });
 });

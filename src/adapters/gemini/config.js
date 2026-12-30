@@ -79,7 +79,10 @@ export const GEMINI_CONFIG = {
       '[data-testid="file-attachment"]',
       '.attachment-chip',
       '[aria-label*="Remove file" i]',
-      '[data-test-id*="attachment" i]'
+      '[data-test-id*="attachment" i]',
+      'uploader-file-preview',
+      '.file-preview',
+      '[aria-label*=".md"]'
     ],
     dropzones: [
       'rich-textarea div.ql-editor[contenteditable="true"]',

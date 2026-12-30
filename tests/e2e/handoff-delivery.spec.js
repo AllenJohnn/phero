@@ -130,14 +130,15 @@ test.describe('Large file handoff & destination attach flows (E2E)', () => {
           await destPage.waitForSelector('#phero-injection-banner-host', { timeout: 15000 });
           await destPage.waitForFunction(
             () => (document.getElementById('phero-injection-banner-host')?.shadowRoot?.textContent || '')
-              .includes('Attach the downloaded file, then press send'),
+              .includes('Files were sent to Claude'),
             null,
             { timeout: 25000 }
           );
           const bannerText = await destPage.evaluate(
             () => document.getElementById('phero-injection-banner-host')?.shadowRoot?.textContent || ''
           );
-          expect(bannerText).toContain('Attach the downloaded file, then press send');
+          expect(bannerText).toContain('Files were sent to Claude');
+          expect(bannerText).toContain('press send');
         } else {
           await destPage.waitForFunction(
             () => (window.__PHERO_DEST_STATE__?.attachedFiles?.length || 0) >= 1,
