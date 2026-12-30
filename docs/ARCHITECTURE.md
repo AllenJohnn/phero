@@ -26,6 +26,7 @@ flowchart LR
 - **ChatGPT v2 (default fast path)**: Paginates `/backend-api/conversations/{id}` (60 s budget), renders continuity placeholders for every non-text shown turn, records truly empty text turns separately in `dropLedger`, and finishes immediately as `COMPLETE` (`Standard`) when `has_previous_page === false`, `tail == current_node`, IDs are unique, and count equals the sum of page sizes. `HEAD_IS_ROOT` and `CHAIN_INTEGRITY` are reported as `not_available` (v2 omits parent links).
 - **Optional Deep verify**: Background legacy mapping ID comparison (15 s cap) triggered from **Details** (or Settings toggle). Never alters delivered messages and never downgrades `COMPLETE` unless legacy has messages v2 lacks.
 - **Claude / Gemini**: Claude uses multi-org `/api/organizations` + tree API with DOM fallback. Gemini uses DOM scroll/load-more by default with optional `batchexecute` RPC fallback.
+- **Popup UI (`src/ui/popup/`)**: Lazy-loads `OptionsPanel` and `ImportPanel` (`.md` / `.zip` reader reusing `markdown-renderer.js` constants and `launchPreparedHandoffViaBg` with a dependency-free ZIP decoder capped at 200 entries / 50 MB uncompressed).
 
 ## 3. Handoff Pipeline
 

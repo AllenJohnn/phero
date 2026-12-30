@@ -2,6 +2,9 @@ import { getProviderName } from '../../shared/provider-meta.js';
 import { normalizeTimestampToMs } from '../../shared/date-utils.js';
 
 export const DEFAULT_MARKDOWN_PART_BYTES = Math.floor(1.5 * 1024 * 1024);
+export const FRONT_MATTER_DELIMITER = '---';
+export const TURN_HEADING_PREFIX = '## ';
+export const ROLE_LABELS = { user: 'User', assistant: 'Assistant', system: 'System' };
 
 export function getSafeFence(content) {
   const matches = String(content || '').match(/`{3,}/g);
@@ -77,9 +80,7 @@ function getProviderDisplayName(sourceProvider) {
 }
 
 function getRoleDisplay(role) {
-  if (role === 'user') return 'User';
-  if (role === 'assistant') return 'Assistant';
-  return 'System';
+  return ROLE_LABELS[role] || ROLE_LABELS.system;
 }
 
 function buildConversationHeader(conversation, options = {}) {
@@ -120,7 +121,7 @@ function buildConversationHeader(conversation, options = {}) {
   const emptyCount = roleCounts.empty ?? 0;
   const emptyField = emptyCount > 0 ? `,empty:${emptyCount}` : '';
   const frontMatter = [
-    '---',
+    FRONT_MATTER_DELIMITER,
     `source: ${source}`,
     `captured_at: ${capturedIso}`,
     `status: ${completeness}`,
@@ -130,7 +131,7 @@ function buildConversationHeader(conversation, options = {}) {
     'resume: last_assistant',
     'code: verbatim',
     `counts: {total:${totalRawCount},shown:${shownTurns},visible:${shownTurns},user:${roleCounts.user ?? 0},assistant:${roleCounts.assistant ?? 0},tool_calls:${roleCounts.toolCalls ?? 0},tool:${roleCounts.tool ?? 0},hidden:${roleCounts.hidden ?? 0},system:${roleCounts.system ?? 0}${emptyField},other:${roleCounts.other ?? 0}}`,
-    '---'
+    FRONT_MATTER_DELIMITER
   ].join('\n');
 
   const extraCounts = [];
@@ -150,7 +151,7 @@ function buildConversationHeader(conversation, options = {}) {
 }
 
 function renderSingleMessageMarkdown(msg, index) {
-  const heading = `## ${index + 1}. ${getRoleDisplay(msg?.role)}`;
+  const heading = `${TURN_HEADING_PREFIX}${index + 1}. ${getRoleDisplay(msg?.role)}`;
   const body = renderMessageBlocksToMarkdown(msg?.content);
   return `${heading}\n${body}`;
 }

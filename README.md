@@ -25,6 +25,8 @@ To create a release ZIP (`phero-<version>.zip`), run `npm run package`.
 3. Pick the destination provider, review the summary card (`COMPLETE` / `PARTIAL` / `UNKNOWN`, message/file/token/part counts, delivery mode), optionally click **Save as .md** or expand **Details** (checks, raw counts, Deep verify, verification report).
 4. Click **Continue in <destination>**. PHERO opens the tab, attaches `.md` part(s) (or pastes inline for short chats), inserts a continuation prompt, and leaves you to press Send.
 
+To continue from a saved export instead, open **Settings → Import .md / .zip** (supports single `.md` files and multi-part `.zip` exports; non-PHERO `.md` files import as a single context block).
+
 Everything runs **100% locally** in your browser — no backend, telemetry, or analytics. See [PRIVACY.md](./PRIVACY.md) and [SECURITY.md](./SECURITY.md).
 
 ## Limits

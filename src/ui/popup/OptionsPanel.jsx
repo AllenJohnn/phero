@@ -16,6 +16,7 @@ export const OptionsPanel = ({
   selectorHealth = null,
   checkingHealth = false,
   onCopyFullTestReport,
+  onOpenImport,
   onClose,
   version = '0.8.0'
 }) => {
@@ -173,6 +174,17 @@ export const OptionsPanel = ({
                 </button>
               </div>
             </Disclosure>
+          )}
+
+          {onOpenImport && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full"
+              onClick={onOpenImport}
+            >
+              <span>Import .md / .zip</span>
+            </Button>
           )}
 
           {onCopyFullTestReport && (

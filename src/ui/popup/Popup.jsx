@@ -11,6 +11,7 @@ import {
 import { CaptureProgressPanel } from './CaptureProgressPanel.jsx';
 import { CaptureSummaryCard } from './CaptureSummaryCard.jsx';
 const OptionsPanel = lazy(() => import('./OptionsPanel.jsx').then(m => ({ default: m.OptionsPanel })));
+const ImportPanel = lazy(() => import('./ImportPanel.jsx').then(m => ({ default: m.ImportPanel })));
 import { PopupHeader } from './PopupHeader.jsx';
 import { PopupDestinationsList } from './PopupIdleSections.jsx';
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
@@ -44,6 +45,7 @@ const PopupInner = () => {
   const [errorInfo, setErrorInfo] = useState(null);
   const [conversationState, setConversationState] = useState(null);
   const [showOptions, setShowOptions] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [settings, setSettings] = useState(null);
   const [copiedDetails, setCopiedDetails] = useState(false);
   const [selectorHealth, setSelectorHealth] = useState(null);
@@ -114,7 +116,8 @@ const PopupInner = () => {
   useEffect(() => {
     const onKeyDown = e => {
       if (e.key !== 'Escape') return;
-      if (showOptions) setShowOptions(false);
+      if (showImport) setShowImport(false);
+      else if (showOptions) setShowOptions(false);
       else if (capturedSummary && !transferring) {
         setCapturedSummary(null);
         setPendingDest(null);
@@ -122,7 +125,7 @@ const PopupInner = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showOptions, capturedSummary, transferring]);
+  }, [showImport, showOptions, capturedSummary, transferring]);
 
   const sendTabMessageWithInject = async (tabId, message) => {
     try {
@@ -362,10 +365,21 @@ const PopupInner = () => {
       <PopupHeader
         providerId={providerId}
         showOptions={showOptions}
-        onToggleOptions={() => setShowOptions(prev => !prev)}
+        onToggleOptions={() => {
+          setShowImport(false);
+          setShowOptions(prev => !prev);
+        }}
       />
 
-      {showOptions && settings ? (
+      {showImport ? (
+        <Suspense fallback={<div className="p-3 text-xs text-[var(--phero-text-secondary)]">Loading import…</div>}>
+          <ImportPanel
+            defaultDestination={settings?.defaultDestination || 'claude'}
+            deliveryMode={deliveryMode}
+            onClose={() => setShowImport(false)}
+          />
+        </Suspense>
+      ) : showOptions && settings ? (
         <Suspense fallback={<div className="p-3 text-xs text-[var(--phero-text-secondary)]">Loading settings…</div>}>
           <OptionsPanel
             settings={settings}
@@ -374,6 +388,10 @@ const PopupInner = () => {
             selectorHealth={selectorHealth}
             checkingHealth={checkingHealth}
             onCopyFullTestReport={handleCopyFullTestReport}
+            onOpenImport={() => {
+              setShowOptions(false);
+              setShowImport(true);
+            }}
             onClose={() => setShowOptions(false)}
           />
         </Suspense>
