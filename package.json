@@ -1,6 +1,6 @@
 {
   "name": "phero",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "PHERO — Carry the conversation forward. Seamless AI conversation handoff.",
   "type": "module",
   "engines": {

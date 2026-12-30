@@ -92,7 +92,7 @@ test.describe('v0.7.3: Multimodal/non-text placeholders, drop ledger, and unifie
 
       expect(md).toContain('counts: {total:20,shown:15,visible:15,user:6,assistant:9,tool_calls:1,tool:1,hidden:1,system:1,empty:1,other:0}');
       expect(md).toContain('Messages: 15 (1 hidden, 1 tool-call, 1 tool, 1 system, 1 empty separate)');
-      expect(md).toContain('phero_version: 0.8.0');
+      expect(md).toContain('phero_version: 0.8.1');
 
       const headings = [...md.matchAll(/^## \d+\. (User|Assistant)$/gm)];
       expect(headings.length).toBe(15);

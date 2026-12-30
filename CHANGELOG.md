@@ -2,6 +2,27 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.8.1] — 2026-12-30
+
+### Fixed
+- **Duplicate File Attach in Gemini (`src/shared/file-attach.js`, `src/adapters/gemini/config.js`, `src/content/injection-coordinator.js`)**:
+  - Previously, when Gemini accepted files on `<input type="file">` but rendered truncated chips late (outside `verifyTimeoutMs`), `attachMarkdownFiles()` fell through to `paste` and `drop` with the same files, attaching `(1)` duplicates, while `markAttached()` only ran after chip confirmation.
+  - Once any method dispatches without throwing, PHERO now never re-dispatches the same files via another method in the same call, extends the default wait to `12 s`, marks filenames in the session set at dispatch time (resetting on new `handoffId` or when previously confirmed chips are removed), and returns `{ attached: 'unverified', method, filenames }` with a soft warning banner (`"Files were sent to <destination> — check they appear, then press send"`) instead of downloading.
+  - Added nested chip deduplication, count-increase sufficiency, case-insensitive/12-char-prefix/`part-NN-of-MM` matching, and Gemini selectors `uploader-file-preview`, `.file-preview`, and `[aria-label*=".md"]`.
+  - Guarded `InjectionCoordinator` with a per-page `handoffId` Set so `attachMarkdownFiles` runs at most once per handoff per page and never triggers download fallback when a timeout fires after dispatch.
+- **ChatGPT Logo (`src/ui/icons/index.jsx`, `PopupIdleSections.jsx`, `FloatingPill.jsx`)**:
+  - Replaced the placeholder blob SVG with the inline CC0 OpenAI blossom path (`viewBox="0 0 24 24"`, `fill="currentColor"`, `#10A37F` at call sites). No new dependency.
+- **Pre-2015 Timestamp Guard (`src/shared/date-utils.js`)**:
+  - Rejected normalized timestamps earlier than `2015-01-01` (closing the `1970-01-21` placeholder bug class) across `normalizeTimestampToMs()` and `formatShortDate()`.
+
+### Added
+- **Lean `.md` / `.zip` Import (`src/core/context/import-parser.js`, `src/ui/popup/ImportPanel.jsx`)**:
+  - Restored Import behind a single button in **Settings** (`Import .md / .zip`), lazy-loaded into its own `ImportPanel-*.js` chunk (~11.1 kB). Supports file picker and drag-and-drop; rejects `.json` and empty files; reuses `markdown-renderer.js` format constants; falls back to a single context block for non-PHERO markdown.
+  - Includes a dependency-free ZIP reader (stored + `DecompressionStream('deflate-raw')`) sorted by part `NN`, ignoring non-`.md` entries, and guarding against path traversal, > 200 entries, and > 50 MB uncompressed data.
+  - Reuses `launchPreparedHandoffViaBg` (shared with `executeHandoff`) to continue in any destination provider.
+- **Date-Range Tag (`date-utils.js`, `CaptureSummaryCard.jsx`, `markdown-renderer.js`, `prompt-builder.js`, `ImportPanel.jsx`)**:
+  - Displays a compact muted pill (`"12 Mar 2026 → 30 Dec 2026"`, or a single date for same-day chats) using min/max valid message timestamps across mixed ordering/epochs, emits `date_range: 2026-03-12 → 2026-12-30` in markdown front matter, and adds `"Conversation spans 12 Mar 2026 → 30 Dec 2026."` to continuation prompts.
+
 ## [0.8.0] — 2026-12-30
 
 ### Changed ("Lean Release")
