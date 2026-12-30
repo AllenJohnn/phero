@@ -13,7 +13,7 @@ export function getSafeFence(content) {
   return '`'.repeat(maxLen + 1);
 }
 
-export function sanitizeFilenameTitle(title) {
+function sanitizeFilenameTitle(title) {
   const clean = String(title || 'conversation')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -22,7 +22,7 @@ export function sanitizeFilenameTitle(title) {
   return clean || 'conversation';
 }
 
-export function formatIsoDateYmd(date = new Date()) {
+function formatIsoDateYmd(date = new Date()) {
   const normalized = typeof date === 'number' ? (normalizeTimestampToMs(date) ?? date) : date;
   const d = normalized instanceof Date ? normalized : new Date(normalized);
   return d.toISOString().slice(0, 10);

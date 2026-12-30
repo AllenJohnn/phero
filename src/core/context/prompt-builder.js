@@ -4,7 +4,7 @@ import { getProviderName } from '../../shared/provider-meta.js';
 export const CONTINUATION_HEADER_MARKER = 'You are continuing';
 export const INLINE_TEXT_FALLBACK_THRESHOLD_CHARS = 60000;
 
-export function getLatestUserRequest(conversation) {
+function getLatestUserRequest(conversation) {
   const messages = conversation?.messages || [];
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i]?.role === 'user') {
@@ -64,7 +64,7 @@ export function buildFileAttachmentPrompt(conversation, options = {}) {
 export function canUseInlineFallback(textLength, threshold = INLINE_TEXT_FALLBACK_THRESHOLD_CHARS) {
   return textLength < threshold;
 }
-export function formatContentBlocks(blocks) {
+function formatContentBlocks(blocks) {
   return blocks.map(block => {
     if (block.type === 'code') {
       const lang = block.language || '';
@@ -79,7 +79,7 @@ export function formatContentBlocks(blocks) {
     return block.text.trim();
   }).filter(Boolean).join('\n\n');
 }
-export function formatMessageTurn(msg) {
+function formatMessageTurn(msg) {
   const roleLabel = msg.role === 'user' ? 'User' : msg.role === 'assistant' ? 'Assistant' : 'System';
   const body = formatContentBlocks(msg.content);
   return `[${roleLabel}]:\n${body}`;

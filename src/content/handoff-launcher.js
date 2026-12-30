@@ -3,7 +3,6 @@ import {
   splitMarkdown,
   planConversationMarkdownParts,
   streamConversationMarkdownParts,
-  buildMarkdownFilename,
   DEFAULT_MARKDOWN_PART_BYTES
 } from '../core/context/markdown-renderer.js';
 import {
@@ -22,7 +21,6 @@ import {
   DEFAULT_LARGE_CHAT_BYTES,
   DEFAULT_LARGE_CHAT_MAX_PARTS
 } from '../core/storage/settings.js';
-import { triggerMarkdownDownloads } from '../shared/file-attach.js';
 
 export function resolveEffectiveDeliveryMode(renderedMdLength, requestedMode = 'auto') {
   if (requestedMode === 'file') return 'file';
@@ -221,32 +219,3 @@ export async function launchPreparedHandoff({
   };
 }
 
-export function downloadConversationAsMarkdown(doc, extraction, partSizeBytes = DEFAULT_MARKDOWN_PART_BYTES) {
-  const completeness = extraction.completeness || (extraction.isComplete ? 'COMPLETE' : 'PARTIAL');
-  const parts = Array.from(
-    streamConversationMarkdownParts(extraction.conversation, partSizeBytes, {
-      title: extraction.conversation.title,
-      date: new Date(),
-      completeness
-    })
-  );
-  triggerMarkdownDownloads(doc, parts);
-  return parts.map(p => p.filename);
-}
-
-export function downloadConversationAsJson(doc, extraction) {
-  const Win = doc.defaultView || globalThis;
-  const jsonStr = JSON.stringify(extraction.conversation, null, 2);
-  const blob = new (Win.Blob || globalThis.Blob)([jsonStr], { type: 'application/json' });
-  const url = (Win.URL || globalThis.URL).createObjectURL(blob);
-  const mdName = buildMarkdownFilename(extraction.conversation.title, new Date(), 1, 1);
-  const jsonName = mdName.replace(/\.md$/, '.json');
-  const a = doc.createElement('a');
-  a.setAttribute('href', url);
-  a.setAttribute('download', jsonName);
-  doc.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => (Win.URL || globalThis.URL).revokeObjectURL?.(url), 1000);
-  return jsonName;
-}

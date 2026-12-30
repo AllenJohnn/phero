@@ -10,7 +10,7 @@ export const PHERO_ERROR_CODES = {
   ATTACH_FAILED: 'ATTACH_FAILED'
 };
 
-export const PHERO_ERROR_MESSAGES = {
+const PHERO_ERROR_MESSAGES = {
   [PHERO_ERROR_CODES.AUTH_EXPIRED]: 'Session expired. Sign in again on this tab, refresh, and retry.',
   [PHERO_ERROR_CODES.RATE_LIMITED]: 'Provider rate limit reached (429). Wait a moment and retry, or download as .md.',
   [PHERO_ERROR_CODES.NETWORK]: 'Network error interrupted the transfer. Check your connection and retry.',

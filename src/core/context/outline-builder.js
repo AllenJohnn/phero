@@ -1,5 +1,5 @@
 export const DEFAULT_OUTLINE_RECENT_MESSAGES = 20;
-export const USER_SNIPPET_MAX_CHARS = 160;
+const USER_SNIPPET_MAX_CHARS = 160;
 
 function extractPlainText(content = []) {
   if (!Array.isArray(content)) return '';

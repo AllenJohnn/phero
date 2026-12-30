@@ -1,4 +1,4 @@
-export const PROVIDER_META = {
+const PROVIDER_META = {
   chatgpt: { name: 'ChatGPT', destinationUrl: 'https://chatgpt.com/' },
   claude: { name: 'Claude', destinationUrl: 'https://claude.ai/new' },
   gemini: { name: 'Gemini', destinationUrl: 'https://gemini.google.com/app' }

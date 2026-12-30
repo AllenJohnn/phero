@@ -46,7 +46,7 @@ function splitMarkdownText(text, blocksArray) {
   }
 }
 
-export function parseClaudeConversationTree(chatMessages, leafUuid, options = {}) {
+function parseClaudeConversationTree(chatMessages, leafUuid, options = {}) {
   const { includeThinkingAndTools = false } = options;
   const msgMap = new Map();
   const parentIds = new Set();
@@ -243,7 +243,7 @@ function orderOrganizations(orgs) {
   return Array.from(new Set(valid.map(v => v.id)));
 }
 
-export async function getClaudeOrganizations(options = {}) {
+async function getClaudeOrganizations(options = {}) {
   if (cachedOrgIds.length > 0 && !options.bypassCache) {
     return cachedOrgIds.slice();
   }
@@ -300,13 +300,6 @@ export async function getClaudeOrganizations(options = {}) {
   return cachedOrgIds.slice();
 }
 
-export async function getClaudeOrganizationId(options = {}) {
-  if (cachedWorkingOrgId && !options.bypassCache) {
-    return cachedWorkingOrgId;
-  }
-  const orgIds = await getClaudeOrganizations(options);
-  return orgIds[0];
-}
 
 export async function attemptNetworkCapture(url, options = {}) {
   const match = String(url || '').match(/\/chat\/([a-zA-Z0-9-]+)/);

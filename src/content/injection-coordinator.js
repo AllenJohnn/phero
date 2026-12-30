@@ -2,13 +2,13 @@ import { getContentAdapterMeta, loadContentAdapter } from './content-adapters.js
 import { Logger } from '../shared/logger.js';
 import { fetchChunkedMarkdownParts, HANDOFF_FETCH_TIMEOUT_MS } from '../core/storage/handoff-transport.js';
 import { attachMarkdownFiles, triggerMarkdownDownloads } from '../shared/file-attach.js';
-import { formatMissingSelectorBanner } from '../core/drift/selector-health.js';
+import { formatMissingSelectorBanner } from '../shared/selector-health.js';
 import { getSettings } from '../core/storage/settings.js';
 import { applyThemeAttribute, ensureInterFontLoaded } from '../ui/styles/theme.js';
 import tokensCss from '../ui/styles/tokens.css?inline';
 
 const INJECTION_BANNER_ID = 'phero-injection-banner-host';
-export const DEFAULT_INJECTION_STEP_TIMEOUT_MS = HANDOFF_FETCH_TIMEOUT_MS;
+const DEFAULT_INJECTION_STEP_TIMEOUT_MS = HANDOFF_FETCH_TIMEOUT_MS;
 
 function withTimeout(promise, timeoutMs, message, onTimeout) {
   if (!timeoutMs || timeoutMs <= 0) return promise;

@@ -2,10 +2,6 @@ import { CHATGPT_CONFIG } from './config.js';
 
 export const CHATGPT_TURN_SELECTORS = CHATGPT_CONFIG.selectors.turnContainers;
 
-export const CHATGPT_FALLBACK_TURN_SELECTORS = [
-  'div.group\\/conversation-turn',
-  'div.w-full.text-token-text-primary'
-];
 
 export const CHATGPT_LOADING_SELECTORS = CHATGPT_CONFIG.selectors.loading;
 

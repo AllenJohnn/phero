@@ -1,7 +1,5 @@
 import { GEMINI_CONFIG } from './config.js';
 
-export const GEMINI_TURN_SELECTORS = GEMINI_CONFIG.selectors.turnContainers;
-
 export const GEMINI_LOADING_SELECTORS = GEMINI_CONFIG.selectors.loading;
 
 export const GEMINI_LOAD_MORE_SELECTORS = GEMINI_CONFIG.selectors.loadMore;
@@ -37,13 +35,13 @@ export function extractGeminiTurnId(turnEl) {
 
 export const GEMINI_COMPOSER_SELECTORS = GEMINI_CONFIG.selectors.composer;
 
-export const GEMINI_FILE_INPUT_SELECTORS = GEMINI_CONFIG.selectors.fileInput;
+const GEMINI_FILE_INPUT_SELECTORS = GEMINI_CONFIG.selectors.fileInput;
 
-export const GEMINI_ATTACH_BUTTON_SELECTORS = GEMINI_CONFIG.selectors.attachButton;
+const GEMINI_ATTACH_BUTTON_SELECTORS = GEMINI_CONFIG.selectors.attachButton;
 
-export const GEMINI_ATTACHMENT_CHIP_SELECTORS = GEMINI_CONFIG.selectors.chips;
+const GEMINI_ATTACHMENT_CHIP_SELECTORS = GEMINI_CONFIG.selectors.chips;
 
-export const GEMINI_DROPZONE_SELECTORS = GEMINI_CONFIG.selectors.dropzones;
+const GEMINI_DROPZONE_SELECTORS = GEMINI_CONFIG.selectors.dropzones;
 
 export const GEMINI_ATTACHMENT_CONFIG = {
   composerSelectors: GEMINI_COMPOSER_SELECTORS,

@@ -39,7 +39,7 @@ export function normalizeTimestamp(createTime) {
   return createTime >= 1e12 ? Number((createTime / 1000).toFixed(3)) : createTime;
 }
 
-export function shouldIncludeRawMessage(msg, options = {}) {
+function shouldIncludeRawMessage(msg, options = {}) {
   const { includeToolAndSystem = false } = options;
   if (!msg || !msg.author) return false;
   if (msg.metadata?.is_visually_hidden_from_conversation) return false;
@@ -55,7 +55,7 @@ export function shouldIncludeRawMessage(msg, options = {}) {
   return true;
 }
 
-export function extractChatGPTMessageBlocks(msg) {
+function extractChatGPTMessageBlocks(msg) {
   const content = msg?.content;
   const blocks = [];
   const contentType = (typeof content?.content_type === 'string' && content.content_type.trim())
@@ -449,7 +449,7 @@ const PARENT_FIELD_NAMES = [
   'parent_message_uuid'
 ];
 
-export function extractParentField(msg) {
+function extractParentField(msg) {
   if (!msg || typeof msg !== 'object') return undefined;
   for (const key of PARENT_FIELD_NAMES) {
     if (msg[key] !== undefined) return msg[key];

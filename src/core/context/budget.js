@@ -1,4 +1,4 @@
-export const DEFAULT_BUDGET_CONFIG = {
+const DEFAULT_BUDGET_CONFIG = {
   maxCharacters: 400000,
   verbatimRecentTurnsCount: 30
 };

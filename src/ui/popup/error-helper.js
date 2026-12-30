@@ -203,7 +203,7 @@ export function buildDiagnosticInfo({
 /**
  * Non-cryptographic deterministic hash so conversation URLs/IDs are never exported raw.
  */
-export function hashUrlSafe(raw = '') {
+function hashUrlSafe(raw = '') {
   const s = String(raw || '');
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {

@@ -12,11 +12,6 @@ export const CHATGPT_API_QUERY_PARAMS = {
   BEFORE_CURSOR_KEY: 'before'
 };
 
-export const CHATGPT_PAGE_INFO_FIELDS = {
-  CONTAINER: 'page_info',
-  HAS_PREVIOUS_PAGE: 'has_previous_page',
-  START_CURSOR: 'start_cursor'
-};
 
 export const CHATGPT_MAX_PAGES = 2000;
 

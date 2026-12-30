@@ -13,7 +13,7 @@ export function computeContentFingerprint(msg) {
   }
   return parts.join('|||');
 }
-export function isStableMessageId(id) {
+function isStableMessageId(id) {
   if (!id) return false;
   if (id.startsWith('temp-') || id.startsWith('turn-fallback-') || id.startsWith('turn-dom-')) return false;
   if (id === 'conversation-turn' || id === 'chat-message') return false;

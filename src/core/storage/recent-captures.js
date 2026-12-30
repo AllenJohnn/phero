@@ -1,5 +1,5 @@
-export const RECENT_CAPTURES_KEY = 'phero_recent_captures';
-export const LAST_HANDOFF_KEY = 'phero_last_handoff';
+const RECENT_CAPTURES_KEY = 'phero_recent_captures';
+const LAST_HANDOFF_KEY = 'phero_last_handoff';
 export const MAX_RECENT_CAPTURES = 10;
 
 function getLocal() {

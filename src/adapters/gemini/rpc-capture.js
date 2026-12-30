@@ -7,9 +7,9 @@ import { recordSanitizedApiSample } from '../../shared/sample-sanitizer.js';
  * Always falls back cleanly to DOM capture on any auth, token, or format mismatch.
  */
 
-export const GEMINI_BATCHEXECUTE_URL =
+const GEMINI_BATCHEXECUTE_URL =
   'https://gemini.google.com/_/BardChatUi/data/batchexecute';
-export const GEMINI_HISTORY_RPC_ID = 'hNvQHb';
+const GEMINI_HISTORY_RPC_ID = 'hNvQHb';
 
 export function extractSnlm0eToken(doc) {
   if (!doc) return null;

@@ -1,9 +1,9 @@
 import { Logger } from '../../shared/logger.js';
 import { HANDOFF_DEFAULT_TTL_MS, HANDOFF_HARD_CAP_MS, computeSlidingExpiresAt } from './session.js';
 
-export const HANDOFF_IDB_NAME = 'phero_handoff_db';
-export const HANDOFF_IDB_VERSION = 1;
-export const HANDOFF_IDB_STORE = 'handoff_blobs';
+const HANDOFF_IDB_NAME = 'phero_handoff_db';
+const HANDOFF_IDB_VERSION = 1;
+const HANDOFF_IDB_STORE = 'handoff_blobs';
 export const HANDOFF_CHUNK_CHARS = 512 * 1024; // <= 512 KB ASCII / <= 1 MB IPC safety cap
 
 const SHARED_TEXT_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;

@@ -1,4 +1,4 @@
-export function convertTableToMarkdown(table) {
+function convertTableToMarkdown(table) {
   const rows = Array.from(table.querySelectorAll('tr'));
   if (rows.length === 0) return '';
   const tableData = [];

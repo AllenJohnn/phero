@@ -145,6 +145,3 @@ export function getLastSanitizedApiSample() {
   return lastSanitizedApiSample;
 }
 
-export function resetLastSanitizedApiSample() {
-  lastSanitizedApiSample = null;
-}

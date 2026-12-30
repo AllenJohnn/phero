@@ -119,7 +119,7 @@ function createConversationChangedError() {
   return err;
 }
 
-export function isSubsequenceInOrder(sourceMessages = [], mergedMessages = []) {
+function isSubsequenceInOrder(sourceMessages = [], mergedMessages = []) {
   const sourcePos = new Map();
   for (let i = 0; i < sourceMessages.length; i++) {
     const id = sourceMessages[i]?.id;

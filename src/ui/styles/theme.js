@@ -1,6 +1,4 @@
-export const VALID_THEMES = new Set(['system', 'dark', 'light']);
-
-export function resolveTheme(pref = 'system') {
+function resolveTheme(pref = 'system') {
   if (pref === 'dark' || pref === 'light') return pref;
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';

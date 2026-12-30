@@ -1,8 +1,8 @@
 import { Logger } from './logger.js';
 
 export const DEFAULT_CHIP_VERIFY_TIMEOUT_MS = 6000;
-export const FALLBACK_CHIP_VERIFY_TIMEOUT_MS = 1500;
-export const CHIP_POLL_INTERVAL_MS = 100;
+const FALLBACK_CHIP_VERIFY_TIMEOUT_MS = 1500;
+const CHIP_POLL_INTERVAL_MS = 100;
 
 const attachedFilenamesByDoc = new WeakMap();
 
@@ -41,7 +41,7 @@ function getAllMatchingChips(doc, chipSelectors = []) {
   }
 }
 
-export function buildMarkdownFiles(doc, parts = []) {
+function buildMarkdownFiles(doc, parts = []) {
   const FileCtor = doc.defaultView?.File || globalThis.File;
   return parts.map(part => {
     const filename = part.filename || 'conversation.md';
@@ -53,7 +53,7 @@ export function buildMarkdownFiles(doc, parts = []) {
   });
 }
 
-export function buildDataTransfer(doc, files = []) {
+function buildDataTransfer(doc, files = []) {
   const DataTransferCtor = doc.defaultView?.DataTransfer || globalThis.DataTransfer;
   if (typeof DataTransferCtor === 'function') {
     const dt = new DataTransferCtor();
@@ -86,7 +86,7 @@ function hasNewAttachmentChips(doc, chipSelectors = [], filenames = [], baseline
   return true;
 }
 
-export function waitForAttachmentChips(doc, chipSelectors = [], filenames = [], baselineCount = 0, timeoutMs = DEFAULT_CHIP_VERIFY_TIMEOUT_MS) {
+function waitForAttachmentChips(doc, chipSelectors = [], filenames = [], baselineCount = 0, timeoutMs = DEFAULT_CHIP_VERIFY_TIMEOUT_MS) {
   return new Promise(resolve => {
     const check = () => hasNewAttachmentChips(doc, chipSelectors, filenames, baselineCount);
 

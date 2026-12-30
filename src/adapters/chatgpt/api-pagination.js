@@ -1,6 +1,6 @@
 export const CURSOR_PARAM_CANDIDATES = ['before', 'cursor', 'page_token', 'offset'];
 export const CURSOR_PARAM_STORAGE_KEY = 'phero_chatgpt_cursor_param';
-export const CURSOR_KEY_REGEX = /(start|prev|previous|before).*(cursor|token|id)/i;
+const CURSOR_KEY_REGEX = /(start|prev|previous|before).*(cursor|token|id)/i;
 
 function isNonEmptyCursorValue(val) {
   if (typeof val === 'string') return val.trim().length > 0;

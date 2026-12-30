@@ -39,7 +39,7 @@ function getSessionStorage() {
   }
 }
 
-export async function hydrateTraceStore() {
+async function hydrateTraceStore() {
   if (hydrated) return;
   hydrated = true;
   const session = getSessionStorage();
@@ -87,16 +87,6 @@ export async function getRecentTrace(limit = 50, tabId = null) {
   return filtered.slice(-Math.max(1, Math.min(limit, MAX_TRACE_ENTRIES)));
 }
 
-export async function clearTraceStore() {
-  traceBuffer = [];
-  hydrated = true;
-  const session = getSessionStorage();
-  if (session?.remove) {
-    try {
-      await session.remove(TRACE_STORAGE_KEY);
-    } catch {}
-  }
-}
 
 export async function saveTabReport(tabId, reportPayload) {
   const keyId = tabId !== null && tabId !== undefined ? String(tabId) : 'default';

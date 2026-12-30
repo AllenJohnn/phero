@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { CHATGPT_CONFIG } from '../../src/adapters/chatgpt/config.js';
 import { CLAUDE_CONFIG } from '../../src/adapters/claude/config.js';
 import { GEMINI_CONFIG } from '../../src/adapters/gemini/config.js';
-import { checkSelectorHealth, formatMissingSelectorBanner } from '../../src/core/drift/selector-health.js';
+import { checkSelectorHealth, formatMissingSelectorBanner } from '../../src/shared/selector-health.js';
 import { attachMarkdownFiles, resetAttachedFilesSession } from '../../src/shared/file-attach.js';
 
 function makeDoc(html) {

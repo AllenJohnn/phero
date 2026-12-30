@@ -43,10 +43,8 @@ import {
 import { Logger } from '../../shared/logger.js';
 import { recordSanitizedApiSample } from '../../shared/sample-sanitizer.js';
 
-export { fetchChatGPTSessionToken };
-
-export const DEFAULT_API_TIMEOUT_MS = 60000;
-export const STANDARD_VERIFICATION_LABEL = 'Standard — confirmed by ChatGPT pagination';
+const DEFAULT_API_TIMEOUT_MS = 60000;
+const STANDARD_VERIFICATION_LABEL = 'Standard — confirmed by ChatGPT pagination';
 
 function makePageLogEntry(pageIndex, data, meta) {
   const count = Array.isArray(data?.messages) ? data.messages.length : 0;

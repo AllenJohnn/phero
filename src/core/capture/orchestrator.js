@@ -6,14 +6,14 @@ import { Logger } from '../../shared/logger.js';
 
 export const DEFAULT_QUIET_TOP_MS = 60 * 1000;
 export const SEEDED_QUIET_TOP_MS = 15 * 1000;
-export const DEFAULT_MAX_NO_PROGRESS_MS = 30 * 60 * 1000;
+const DEFAULT_MAX_NO_PROGRESS_MS = 30 * 60 * 1000;
 export const SEEDED_MAX_NO_PROGRESS_MS = 3 * 60 * 1000;
 
 /**
  * Computes a short privacy-safe FNV-1a hash of role + normalized message content.
  * Only hashes are retained; raw message text is never stored.
  */
-export function hashMessageRoleAndContent(msg) {
+function hashMessageRoleAndContent(msg) {
   if (!msg) return '';
   const fp = computeContentFingerprint({
     role: msg.role || 'unknown',
