@@ -326,7 +326,12 @@ function initialize(forceRemount = false) {
       currentUnmount = null;
     }
     currentProviderId = adapterMeta.id;
-    currentUnmount = mountFloatingPill(adapterMeta.id);
+    currentUnmount = mountFloatingPill(adapterMeta.id, {
+      onStartHandoff: async dest => {
+        const adapter = await loadContentAdapter(adapterMeta.id);
+        return executeHandoff(adapter, dest);
+      }
+    });
     InjectionCoordinator.checkAndPerformInjection(adapterMeta.id);
     if (process.env.NODE_ENV !== 'production') {
       loadContentAdapter(adapterMeta.id).then(a => a?.startDiagnostics?.(document)).catch(() => {});

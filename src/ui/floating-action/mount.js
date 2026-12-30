@@ -44,7 +44,7 @@ button:focus-visible{outline:2px solid var(--phero-focus-ring);outline-offset:2p
 .phero-copy-pill{display:flex;align-items:center;gap:4px;padding:6px 10px;border-radius:var(--phero-r-pill);font-size:11px;font-weight:500;border:1px solid var(--phero-danger-border)}
 .animate-spin{animation:pspin 1s linear infinite}@keyframes pspin{to{transform:rotate(360deg)}}`;
 
-export function mountFloatingPill(sourceProvider) {
+export function mountFloatingPill(sourceProvider, options = {}) {
   const existing = document.getElementById(SHADOW_HOST_ID);
   if (existing) existing.remove();
 
@@ -79,7 +79,7 @@ export function mountFloatingPill(sourceProvider) {
   const container = document.createElement('div');
   shadowRoot.appendChild(container);
   const root = ReactDOM.createRoot(container);
-  root.render(React.createElement(FloatingPill, { sourceProvider }));
+  root.render(React.createElement(FloatingPill, { sourceProvider, onStartHandoff: options.onStartHandoff }));
   Logger.info('Mounted PHERO floating action pill in Shadow DOM', { sourceProvider });
 
   return () => {
