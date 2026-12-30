@@ -8,6 +8,7 @@ import {
   downloadConversationAsMarkdownViaBg,
   downloadConversationAsJsonLocal
 } from './handoff-bg-client.js';
+import { normalizeTimestampToMs } from '../shared/date-utils.js';
 import { runBackgroundSelectorHealth, scriptLoadedAt } from './diagnostics-bridge.js';
 
 export function createContentMessageHandler({
@@ -143,8 +144,11 @@ export function createContentMessageHandler({
             largeChatRecentCount: settings.largeChatRecentCount
           });
           const msgs = extraction.conversation.messages || [];
-          const timestamps = msgs.map(m => m?.timestamp).filter(t => typeof t === 'number' && Number.isFinite(t) && t > 0);
-          const dateRange = timestamps.length > 0 ? { start: Math.min(...timestamps), end: Math.max(...timestamps) } : null;
+          const timestamps = msgs
+            .map(m => normalizeTimestampToMs(m?.create_time ?? m?.timestamp))
+            .filter(t => t !== null);
+          const newestTs = timestamps.length > 0 ? Math.max(...timestamps) : null;
+          const dateRange = timestamps.length > 0 ? { start: Math.min(...timestamps), end: newestTs } : null;
           sendResponse({
             success: true,
             summary: {

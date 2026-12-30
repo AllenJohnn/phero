@@ -2,6 +2,7 @@ import React, { useState, memo } from 'react';
 import { AlertIcon, CheckIcon, SpinnerIcon, TransitArrow, CopyIcon } from '../icons/index.jsx';
 import { formatReasonCodePlainEnglish } from './error-helper.js';
 import { Badge, Button, Card, Disclosure, Toast } from '../components/primitives.jsx';
+import { formatShortDate } from '../../shared/date-utils.js';
 
 function formatBytes(bytes = 0) {
   if (!bytes || bytes < 1024) return `${bytes || 0} B`;
@@ -13,15 +14,6 @@ function formatDuration(ms) {
   if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
   if (ms < 1000) return `${Math.round(ms)} ms`;
   return `${(ms / 1000).toFixed(1)} s`;
-}
-
-function formatShortDate(ms) {
-  if (!ms) return null;
-  try {
-    return new Date(ms).toISOString().slice(0, 10);
-  } catch {
-    return null;
-  }
 }
 
 const VERDICT_COPY = {
@@ -61,9 +53,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
   const altVersions = summary?.alternateVersionsCount ?? 0;
   const reasonText = isPartial && summary?.reasonCode ? formatReasonCodePlainEnglish(summary.reasonCode) : null;
   const durationLabel = formatDuration(summary?.elapsedMs);
-  const startDate = formatShortDate(summary?.dateRange?.start);
-  const endDate = formatShortDate(summary?.dateRange?.end);
-  const dateRangeLabel = startDate && endDate ? (startDate === endDate ? startDate : `${startDate} – ${endDate}`) : null;
+  const dateLabel = formatShortDate(summary?.dateRange?.end ?? summary?.dateRange?.start);
   const totalMsgCount = stats.messages ?? 0;
   const shownMsgCount = roleCounts
     ? (roleCounts.shownTurns ?? roleCounts.visibleTurns ?? ((roleCounts.user ?? 0) + (roleCounts.assistant ?? 0)))
@@ -126,7 +116,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
             To {destinationName}
             {summary?.method ? ` · ${summary.method}` : ''}
             {durationLabel ? ` · ${durationLabel}` : ''}
-            {dateRangeLabel ? ` · ${dateRangeLabel}` : ''}
+            {dateLabel ? ` · ${dateLabel}` : ''}
           </div>
         </div>
         <Badge tone={badgeTone}>

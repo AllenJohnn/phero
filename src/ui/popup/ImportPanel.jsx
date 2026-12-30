@@ -4,6 +4,7 @@ import {
   parseImportedJson,
   parseImportedZipBuffer
 } from '../../core/context/conversation-io.js';
+import { formatShortDate } from '../../shared/date-utils.js';
 import { Button, Card, Toast } from '../components/primitives.jsx';
 
 export const ImportPanel = ({ onSelectConversation, onClose, includeToolAndSystem = false }) => {
@@ -39,7 +40,7 @@ export const ImportPanel = ({ onSelectConversation, onClose, includeToolAndSyste
           setItems([{
             id: conv.id,
             title: conv.title,
-            date: new Date(conv.createdAt).toISOString().slice(0, 10),
+            date: formatShortDate(conv.createdAt) || '',
             messageCount: conv.messages.length,
             sourceProvider: conv.sourceProvider,
             conversation: conv

@@ -2,6 +2,7 @@ import {
   buildConversationHeader,
   renderSingleMessageMarkdown
 } from './markdown-renderer.js';
+import { formatShortDate } from '../../shared/date-utils.js';
 import { parseLegacyMappingPayload } from '../../adapters/chatgpt/api-parsers.js';
 
 function buildSingleFileToc(messages = []) {
@@ -203,7 +204,7 @@ export function parseImportedJson(rawJson, options = {}) {
       entries.push({
         id: conv.id,
         title: conv.title || 'Untitled Conversation',
-        date: conv.createdAt ? new Date(conv.createdAt).toISOString().slice(0, 10) : '',
+        date: formatShortDate(conv.createdAt) || '',
         messageCount: conv.messages.length,
         sourceProvider: conv.sourceProvider,
         conversation: conv

@@ -1,4 +1,5 @@
 import { getProviderName } from '../../shared/provider-meta.js';
+import { normalizeTimestampToMs } from '../../shared/date-utils.js';
 
 export const DEFAULT_MARKDOWN_PART_BYTES = Math.floor(1.5 * 1024 * 1024);
 
@@ -22,7 +23,8 @@ export function sanitizeFilenameTitle(title) {
 }
 
 export function formatIsoDateYmd(date = new Date()) {
-  const d = date instanceof Date ? date : new Date(date);
+  const normalized = typeof date === 'number' ? (normalizeTimestampToMs(date) ?? date) : date;
+  const d = normalized instanceof Date ? normalized : new Date(normalized);
   return d.toISOString().slice(0, 10);
 }
 
@@ -84,7 +86,7 @@ export function buildConversationHeader(conversation, options = {}) {
   const title = conversation?.title || 'Conversation';
   const source = getProviderDisplayName(conversation?.sourceProvider);
   const capturedIso = options.capturedAt
-    ? new Date(options.capturedAt).toISOString()
+    ? new Date(typeof options.capturedAt === 'number' ? (normalizeTimestampToMs(options.capturedAt) ?? options.capturedAt) : options.capturedAt).toISOString()
     : new Date().toISOString();
   const messages = conversation?.messages || [];
   const completeness = options.completeness || 'COMPLETE';
