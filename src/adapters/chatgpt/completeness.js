@@ -187,7 +187,7 @@ export function verifyCapture(capture = {}) {
         id: 'HEAD_IS_ROOT',
         status: CHECK_STATUS.UNKNOWN,
         reasonCode: REASON_CODES.HEAD_UNKNOWN,
-        detail: 'Oldest captured message lacks parent metadata.'
+        detail: 'not available from this endpoint (parent links are not provided).'
       });
     } else {
       checks.push({
@@ -248,7 +248,7 @@ export function verifyCapture(capture = {}) {
         id: 'CHAIN_INTEGRITY',
         status: CHECK_STATUS.UNKNOWN,
         reasonCode: REASON_CODES.CHAIN_UNKNOWN,
-        detail: 'Single captured message lacks parent metadata.'
+        detail: 'not available from this endpoint (parent links are not provided).'
       });
     } else {
       checks.push({
@@ -288,7 +288,7 @@ export function verifyCapture(capture = {}) {
         status: CHECK_STATUS.UNKNOWN,
         reasonCode: REASON_CODES.CHAIN_UNKNOWN,
         missingParentCount,
-        detail: `${missingParentCount} message(s) lack parent_id links; chain integrity cannot be fully verified.`
+        detail: 'not available from this endpoint (parent links are not provided).'
       });
     } else {
       checks.push({

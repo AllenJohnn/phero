@@ -238,7 +238,7 @@ describe('ChatGPT v2 HEAD_UNKNOWN / CHAIN_UNKNOWN verification deadlock', () => 
       })
     );
 
-    expect(screen.getByText(/Could not confirm the oldest message is the start of the chat/i)).toBeInTheDocument();
+    expect(screen.getByText(/Start-of-chat parent check is not available from this endpoint/i)).toBeInTheDocument();
     expect(screen.getByText(/Shown: 294 \(147 user, 147 assistant\)/i)).toBeInTheDocument();
     const btn = screen.getByRole('button', { name: /Run full check/i });
     fireEvent.click(btn);

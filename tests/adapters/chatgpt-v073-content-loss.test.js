@@ -166,4 +166,22 @@ describe('v0.7.3 reproduction: non-text and empty v2 turns must not be silently 
     expect(screen.getByText(/empty/i)).toBeInTheDocument();
     expect(screen.queryByText(/Rendered in markdown:/i)).not.toBeInTheDocument();
   });
+
+  it('reports HEAD_IS_ROOT and CHAIN_INTEGRITY as not available from this endpoint on v2 (never unknown/lacks parent_id)', async () => {
+    const res = await fetchChatGPTConversationViaApi(PAGE_URL, {
+      fetchImpl: makeV2Fetch(),
+      sleepFn: async () => {},
+      interPageDelayMs: 0
+    });
+
+    const head = res.verification.checks.find(c => c.id === 'HEAD_IS_ROOT');
+    const chain = res.verification.checks.find(c => c.id === 'CHAIN_INTEGRITY');
+    expect(head?.status).toBe('not_available');
+    expect(chain?.status).toBe('not_available');
+    expect(head?.detail).toMatch(/not available from this endpoint/i);
+    expect(chain?.detail).toMatch(/not available from this endpoint/i);
+    expect(head?.detail).not.toMatch(/lacks parent_id|lacks parent metadata/i);
+    expect(chain?.detail).not.toMatch(/lacks parent_id|lacks parent metadata/i);
+    expect(JSON.stringify(res.verificationReport.checks)).not.toMatch(/lacks parent_id|lacks parent metadata/i);
+  });
 });

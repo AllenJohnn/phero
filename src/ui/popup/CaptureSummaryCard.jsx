@@ -245,10 +245,10 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
                               : 'text-[var(--phero-text-muted)]'
                         }
                       >
-                        {chk.status === 'pass' ? '✓' : chk.status === 'warning' ? '⚠' : chk.status === 'fail' ? '✕' : '?'}
+                        {chk.status === 'pass' ? '✓' : chk.status === 'warning' ? '⚠' : chk.status === 'fail' ? '✕' : chk.status === 'not_available' ? '—' : '?'}
                       </span>
                       <span className="text-[var(--phero-text-primary)]">
-                        <strong>{chk.id}</strong>{chk.status === 'warning' ? ' (warning)' : ''}: {chk.detail}
+                        <strong>{chk.id}</strong>{chk.status === 'warning' ? ' (warning)' : chk.status === 'not_available' ? ' (not available)' : ''}: {chk.detail}
                       </span>
                     </li>
                   ))}

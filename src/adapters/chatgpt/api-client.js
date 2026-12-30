@@ -782,6 +782,22 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         && !hasHardFailCheck
         && !forceCrossCheck;
 
+      const normalizeV2ParentChecks = checksList => checksList.map(c => {
+        if (
+          endpointVariant === 'v2_conversations'
+          && (c.id === 'HEAD_IS_ROOT' || c.id === 'CHAIN_INTEGRITY')
+          && c.status === 'unknown'
+        ) {
+          return {
+            ...c,
+            status: 'not_available',
+            reasonCode: 'NOT_AVAILABLE',
+            detail: 'not available from this endpoint (v2 API does not provide parent links).'
+          };
+        }
+        return c;
+      });
+
       if (canUseFastPath) {
         completeness = 'COMPLETE';
         finalReasonCode = REASON_CODES.OK;
@@ -791,7 +807,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
           note: 'Standard verification (fast path); run Deep verify for optional legacy cross-check.'
         };
         const fastChecks = [
-          ...verification.checks,
+          ...normalizeV2ParentChecks(verification.checks),
           {
             id: 'STANDARD_PAGINATION',
             status: 'pass',
@@ -815,6 +831,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         // Optional legacy cross-check ONLY when explicitly requested (forceCrossCheck)
         const shouldRunCrossCheck = Boolean(forceCrossCheck);
         if (!shouldRunCrossCheck) {
+          verification.checks = normalizeV2ParentChecks(verification.checks);
           crossCheck = {
             status: 'skipped',
             note: 'not cross-checked (default fast path; use Deep verify on demand)'
@@ -838,6 +855,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
             timeoutMs: deepVerifyTimeoutMs
           });
           if (!ccRes.available) {
+            verification.checks = normalizeV2ParentChecks(verification.checks);
             crossCheck = {
               status: 'unavailable',
               reason: ccRes.reason,
