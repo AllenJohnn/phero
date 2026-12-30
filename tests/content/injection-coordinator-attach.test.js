@@ -350,4 +350,66 @@ describe('InjectionCoordinator File Attachment Flow', () => {
     await secondPromise;
     expect(attachSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('v0.9.0: does not download truncated partial parts when chunk 2 of 2 fails and clears stale banner timers', async () => {
+    vi.useFakeTimers();
+    const dom = new JSDOM('<html><body><div class="ProseMirror" contenteditable="true"><p><br></p></div></body></html>', {
+      url: 'https://claude.ai/new'
+    });
+    const doc = dom.window.document;
+    const downloadSpy = vi.spyOn(fileAttach, 'triggerMarkdownDownloads').mockImplementation(() => {});
+
+    chrome.runtime.sendMessage.mockImplementation(async msg => {
+      if (msg.type === 'PHERO_GET_PENDING_HANDOFF') {
+        return {
+          handoff: {
+            handoffId: 'h-partial-chunk-fail',
+            destinationProvider: 'claude',
+            deliveryMode: 'file',
+            hasIdbMarkdown: true,
+            partCount: 2,
+            filenames: ['part-01.md', 'part-02.md'],
+            shortPrompt
+          }
+        };
+      }
+      if (msg.type === 'PHERO_GET_HANDOFF_CHUNK') {
+        if (msg.partIndex === 1) {
+          return { success: true, chunkData: { partIndex: 1, totalParts: 2, filename: 'part-01.md', chunk: '# P1', partDone: true, done: false } };
+        }
+        return { success: false, error: 'Missing chunk 2' };
+      }
+      return { success: true };
+    });
+
+    await InjectionCoordinator.checkAndPerformInjection('claude', doc);
+    expect(downloadSpy).not.toHaveBeenCalled();
+    expect(doc.getElementById('phero-injection-banner-host')?.shadowRoot?.getElementById('btn-copy')).not.toBeNull();
+
+    // Ensure replacing banner clears any previous timer
+    InjectionCoordinator.showStatusBanner('First', 'success', doc);
+    InjectionCoordinator.showStatusBanner('Second', 'warning', doc, { persistent: true });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(doc.getElementById('phero-injection-banner-host')?.shadowRoot?.textContent).toContain('Second');
+  });
+
+  it('v0.9.0: guards concurrent checkAndPerformInjection calls on the same document', async () => {
+    const dom = new JSDOM('<html><body><div class="ProseMirror" contenteditable="true"><p><br></p></div></body></html>', {
+      url: 'https://claude.ai/new'
+    });
+    const doc = dom.window.document;
+    let resolvePending;
+    chrome.runtime.sendMessage.mockImplementation(msg => {
+      if (msg.type === 'PHERO_GET_PENDING_HANDOFF') {
+        return new Promise(r => { resolvePending = r; });
+      }
+      return Promise.resolve({ success: true });
+    });
+
+    const p1 = InjectionCoordinator.checkAndPerformInjection('claude', doc);
+    const p2 = InjectionCoordinator.checkAndPerformInjection('claude', doc);
+    resolvePending({ handoff: null });
+    await Promise.all([p1, p2]);
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+  });
 });

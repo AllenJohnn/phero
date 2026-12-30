@@ -15,6 +15,16 @@ import {
 Logger.info('PHERO background service worker initialized');
 const handoffManager = BackgroundHandoffManager.getInstance();
 
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('unhandledrejection', event => {
+    Logger.error('Unhandled rejection in service worker', event?.reason);
+    event?.preventDefault?.();
+  });
+  globalThis.addEventListener('error', event => {
+    Logger.error('Uncaught error in service worker', event?.error || event?.message);
+  });
+}
+
 if (typeof chrome !== 'undefined' && chrome.runtime?.onStartup) {
   chrome.runtime.onStartup.addListener(() => {
     handoffManager.purgeAllOnStartup().catch(err => Logger.error('Startup purge failed', err));

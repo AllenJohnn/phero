@@ -35,4 +35,16 @@ describe('Popup error-helper', () => {
     expect(info).not.toContain('accessToken');
     expect(info).not.toContain('Bearer');
   });
+
+  it('strips stack traces and raw JSON from user-facing error messages (v0.9.0)', () => {
+    const stackErr = new Error('Boom happened\n    at foo (file:///app/src/bar.js:42:9)\n    at baz (x:1:1)');
+    const formattedStack = formatActionableError(stackErr);
+    expect(formattedStack.message).toBe('Boom happened');
+    expect(formattedStack.message).not.toContain('at foo');
+
+    const jsonErr = formatActionableError('{"error":{"code":"internal","stack":"secret"}}');
+    expect(jsonErr.message).not.toContain('{');
+    expect(jsonErr.message).not.toContain('"stack"');
+    expect(jsonErr.message).toMatch(/Something went wrong/i);
+  });
 });

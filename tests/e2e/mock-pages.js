@@ -185,9 +185,12 @@ export function buildDestinationMockPageHtml({
   attachMode = 'input' // 'input' | 'paste' | 'drop' | 'none'
 } = {}) {
   const isGemini = provider === 'gemini';
+  const isChatGPT = provider === 'chatgpt';
   const composerHtml = isGemini
     ? `<div class="ql-editor" contenteditable="true" aria-label="Enter a prompt for Gemini"></div>`
-    : `<div class="ProseMirror"${attachMode === 'drop' ? '' : ' contenteditable="true"'}></div>`;
+    : isChatGPT
+      ? `<div id="prompt-textarea" class="ProseMirror" contenteditable="true"></div>`
+      : `<div class="ProseMirror"${attachMode === 'drop' ? '' : ' contenteditable="true"'}></div>`;
 
   const inputHtml =
     attachMode === 'input'
@@ -195,12 +198,13 @@ export function buildDestinationMockPageHtml({
       : '';
 
   const targetContainerClass = isGemini ? 'input-area-container' : 'composer-container';
+  const pageTitle = isGemini ? 'Gemini' : isChatGPT ? 'ChatGPT' : 'Claude';
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>${isGemini ? 'Gemini' : 'Claude'}</title>
+  <title>${pageTitle}</title>
 </head>
 <body>
   <main>
@@ -235,7 +239,7 @@ export function buildDestinationMockPageHtml({
             type: f.type
           });
           const chip = document.createElement('div');
-          chip.setAttribute('data-testid', 'file-attachment-chip');
+          chip.setAttribute('data-testid', ${JSON.stringify(isChatGPT ? 'file-thumbnail' : 'file-attachment-chip')});
           chip.className = 'file-thumbnail';
           chip.textContent = f.name;
           chips.appendChild(chip);

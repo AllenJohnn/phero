@@ -3,15 +3,24 @@
  * non-sensitive diagnostic snapshots for bug reports.
  */
 
+function sanitizeUserErrorMessage(raw = '') {
+  const firstLine = String(raw || '').split(/\r?\n/)[0].trim();
+  const noStack = firstLine.replace(/\s+at\s+\S+:\d+:\d+.*$/i, '').trim();
+  if (!noStack || /^[[{]/.test(noStack) || /"stack"\s*:/.test(noStack)) {
+    return 'Something went wrong. Try again or download as .md.';
+  }
+  return noStack.slice(0, 180);
+}
+
 export function formatActionableError(rawError, context = {}) {
-  const message =
+  const rawMessage =
     typeof rawError === 'string'
       ? rawError
       : rawError instanceof Error
       ? rawError.message
       : 'Unexpected transfer error.';
-
-  const lower = message.toLowerCase();
+  const message = sanitizeUserErrorMessage(rawMessage);
+  const lower = rawMessage.toLowerCase();
 
   if (lower.includes('receiving end') || lower.includes('could not establish connection')) {
     return {

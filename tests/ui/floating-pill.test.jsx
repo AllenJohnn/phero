@@ -106,4 +106,20 @@ describe('FloatingPill', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await screen.findByText('Continue in…');
   });
+
+  it('ignores double-clicks while handoff is in flight and cleans up reset timer on unmount (v0.9.0)', async () => {
+    let resolveHandoff;
+    const onStartHandoff = vi.fn(() => new Promise(r => { resolveHandoff = r; }));
+    const { unmount } = render(<FloatingPill sourceProvider="chatgpt" onStartHandoff={onStartHandoff} />);
+
+    fireEvent.click(screen.getByText('Continue in…'));
+    const claudeItem = screen.getByRole('menuitem', { name: /Claude/i });
+    fireEvent.click(claudeItem);
+    fireEvent.click(claudeItem);
+    expect(onStartHandoff).toHaveBeenCalledTimes(1);
+
+    resolveHandoff({ success: true });
+    await screen.findByText(/Sent to Claude/);
+    unmount();
+  });
 });

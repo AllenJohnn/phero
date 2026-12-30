@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { getContentAdapterMeta, loadContentAdapter } from '../../content/content-adapters.js';
 import { launchPreparedHandoffViaBg } from '../../content/handoff-bg-client.js';
 import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
@@ -24,6 +24,17 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab, onStartHandoff }) => {
   const [status, setStatus] = useState('idle');
   const [statusText, setStatusText] = useState('');
   const [progressText, setProgressText] = useState('');
+  const resetTimerRef = useRef(null);
+  const inFlightRef = useRef(false);
+
+  const scheduleReset = ms => {
+    if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    resetTimerRef.current = setTimeout(() => {
+      resetTimerRef.current = null;
+      setStatus('idle');
+      setStatusText('');
+    }, ms);
+  };
 
   useEffect(() => {
     const onKeyDown = e => {
@@ -48,8 +59,8 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab, onStartHandoff }) => {
       setProgressText('');
       if (c === 'COMPLETE') {
         setStatus('ready');
-        setStatusText('COMPLETE');
-        setTimeout(() => { setStatus('idle'); setStatusText(''); }, 3000);
+        setStatusText('Complete');
+        scheduleReset(3000);
       } else if (c === 'PARTIAL' || c === 'UNKNOWN') {
         setStatus('orphaned');
         setStatusText(c);
@@ -63,6 +74,10 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab, onStartHandoff }) => {
     window.addEventListener('phero:capture-progress', onProgress);
     window.addEventListener('phero:capture-finished', onFinished);
     return () => {
+      if (resetTimerRef.current) {
+        clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = null;
+      }
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('phero:orphaned', onOrphaned);
       window.removeEventListener('phero:capture-progress', onProgress);
@@ -78,12 +93,14 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab, onStartHandoff }) => {
   };
 
   const handleSelect = async dest => {
+    if (inFlightRef.current) return;
     if (isRuntimeInvalidated()) {
       setIsOpen(false);
       setStatus('orphaned');
       setStatusText('Reload this tab');
       return;
     }
+    inFlightRef.current = true;
     setIsOpen(false);
     setStatus('extracting');
     setStatusText('Capturing…');
@@ -103,9 +120,9 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab, onStartHandoff }) => {
         if (res && res.success === false) throw new Error(res.error || 'Handoff failed');
       }
       setStatus('ready');
-      setStatusText('Sent');
+      setStatusText(`Sent to ${getContentAdapterMeta(dest)?.name || dest}`);
       setProgressText('');
-      setTimeout(() => { setStatus('idle'); setStatusText(''); }, 2500);
+      scheduleReset(2500);
     } catch (err) {
       if (err?.name === 'AbortError') {
         setStatus('idle');
@@ -114,9 +131,11 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab, onStartHandoff }) => {
       }
       Logger.error('FloatingPill handoff failed', err);
       setStatus('failed');
-      setStatusText('Failed');
+      setStatusText('Failed — retry');
       setProgressText('');
-      setTimeout(() => { setStatus('idle'); setStatusText(''); }, 3000);
+      scheduleReset(3000);
+    } finally {
+      inFlightRef.current = false;
     }
   };
 

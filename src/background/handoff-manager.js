@@ -60,9 +60,12 @@ export class BackgroundHandoffManager {
         await SessionStorageManager.clearHandoff(normalizedPayload.handoffId, normalizedPayload.destinationProvider).catch(() => {});
         throw createErr;
       }
+      if (!tab || tab.id == null) {
+        throw new Error('Could not open destination tab.');
+      }
       await SessionStorageManager.saveHandoff({
         ...normalizedPayload,
-        targetTabId: tab?.id ?? null
+        targetTabId: tab.id
       });
       Logger.info('Destination tab created', {
         tabId: tab.id ?? 0,
@@ -171,6 +174,9 @@ export class BackgroundHandoffManager {
         createdAt,
         expiresAt: nextExpiresAt
       });
+      if (typeof this.idbStore.extendExpiry === 'function') {
+        await this.idbStore.extendExpiry(handoffId, nextExpiresAt, now).catch(() => {});
+      }
     }
     return chunk;
   }

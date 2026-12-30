@@ -10,6 +10,18 @@ import tokensCss from '../ui/styles/tokens.css?inline';
 const INJECTION_BANNER_ID = 'phero-injection-banner-host';
 const DEFAULT_INJECTION_STEP_TIMEOUT_MS = HANDOFF_FETCH_TIMEOUT_MS;
 const attemptedAttachHandoffsByDoc = new WeakMap();
+const inFlightInjectionsByDoc = new WeakSet();
+const bannerTimersByDoc = new WeakMap();
+
+function scheduleBannerRemoval(doc, delayMs) {
+  const prev = bannerTimersByDoc.get(doc);
+  if (prev) clearTimeout(prev);
+  const timer = setTimeout(() => {
+    bannerTimersByDoc.delete(doc);
+    InjectionCoordinator.removeBanner(doc);
+  }, delayMs);
+  bannerTimersByDoc.set(doc, timer);
+}
 
 function getAttemptedAttachSet(doc) {
   if (!doc || typeof doc !== 'object') return new Set();
@@ -66,6 +78,10 @@ function safeDownloadMarkdown(doc, parts) {
 
 export class InjectionCoordinator {
   static async checkAndPerformInjection(destinationProvider, doc = document, options = {}) {
+    if (doc && typeof doc === 'object') {
+      if (inFlightInjectionsByDoc.has(doc)) return;
+      inFlightInjectionsByDoc.add(doc);
+    }
     const localController = new AbortController();
     const externalSignal = options.signal || null;
     const onExternalAbort = () => localController.abort();
@@ -138,11 +154,12 @@ export class InjectionCoordinator {
           const warningText = fetchErr?.name === 'TimeoutError'
             ? `Retrieving the conversation file timed out for ${adapter.name}. Use Download .md or Copy continuation below.`
             : `Couldn't retrieve the conversation file for ${adapter.name} (${fetchErr?.message || 'unknown error'}). Use Download .md or Copy continuation below.`;
-          safeDownloadMarkdown(doc, fetchedParts);
+          const completeParts = handoff?.partCount && fetchedParts.length === handoff.partCount ? fetchedParts : [];
+          safeDownloadMarkdown(doc, completeParts);
           this.showFallbackBanner(
             { ...handoff, destinationProvider: handoff.destinationProvider || destinationProvider, continuationPrompt: promptToInsert },
             doc,
-            { warningText, parts: fetchedParts, variant: 'warning' }
+            { warningText, parts: completeParts, variant: 'warning' }
           );
           return;
         } finally {
@@ -294,9 +311,7 @@ export class InjectionCoordinator {
           destinationProvider: handoff.destinationProvider
         });
         if (!isPartialHandoff) {
-          setTimeout(() => {
-            this.removeBanner(doc);
-          }, 4000);
+          scheduleBannerRemoval(doc, 4000);
         }
       } else {
         Logger.warn('Injection failed verification, presenting fallback copy', {
@@ -329,6 +344,7 @@ export class InjectionCoordinator {
         variant: 'warning'
       });
     } finally {
+      if (doc && typeof doc === 'object') inFlightInjectionsByDoc.delete(doc);
       win?.removeEventListener?.('pagehide', onPageHide);
       if (externalSignal) {
         externalSignal.removeEventListener('abort', onExternalAbort);
@@ -454,17 +470,23 @@ export class InjectionCoordinator {
       }
     });
     shadow.getElementById('btn-copy')?.addEventListener('click', async () => {
+      const btn = shadow.getElementById('btn-copy');
       try {
         await navigator.clipboard.writeText(handoff.continuationPrompt);
-        const btn = shadow.getElementById('btn-copy');
         if (btn) btn.textContent = 'Copied!';
-        setTimeout(() => this.removeBanner(doc), 1500);
+        scheduleBannerRemoval(doc, 1500);
       } catch (err) {
         Logger.error('Failed to copy prompt', err);
+        if (btn) btn.textContent = 'Copy failed';
       }
     });
   }
   static removeBanner(doc = document) {
+    const timer = bannerTimersByDoc.get(doc);
+    if (timer) {
+      clearTimeout(timer);
+      bannerTimersByDoc.delete(doc);
+    }
     const existing = doc.getElementById(INJECTION_BANNER_ID);
     if (existing) {
       existing.remove();

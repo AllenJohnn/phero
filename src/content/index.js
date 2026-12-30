@@ -41,8 +41,12 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
 Logger.info('PHERO content script loaded on page', { href: window.location.href });
 const currentUrl = new URL(window.location.href);
 const initialAdapterMeta = findContentAdapterMetaByUrl(currentUrl);
+let firstTurnStartTimer = null;
 if (initialAdapterMeta?.id) {
-  setTimeout(() => observeFirstTurnMount(initialAdapterMeta.id), 400);
+  firstTurnStartTimer = setTimeout(() => {
+    firstTurnStartTimer = null;
+    observeFirstTurnMount(initialAdapterMeta.id);
+  }, 400);
 }
 
 let activeCaptureController = null;
@@ -59,14 +63,39 @@ let currentUnmount = null;
 let currentProviderId = null;
 let lastUrl = window.location.href;
 let messageListenerAttached = false;
+let lifecycleListenersAttached = false;
+let onNavOrVisibilityRef = null;
+let onCancelCaptureEvent = null;
+let onFinishEarlyEvent = null;
+let onUnhandledRejectionEvent = null;
 
-function handleOrphanedContext() {
-  if (isOrphaned) return;
-  isOrphaned = true;
+function detachLifecycleListeners() {
+  if (firstTurnStartTimer) {
+    clearTimeout(firstTurnStartTimer);
+    firstTurnStartTimer = null;
+  }
   if (lifecycleIntervalId) {
     clearInterval(lifecycleIntervalId);
     lifecycleIntervalId = null;
   }
+  if (lifecycleListenersAttached) {
+    if (onNavOrVisibilityRef) {
+      window.removeEventListener('popstate', onNavOrVisibilityRef);
+      window.removeEventListener('hashchange', onNavOrVisibilityRef);
+    }
+    window.removeEventListener('pagehide', cleanupOnUnload);
+    window.removeEventListener('beforeunload', cleanupOnUnload);
+    if (onCancelCaptureEvent) window.removeEventListener('phero:cancel-capture', onCancelCaptureEvent);
+    if (onFinishEarlyEvent) window.removeEventListener('phero:finish-capture-early', onFinishEarlyEvent);
+    if (onUnhandledRejectionEvent) window.removeEventListener('unhandledrejection', onUnhandledRejectionEvent);
+    lifecycleListenersAttached = false;
+  }
+}
+
+function handleOrphanedContext() {
+  if (isOrphaned) return;
+  isOrphaned = true;
+  detachLifecycleListeners();
   activeCaptureController?.abort();
   activeCaptureController = null;
   activeFinishEarlyController = null;
@@ -84,6 +113,7 @@ function handleOrphanedContext() {
 }
 
 function cleanupOnUnload() {
+  detachLifecycleListeners();
   activeCaptureController?.abort();
   activeCaptureController = null;
   activeFinishEarlyController = null;
@@ -91,10 +121,6 @@ function cleanupOnUnload() {
   activeHandoffController = null;
   activeDeepVerifyController?.abort();
   activeDeepVerifyController = null;
-  if (lifecycleIntervalId) {
-    clearInterval(lifecycleIntervalId);
-    lifecycleIntervalId = null;
-  }
   try { stopFirstTurnObserver(); } catch { /* ignore */ }
   if (currentUnmount) {
     try { currentUnmount(); } catch { /* ignore */ }
@@ -284,7 +310,9 @@ async function executeHandoff(currentAdapter, destination, options = {}) {
     throw new Error('No conversation messages detected on page.');
   }
 
-  activeHandoffController?.abort();
+  if (activeHandoffController) {
+    return { success: false, error: 'A handoff is already in progress.' };
+  }
   activeHandoffController = new AbortController();
   try {
     return await launchPreparedHandoffViaBg({
@@ -449,24 +477,38 @@ function startLifecycleManager() {
   attachMessageListener();
   initialize();
 
-  const onNavOrVisibility = () => {
+  onNavOrVisibilityRef = () => {
     if (isExtensionOrphaned()) {
       handleOrphanedContext();
       return;
     }
     if (checkSpaNavigation()) initialize();
   };
-  window.addEventListener('popstate', onNavOrVisibility);
-  window.addEventListener('hashchange', onNavOrVisibility);
-  window.addEventListener('pagehide', cleanupOnUnload);
-  window.addEventListener('beforeunload', cleanupOnUnload);
-  window.addEventListener('phero:cancel-capture', () => {
+  onCancelCaptureEvent = () => {
     activeCaptureController?.abort();
     activeHandoffController?.abort();
-  });
-  window.addEventListener('phero:finish-capture-early', () => {
+  };
+  onFinishEarlyEvent = () => {
     activeFinishEarlyController?.abort();
-  });
+  };
+  onUnhandledRejectionEvent = event => {
+    const msg = event?.reason instanceof Error ? event.reason.message : String(event?.reason || '');
+    if (/Extension context invalidated/i.test(msg)) {
+      handleOrphanedContext();
+    } else if (/phero/i.test(msg) || event?.reason?.code) {
+      Logger.error('Unhandled rejection in content script', event?.reason);
+    }
+  };
+  if (!lifecycleListenersAttached) {
+    window.addEventListener('popstate', onNavOrVisibilityRef);
+    window.addEventListener('hashchange', onNavOrVisibilityRef);
+    window.addEventListener('pagehide', cleanupOnUnload);
+    window.addEventListener('beforeunload', cleanupOnUnload);
+    window.addEventListener('phero:cancel-capture', onCancelCaptureEvent);
+    window.addEventListener('phero:finish-capture-early', onFinishEarlyEvent);
+    window.addEventListener('unhandledrejection', onUnhandledRejectionEvent);
+    lifecycleListenersAttached = true;
+  }
 
   lifecycleIntervalId = setInterval(() => {
     try {
