@@ -29,7 +29,7 @@ export const BUNDLE_BUDGETS = [
     },
     195622
   ),
-  budget('dist/chunks/adapter-chatgpt.js', distDir => path.join(distDir, 'chunks', 'adapter-chatgpt.js'), 128325),
+  budget('dist/chunks/adapter-chatgpt.js', distDir => path.join(distDir, 'chunks', 'adapter-chatgpt.js'), 127875),
   budget('dist/chunks/adapter-claude.js', distDir => path.join(distDir, 'chunks', 'adapter-claude.js'), 64314),
   budget('dist/chunks/adapter-gemini.js', distDir => path.join(distDir, 'chunks', 'adapter-gemini.js'), 57742)
 ];

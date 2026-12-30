@@ -5,29 +5,27 @@
 | Layer | Tool | Location | Purpose |
 | --- | --- | --- | --- |
 | Unit & Component | Vitest + jsdom + React Testing Library | `tests/adapters`, `tests/core`, `tests/context`, `tests/content`, `tests/shared`, `tests/ui` | Pure logic, parsers, completeness verification, backoff, resume, round-trip I/O, packaging, UI states |
-| Integration / Stress | Vitest stress matrix + `npm run eval` | `tests/adapters/chatgpt-stress.test.js`, `scripts/eval-matrix.mjs` | 100–5,000 message pagination, 429/500/401/network drop, resume, 45s lazy load |
-| End-to-End | Playwright (headless Chromium MV3) | `tests/e2e/` | Real extension service worker, 12 MB chunked IDB transfer, all attach modes, stuck-banner recovery, zero third-party telemetry |
+| Integration / Stress | Vitest stress matrix + `tools/eval-matrix.mjs` | `tests/adapters/chatgpt-stress.test.js`, `tools/eval-matrix.mjs` | 100–5,000 message pagination, 429/500/401/network drop, resume, 45s lazy load |
+| End-to-End | Playwright (headless Chromium MV3) | `tests/e2e/` | Real extension service worker, 12 MB chunked IDB transfer, 1/2/10-part × 3-destination matrix, zero console errors, zero third-party telemetry |
 | Manual Live QA | Real Chrome + real accounts | `MANUAL_QA.md`, `docs/VERIFY-COMPLETENESS.md` | Live provider DOM/API checks and official `.zip` export comparison |
 
 ## Commands
 
 ```bash
+npm run check:all      # ESLint + dead-code + Vitest + Vite build + size gate + audit:prod
 npm run check          # ESLint + Vitest + Vite build + bundle-size gate
-npm test               # Vitest unit, drift, fuzz & chaos tests (68 files, 287 tests)
+npm test               # Vitest unit, drift, fuzz & chaos tests (80 files, 371 tests)
 npm run coverage       # Vitest with V8 coverage summary
-npm run test:e2e       # Playwright MV3 extension E2E suite (25 tests)
-npm run eval           # Automated capture evaluation matrix
+npm run test:e2e       # Playwright MV3 extension E2E suite (37 tests)
 npm run verify:export  # Compare SHA-256 report against official ChatGPT export
-npm run demo           # Local mock provider server with 300-message sample chat
-npm run package        # Build + create phero-<version>.zip
+npm run package        # Build + create phero-v<version>.zip
 ```
 
-## New Suites (v0.5.0)
-- `tests/drift/selector-drift.test.js` & `tests/drift/api-drift.test.js` (5 API shape-change fixtures + Claude drift + `SELECTOR_MISSING:<name>`).
-- `tests/fuzz/markdown-fuzz.test.js` (500 seeded `fast-check` runs + 5 MB single message round-trip).
-- `tests/fuzz/import-fuzz.test.js` (malformed JSON, mapping cycles, 200 MB streaming temp export).
-- `tests/fuzz/capture-chaos.test.js` (200 seeded fault runs asserting never a false `COMPLETE`).
-- `tests/e2e/claude-gemini-capture.spec.js`, `tests/e2e/a11y-and-layout.spec.js` (`axe-core` + 360/768/1280px checks), `tests/e2e/chaos-and-perf.spec.js` (handoff chaos + 5,000-msg `PerformanceObserver`).
+## Drift, Fuzz & E2E Suites
+- `tests/drift/selector-drift.test.js` & `tests/drift/api-drift.test.js` (API shape-change fixtures + Claude drift + `SELECTOR_MISSING:<name>`).
+- `tests/core/import-parser.test.js` (`.md` and multi-part `.zip` round-trips, zip-bomb/traversal/entry-cap guards).
+- `tests/fuzz/capture-chaos.test.js` & `tests/fuzz/properties.test.js` (`fast-check` runs asserting never a false `COMPLETE`).
+- `tests/e2e/claude-gemini-capture.spec.js`, `tests/e2e/a11y-and-layout.spec.js` (`axe-core` + 360/768/1280px checks), `tests/e2e/chaos-and-perf.spec.js`, `tests/e2e/console-clean.spec.js`.
 
 ## Fixtures
 

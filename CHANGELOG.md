@@ -2,6 +2,21 @@
 
 All notable changes to PHERO are documented in this file.
 
+## [0.9.0] — 2026-12-30
+
+### Release Candidate Polish
+- **Reliability & Leak Fixes**:
+  - Added global unhandled-rejection and error logging in the background service worker and content script, and cleaned up all startup timers, navigation listeners, and pill reset timers on unload/orphan/unmount.
+  - Prevented concurrent handoff injections on the same page, cancelled stale banner auto-dismiss timers when a new banner replaces an older one, blocked double-clicks during handoff in the floating pill, kept IndexedDB and session expiry in sync during multi-chunk reads, and stopped truncated partial downloads when a later chunk fails.
+  - Stripped stack traces and raw JSON from user-facing error messages so errors always stay short and actionable.
+  - Added E2E coverage confirming 1-part, 2-part, and 10-part handoffs deliver cleanly in order without duplicates across ChatGPT, Claude, and Gemini, plus a zero-console-errors check across the popup, provider pages, and service worker.
+- **UX & Copy Polish**:
+  - Fixed singular/plural phrasing (`1 message`, `1 part`, `1 turn`, `1 record`), guarded size/token formatting against missing or `NaN` values, added one-glance handoff confirmation (`Sent N messages to <destination>`), and added an empty-state regression test covering all popup and pill surfaces.
+- **Smaller Build & Cleaner Repository**:
+  - Stopped Vite from copying `public/fonts` and `public/icons` into `dist/chunks/` (`55.6 KB` of duplicate assets removed from `dist/` and release zips) and consolidated duplicate abortable-sleep logic (0 duplicate ≥15-line blocks in `src/`). Lowered `adapter-chatgpt.js` budget accordingly.
+  - Removed test-only `src/adapters/registry.js` and its allowlist entry — `88/88` `src/` files are now shipped-reachable with zero dead exports.
+  - Added `docs/README.md`, `minimum_chrome_version: "116"`, full `package.json` metadata (13 concise scripts, `engines.node >=24.0.0` matching `.nvmrc`), hardened `.gitignore`, `phero-v<version>.zip` release naming, version-sync test, and updated CI to run `dead` checks and upload release zips.
+
 ## [0.8.1] — 2026-12-30
 
 ### Fixed

@@ -183,7 +183,7 @@ export function buildDiagnosticInfo({
   selectorHealth = null,
   error = null,
   verificationReport = null,
-  version = '0.8.1'
+  version = '0.9.0'
 } = {}) {
   const payload = {
     extensionVersion: version,
@@ -227,7 +227,7 @@ function hashUrlSafe(raw = '') {
  * no tokens, no raw URLs containing conversation IDs).
  */
 export function buildFullTestReport({
-  version = '0.8.1',
+  version = '0.9.0',
   providerId = null,
   destination = null,
   deliveryMode = null,

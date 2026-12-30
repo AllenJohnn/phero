@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/AllenJohnn/phero/actions/workflows/ci.yml/badge.svg)](https://github.com/AllenJohnn/phero/actions/workflows/ci.yml)
 
-Chrome Manifest V3 extension (v0.8.1) that captures a conversation from **ChatGPT**, **Claude**, or **Gemini**, formats it as verbatim Markdown (`.md`), and hands it off to another provider's composer without auto-sending. **100% local — no backend, telemetry, or analytics.**
+Chrome Manifest V3 extension (v0.9.0) that captures a conversation from **ChatGPT**, **Claude**, or **Gemini**, formats it as verbatim Markdown (`.md`), and hands it off to another provider's composer without auto-sending. **100% local — no backend, telemetry, or analytics.**
 
 ## Supported Sites
 

@@ -18,7 +18,7 @@ export const OptionsPanel = ({
   onCopyFullTestReport,
   onOpenImport,
   onClose,
-  version = '0.8.1'
+  version = '0.9.0'
 }) => {
   const [copiedReport, setCopiedReport] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);

@@ -319,7 +319,7 @@ const PopupInner = () => {
       }
     } catch { /* ignore */ }
     const reportJson = buildFullTestReport({
-      version: '0.8.1',
+      version: '0.9.0',
       providerId,
       destination: pendingDest,
       deliveryMode,
