@@ -1,4 +1,5 @@
 import { CHATGPT_BACKOFF_DEFAULTS } from './api-constants.js';
+import { defaultAbortableSleep } from './api-helpers.js';
 
 export class ChatGPTApiError extends Error {
   constructor(message, { status = 0, code = 'API_ERROR', retryable = false } = {}) {
@@ -41,25 +42,6 @@ export function computeBackoffDelayMs(attempt, {
   return Math.min(exp + jitter, maxDelayMs);
 }
 
-function defaultSleep(ms, signal) {
-  if (ms <= 0) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 /**
  * Fetch wrapper for ChatGPT API calls:
  * - Retries 429 and 5xx with exponential backoff + jitter (honouring Retry-After)
@@ -71,7 +53,7 @@ export async function fetchWithRetry(url, initFactory, options = {}) {
     maxRetries = CHATGPT_BACKOFF_DEFAULTS.maxRetries,
     baseDelayMs = CHATGPT_BACKOFF_DEFAULTS.baseDelayMs,
     maxDelayMs = CHATGPT_BACKOFF_DEFAULTS.maxDelayMs,
-    sleepFn = defaultSleep,
+    sleepFn = defaultAbortableSleep,
     randomFn = Math.random,
     onUnauthorized = null,
     refreshOn403 = false,
