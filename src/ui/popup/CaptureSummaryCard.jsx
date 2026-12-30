@@ -66,6 +66,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
   const hiddenCount = roleCounts?.hidden ?? 0;
   const systemCount = roleCounts?.system ?? 0;
   const emptyCount = roleCounts?.empty ?? 0;
+  const internalNotSentCount = Math.max(0, totalRawCount - shownMsgCount);
   const verificationLevel = summary?.verificationLevel || summary?.verificationReport?.verificationLevel || null;
   const deepStatus = deepVerifyState?.result || summary?.verificationReport?.deepVerify || null;
   const deepRunning = Boolean(deepVerifyState?.running);
@@ -166,6 +167,9 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
           <div className="flex items-center justify-between text-[var(--phero-text-primary)] font-medium">
             <span>What gets sent</span>
             <span>~{approxTokens.toLocaleString()} tokens (estimate)</span>
+          </div>
+          <div className="font-medium text-[var(--phero-text-primary)]">
+            {shownMsgCount} conversation turns ({internalNotSentCount} internal records not sent)
           </div>
           <div className="flex flex-wrap gap-x-2 gap-y-0.5">
             <span>Shown: <strong className="text-[var(--phero-text-primary)]">{shownMsgCount}</strong> ({roleCounts.user ?? 0} user, {roleCounts.assistant ?? 0} assistant); not shown: tool-call <strong className="text-[var(--phero-text-primary)]">{toolCallsCount}</strong>, tool <strong className="text-[var(--phero-text-primary)]">{toolCount}</strong>, hidden <strong className="text-[var(--phero-text-primary)]">{hiddenCount}</strong>, system <strong className="text-[var(--phero-text-primary)]">{systemCount}</strong>{emptyCount > 0 && (<>, empty <strong className="text-[var(--phero-text-primary)]">{emptyCount}</strong></>)}; total raw <strong className="text-[var(--phero-text-primary)]">{totalRawCount}</strong></span>

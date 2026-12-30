@@ -173,4 +173,52 @@ describe('Popup sub-panels', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('distinguishes raw API records fetched during progress from conversation turns at completion (v0.7.4)', () => {
+    render(
+      <CaptureProgressPanel
+        destinationName="Claude"
+        progress={{ method: 'API', pagesFetched: 7, messagesCaptured: 973, elapsed: 4000 }}
+        onCancel={vi.fn()}
+        onFinishEarly={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Reading chat: 973 records fetched')).toBeInTheDocument();
+    expect(screen.getByText('Records fetched')).toBeInTheDocument();
+    expect(screen.getByText('973 records')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Finish now with what I have \(973 records fetched\)/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Messages captured/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/973 messages/i)).not.toBeInTheDocument();
+
+    render(
+      <CaptureSummaryCard
+        destinationName="Claude"
+        deliveryMode="file"
+        onChangeDeliveryMode={vi.fn()}
+        onConfirmSend={vi.fn()}
+        onCancel={vi.fn()}
+        summary={{
+          title: 'Real 973 Chat',
+          completeness: 'COMPLETE',
+          method: 'API',
+          totalBytes: 50000,
+          partCount: 1,
+          roleCounts: {
+            user: 327,
+            assistant: 441,
+            toolCalls: 27,
+            tool: 68,
+            hidden: 110,
+            system: 0,
+            other: 0,
+            shownTurns: 768,
+            visibleTurns: 768,
+            totalRaw: 973
+          },
+          stats: { messages: 768, codeBlocks: 0, images: 0, files: 0, branches: 0 }
+        }}
+      />
+    );
+    expect(screen.getByText('768 conversation turns (205 internal records not sent)')).toBeInTheDocument();
+  });
 });

@@ -102,7 +102,7 @@ describe('FloatingPill', () => {
     fireEvent.click(screen.getByText('Continue in…'));
     fireEvent.click(screen.getByText('Claude'));
 
-    await screen.findByText(/DOM · 35 msgs/);
+    await screen.findByText(/DOM · 35 turns/);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await screen.findByText('Continue in…');
   });

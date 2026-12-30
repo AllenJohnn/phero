@@ -456,7 +456,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
             message: `API stopped at page ${pageCount}: ${stopReasonCode} (budget ${apiTimeoutMs}ms exceeded)`
           };
           pushTrace({ stage: 'api', page: pageCount, code: stopReasonCode, cursorState: apiStopInfo.cursorState, message: apiStopInfo.message });
-          extraWarnings.push(`API phase timed out after ${apiTimeoutMs}ms; keeping ${seenMessageIds.size} captured messages.`);
+          extraWarnings.push(`API phase timed out after ${apiTimeoutMs}ms; keeping ${seenMessageIds.size} fetched records.`);
           emitLiveReport('api_timeout', { reasonCode: stopReasonCode });
           break;
         }
@@ -603,7 +603,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
           if (pageErr?.name === 'AbortError' && effectiveSignal.aborted) {
             stopReasonCode = 'STAGE_TIMEOUT:api';
             stopHttpStatus = null;
-            extraWarnings.push(`API phase timed out after ${apiTimeoutMs}ms; keeping ${seenMessageIds.size} captured messages.`);
+            extraWarnings.push(`API phase timed out after ${apiTimeoutMs}ms; keeping ${seenMessageIds.size} fetched records.`);
             stopWithHttpError = true;
             break;
           }

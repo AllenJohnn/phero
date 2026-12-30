@@ -12,7 +12,7 @@ function formatElapsed(elapsedMs = 0) {
   return `${mins}m ${String(secs).padStart(2, '0')}s`;
 }
 
-function estimateEtaText(samples, estimatedTotal) {
+function estimateEtaText(samples, estimatedTotal, isRawApi = false) {
   if (!Array.isArray(samples) || samples.length < 3) return null;
   const first = samples[0];
   const last = samples[samples.length - 1];
@@ -24,16 +24,19 @@ function estimateEtaText(samples, estimatedTotal) {
     const remainingSec = Math.ceil((estimatedTotal - last.count) / ratePerSec);
     return `~${formatElapsed(remainingSec * 1000)} ETA`;
   }
-  return `${Math.round(ratePerSec)} msgs/s`;
+  return `${Math.round(ratePerSec)} ${isRawApi ? 'records' : 'turns'}/s`;
 }
 
-function getStageLabel(progress, method) {
+function getStageLabel(progress, method, messagesCaptured) {
   if (progress.statusText) return progress.statusText;
   if (progress.stage === 'legacy_cross_check') return 'Legacy cross-check…';
   if (progress.stage === 'legacy') return 'Fetching full tree via legacy endpoint…';
   if (progress.stage === 'cooldown') return 'Cooling down before retrying API…';
+  if (method === 'API' || method === 'legacy') {
+    return `Reading chat: ${messagesCaptured} records fetched`;
+  }
   if (progress.phase === 'pages') return `Fetching history pages (${progress.pagesFetched || 1})…`;
-  return method === 'DOM' ? 'Scrolling conversation history…' : 'Capturing full conversation…';
+  return 'Scrolling conversation history…';
 }
 
 export const CaptureProgressPanel = memo(function CaptureProgressPanel({
@@ -45,6 +48,7 @@ export const CaptureProgressPanel = memo(function CaptureProgressPanel({
 }) {
   const samplesRef = useRef([]);
   const method = progress.method || 'API';
+  const isRawApi = method === 'API' || method === 'legacy';
   const messagesCaptured = progress.messagesCaptured ?? 0;
   const elapsedMs = progress.elapsed ?? 0;
   const elapsed = formatElapsed(elapsedMs);
@@ -55,8 +59,8 @@ export const CaptureProgressPanel = memo(function CaptureProgressPanel({
     samplesRef.current = [...prevSamples.slice(-19), { count: messagesCaptured, elapsed: elapsedMs }];
   }
 
-  const etaText = progress.etaText || estimateEtaText(samplesRef.current, progress.estimatedTotal);
-  const phaseText = getStageLabel(progress, method);
+  const etaText = progress.etaText || estimateEtaText(samplesRef.current, progress.estimatedTotal, isRawApi);
+  const phaseText = getStageLabel(progress, method, messagesCaptured);
   const hasTotal = typeof progress.estimatedTotal === 'number' && progress.estimatedTotal > 0;
 
   return (
@@ -79,9 +83,9 @@ export const CaptureProgressPanel = memo(function CaptureProgressPanel({
 
       <div className="grid grid-cols-2 gap-2 text-[11px]">
         <div className="px-2 py-1.5 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)]">
-          <div className="text-[10px] text-[var(--phero-text-muted)]">Messages captured</div>
+          <div className="text-[10px] text-[var(--phero-text-muted)]">{isRawApi ? 'Records fetched' : 'Turns found'}</div>
           <div className="text-xs font-semibold text-[var(--phero-text-primary)]">
-            {progress.progressLabel || messagesCaptured}
+            {progress.progressLabel || (isRawApi ? `${messagesCaptured} records` : messagesCaptured)}
           </div>
         </div>
         <div className="px-2 py-1.5 rounded-[var(--phero-r-sm)] bg-[var(--phero-bg)] border border-[var(--phero-border)]">
@@ -106,7 +110,7 @@ export const CaptureProgressPanel = memo(function CaptureProgressPanel({
         <div className="flex items-center gap-1.5">
           {onFinishEarly && messagesCaptured > 0 && (
             <Button variant="warn" size="sm" onClick={onFinishEarly}>
-              Finish now with what I have ({messagesCaptured} messages)
+              Finish now with what I have ({messagesCaptured} {isRawApi ? 'records fetched' : 'turns'})
             </Button>
           )}
           <Button variant="secondary" size="sm" onClick={onCancel}>

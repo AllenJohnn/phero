@@ -148,7 +148,11 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
         setStatusText(p.statusText);
       } else {
         const pagesText = p.pagesFetched ? `${p.pagesFetched}p · ` : '';
-        setStatusText(`Capturing (${pagesText}${p.messagesCaptured ?? 0})…`);
+        setStatusText(
+          p.method === 'API' || p.method === 'legacy'
+            ? `Reading chat: ${p.messagesCaptured ?? 0} records fetched…`
+            : `Capturing (${pagesText}${p.messagesCaptured ?? 0})…`
+        );
       }
     };
     const handleExternalDone = e => {
@@ -382,7 +386,9 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
               <div className="phero-title phero-truncate">
                 {captureProgress.progressLabel
                   ? `${captureProgress.method || 'DOM'} · ${captureProgress.progressLabel}`
-                  : `${captureProgress.method || 'API'} · ${captureProgress.pagesFetched ? `${captureProgress.pagesFetched}p · ` : ''}${captureProgress.messagesCaptured ?? 0} msgs`}
+                  : (captureProgress.method === 'API' || captureProgress.method === 'legacy')
+                    ? `Reading chat: ${captureProgress.messagesCaptured ?? 0} records fetched${captureProgress.pagesFetched ? ` (${captureProgress.pagesFetched}p)` : ''}`
+                    : `${captureProgress.method || 'DOM'} · ${captureProgress.pagesFetched ? `${captureProgress.pagesFetched}p · ` : ''}${captureProgress.messagesCaptured ?? 0} turns`}
               </div>
               {captureProgress.statusText && (
                 <div className="phero-warn-text" title={captureProgress.statusText}>
@@ -399,7 +405,7 @@ const FloatingPillInner = ({ sourceProvider, onReloadTab }) => {
           </div>
           {(captureProgress.messagesCaptured ?? 0) > 0 && (
             <button type="button" onClick={handleFinishEarly} className="phero-btn phero-btn-warn">
-              Finish now with what I have ({captureProgress.messagesCaptured} messages)
+              Finish now with what I have ({captureProgress.messagesCaptured} {(captureProgress.method === 'API' || captureProgress.method === 'legacy') ? 'records fetched' : 'turns'})
             </button>
           )}
         </div>

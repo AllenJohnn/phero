@@ -185,6 +185,7 @@ export function buildDiagnosticInfo({
     reasonCode: summary?.reasonCode || null,
     captureMethod: summary?.method || null,
     messageCount: summary?.verificationReport?.messageCount ?? summary?.roleCounts?.shownTurns ?? summary?.stats?.messages ?? null,
+    totalRaw: summary?.roleCounts?.totalRaw ?? summary?.verificationReport?.totalRaw ?? null,
     roleCounts: summary?.roleCounts || summary?.stats?.roleCounts || null,
     totalBytes: summary?.totalBytes ?? null,
     partCount: summary?.partCount ?? null,
