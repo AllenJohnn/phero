@@ -223,7 +223,7 @@ function resolveOrigin(url) {
     if (url && /^https?:\/\//i.test(url)) {
       return new URL(url).origin;
     }
-  } catch {}
+  } catch { /* ignore */ }
   return 'https://claude.ai';
 }
 

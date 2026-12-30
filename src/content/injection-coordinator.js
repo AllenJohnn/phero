@@ -19,7 +19,7 @@ function withTimeout(promise, timeoutMs, message, onTimeout) {
       settled = true;
       try {
         onTimeout?.();
-      } catch {}
+      } catch { /* ignore */ }
       const err = new Error(message);
       err.name = 'TimeoutError';
       reject(err);
@@ -106,7 +106,7 @@ export class InjectionCoordinator {
       if (useFileMode) {
         try {
           await adapter.waitForInputReady(doc, options.inputTimeoutMs ?? 12000);
-        } catch {}
+        } catch { /* ignore */ }
 
         const fetchController = new AbortController();
         const onLocalAbortForFetch = () => fetchController.abort();

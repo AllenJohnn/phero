@@ -142,7 +142,7 @@ describe('Sample Sanitizer & scripts/sanitize-sample.js', () => {
     };
     fs.writeFileSync(inputFile, JSON.stringify(raw, null, 2), 'utf8');
 
-    const scriptPath = path.resolve(process.cwd(), 'scripts/sanitize-sample.js');
+    const scriptPath = path.resolve(process.cwd(), 'tools/sanitize-sample.js');
     execFileSync('node', [scriptPath, inputFile, outputFile], { encoding: 'utf8' });
 
     const outRaw = fs.readFileSync(outputFile, 'utf8');

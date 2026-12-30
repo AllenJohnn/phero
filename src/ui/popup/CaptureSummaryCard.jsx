@@ -86,7 +86,7 @@ export const CaptureSummaryCard = memo(function CaptureSummaryCard({
       await navigator.clipboard?.writeText(JSON.stringify(summary.verificationReport, null, 2));
       setCopiedReport(true);
       setTimeout(() => setCopiedReport(false), 2000);
-    } catch {}
+    } catch { /* ignore */ }
   };
 
   const badgeTone = isComplete ? 'success' : isUnknown ? 'neutral' : 'warn';

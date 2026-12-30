@@ -28,7 +28,7 @@ export async function injectChatGPT(doc, prompt) {
       let inserted = false;
       try {
         inserted = doc.execCommand('insertText', false, prompt);
-      } catch {}
+      } catch { /* ignore */ }
       if (!inserted) {
         composer.textContent = prompt;
         composer.dispatchEvent(new InputEvent('input', {

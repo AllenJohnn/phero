@@ -21,7 +21,7 @@ export function isReverseScrollContainer(container) {
     const win = container.ownerDocument?.defaultView || (typeof window !== 'undefined' ? window : null);
     const style = win?.getComputedStyle?.(container);
     if (style?.flexDirection === 'column-reverse') return true;
-  } catch {}
+  } catch { /* ignore */ }
   return false;
 }
 
@@ -61,7 +61,7 @@ export function findActiveScrollContainer(doc, turnElements = []) {
           return el;
         }
       }
-    } catch {}
+    } catch { /* ignore */ }
   }
   const scrollingEl = doc.scrollingElement || doc.documentElement || doc.body;
   if (scrollingEl && scrollingEl.scrollHeight > scrollingEl.clientHeight + 5) {
@@ -164,7 +164,7 @@ export async function executeScrollUp(doc, container, options = {}) {
     if (turns.length > 0 && typeof turns[0].scrollIntoView === 'function') {
       try {
         turns[0].scrollIntoView({ block: 'start' });
-      } catch {}
+      } catch { /* ignore */ }
     }
 
     // Jump directly to the top (minScrollTop) in large jumps instead of small 0.8*clientH steps
@@ -190,7 +190,7 @@ export async function executeScrollUp(doc, container, options = {}) {
       if (typeof topTurn.scrollIntoView === 'function') {
         try {
           topTurn.scrollIntoView({ block: 'start' });
-        } catch {}
+        } catch { /* ignore */ }
       }
       const topTurnRect = topTurn.getBoundingClientRect();
       const buffer = 150;

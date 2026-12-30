@@ -27,7 +27,7 @@ function findFirstMatch(doc, selectors = []) {
     try {
       const el = doc.querySelector(sel);
       if (el) return el;
-    } catch {}
+    } catch { /* ignore */ }
   }
   return null;
 }
@@ -181,7 +181,7 @@ function dispatchClipboardPaste(doc, target, dt) {
   if (!event.clipboardData || event.clipboardData.files?.length !== dt.files.length) {
     try {
       Object.defineProperty(event, 'clipboardData', { value: dt, configurable: true });
-    } catch {}
+    } catch { /* ignore */ }
   }
   target.dispatchEvent(event);
 }
@@ -202,7 +202,7 @@ function dispatchDragDrop(doc, target, dt) {
     if (!event.dataTransfer || event.dataTransfer.files?.length !== dt.files.length) {
       try {
         Object.defineProperty(event, 'dataTransfer', { value: dt, configurable: true });
-      } catch {}
+      } catch { /* ignore */ }
     }
     target.dispatchEvent(event);
   }

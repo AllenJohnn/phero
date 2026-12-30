@@ -10,7 +10,7 @@
  * - rough token estimate per part (~chars / 4)
  *
  * Usage:
- *   node scripts/eval-continuation.mjs --md path/to/export.md [--md part2.md] [--entities "a,b,c"] [--dest claude]
+ *   node tools/eval-continuation.mjs --md path/to/export.md [--md part2.md] [--entities "a,b,c"] [--dest claude]
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -150,7 +150,7 @@ function evaluateContinuation({ conversation, parts, prompt, groundTruthEntities
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.mdFiles.length === 0) {
-    console.error('Usage: node scripts/eval-continuation.mjs --md <export.md> [--entities "a,b,c"] [--entities-file path.json] [--dest claude|gemini] [--part-bytes N] [--json]');
+    console.error('Usage: node tools/eval-continuation.mjs --md <export.md> [--entities "a,b,c"] [--entities-file path.json] [--dest claude|gemini] [--part-bytes N] [--json]');
     process.exit(1);
   }
 

@@ -22,9 +22,9 @@
     "test:e2e": "playwright test",
     "test:e2e:update": "playwright test --update-snapshots=all",
     "verify:export": "node scripts/verify-against-export.mjs",
-    "demo": "node scripts/demo-server.mjs",
-    "eval": "node scripts/eval-continuation.mjs",
-    "eval:matrix": "node scripts/eval-matrix.mjs"
+    "demo": "node tools/demo-server.mjs",
+    "eval": "node tools/eval-continuation.mjs",
+    "eval:matrix": "node tools/eval-matrix.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

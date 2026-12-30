@@ -37,7 +37,7 @@ export class ErrorBoundary extends React.Component {
       await navigator.clipboard?.writeText(diagText);
       this.setState({ copied: true });
       setTimeout(() => this.setState({ copied: false }), 2000);
-    } catch {}
+    } catch { /* ignore */ }
   };
 
   handleReset = () => {

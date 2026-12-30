@@ -23,7 +23,7 @@ export function ensureInterFontLoaded(doc = typeof document !== 'undefined' ? do
     style.id = 'phero-font-face';
     style.textContent = `@font-face{font-family:"InterVariable";src:url("${fontUrl}") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}`;
     doc.head.appendChild(style);
-  } catch {}
+  } catch { /* ignore */ }
 }
 
 export function watchSystemTheme(onChange) {

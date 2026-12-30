@@ -1,22 +1,19 @@
-# PHERO Architecture Diagrams
+# PHERO Architecture
 
-PHERO is a zero-backend Chrome Manifest V3 extension that transfers AI conversations between ChatGPT, Claude, and Gemini locally.
+PHERO is a zero-backend Chrome Manifest V3 extension that captures AI conversations from ChatGPT, Claude, or Gemini and hands them off locally to another provider.
 
 ## 1. Component Diagram
 
 ```mermaid
 flowchart LR
-    Popup["Popup UI (React)"] <--> CS["Content Script (src/content/index.js)"]
-    Pill["FloatingPill (Shadow DOM)"] <--> CS
-    CS --> Registry["AdapterRegistry (ChatGPT / Claude / Gemini)"]
-    Registry --> Adapters["Provider Adapters"]
-    Adapters --> Core["Core Capture & Verification"]
-    Adapters --> VerifierClient["verifier-client.js (IPC Slimmer)"]
+    Popup["Popup UI (React, lazy OptionsPanel)"] <--> CS["Content Script (src/content/index.js)"]
+    Pill["FloatingPill (minimal Shadow DOM)"] --> CS
+    CS --> Loader["content-adapters.js (lazy ES chunks)"]
+    Loader --> Adapters["adapter-{chatgpt,claude,gemini}.js"]
+    Adapters --> VerifierClient["verifier-client.js (IPC slimmer)"]
     VerifierClient <--> BG["MV3 Service Worker (src/background/index.js)"]
-    Core --> IO["Markdown / JSON / ZIP I/O"]
-    IO --> Transport["Chunked Transport (<=512KB IPC)"]
-    Transport <--> BG
     BG --> Verifier["completeness.js + verification-report.js"]
+    BG --> Render["markdown-renderer.js + provider-meta.js"]
     BG --> Trace["trace-store.js (session)"]
     BG <--> IDB["IndexedDB (phero_handoff_db)"]
     BG <--> Session["chrome.storage.session"]
@@ -24,105 +21,14 @@ flowchart LR
     Dest --> Attach["file-attach.js (input -> paste -> drop -> download)"]
 ```
 
-## 2. Capture State Machine
+## 2. Capture & Verification Flow
 
-```mermaid
-stateDiagram-v2
-    [*] --> Idle
-    Idle --> ApiV2: Capture started
-    ApiV2 --> Verified: has_previous_page == false
-    ApiV2 --> Cooldown: 429 / 5xx / Network (<=3 rounds, 60s)
-    Cooldown --> ApiV2: Resume last good cursor
-    Cooldown --> Legacy: Exhausted cooldown rounds
-    Legacy --> Verified: Full tree returned
-    Legacy --> IncrementalDOM: Legacy unavailable/partial
-    IncrementalDOM --> Merged: Reached oldest API id or top+quiet
-    Merged --> Verified: Re-run verifyCapture
-    Verified --> Complete: All core checks pass
-    Verified --> Partial: Any core check fails
-    Verified --> Unknown: Missing proof metadata
-    ApiV2 --> Cancelled: User AbortSignal
-    Cooldown --> Cancelled: User AbortSignal
-    IncrementalDOM --> Cancelled: User AbortSignal
-```
+- **ChatGPT v2 (default fast path)**: Paginates `/backend-api/conversations/{id}` (60 s budget), renders continuity placeholders for every non-text shown turn, records truly empty text turns separately in `dropLedger`, and finishes immediately as `COMPLETE` (`Standard`) when `has_previous_page === false`, `tail == current_node`, IDs are unique, and count equals the sum of page sizes. `HEAD_IS_ROOT` and `CHAIN_INTEGRITY` are reported as `not_available` (v2 omits parent links).
+- **Optional Deep verify**: Background legacy mapping ID comparison (15 s cap) triggered from **Details** (or Settings toggle). Never alters delivered messages and never downgrades `COMPLETE` unless legacy has messages v2 lacks.
+- **Claude / Gemini**: Claude uses multi-org `/api/organizations` + tree API with DOM fallback. Gemini uses DOM scroll/load-more by default with optional `batchexecute` RPC fallback.
 
-## 3. Handoff Sequence & Fallback Chain
+## 3. Handoff Pipeline
 
-```mermaid
-sequenceDiagram
-    actor User
-    participant Popup as Popup / FloatingPill
-    participant CS as Content Script
-    participant API as ChatGPT API v2
-    participant Legacy as Legacy Mapping API
-    participant DOM as Incremental DOM Scroll
-    participant BG as Background SW + IDB
-    participant Dest as Destination Tab
-
-    User->>Popup: Capture & Choose Destination
-    Popup->>CS: PHERO_CAPTURE_CONVERSATION
-    CS->>API: Paginated fetch (8 retries, adaptive delay)
-    alt API fails after retries
-        CS->>API: Cooldown 60s x 3, resume last good cursor
-        alt Still partial
-            CS->>Legacy: GET /backend-api/conversation/{id}
-            alt Still partial
-                CS->>DOM: Jump-scroll, stop at oldest API id, merge
-            end
-        end
-    end
-    CS->>BG: PHERO_VERIFY_CAPTURE (slimmed chain, no bodies)
-    BG->>BG: verifyCapture + SHA-256 report
-    BG-->>CS: COMPLETE / PARTIAL / UNKNOWN + report
-    Popup->>CS: PHERO_TRIGGER_HANDOFF
-    CS->>BG: Stream .md chunks (<=512KB) to IDB + metadata to session
-    BG->>Dest: Open tab & attach .md (input -> paste -> drop -> download)
-    Dest->>User: Review attached file, then press Send
-```
-
-## 4. Import Flow
-
-```mermaid
-flowchart LR
-    File["User File (.md / .json / .zip)"] --> Parser["conversation-io.js"]
-    Parser --> List["Searchable Conversation List"]
-    List --> Summary["CaptureSummaryCard (What gets sent)"]
-    Summary --> Pipeline["Same Chunked Handoff Pipeline"]
-```
-
-## 5. Data Lifecycle
-
-```mermaid
-flowchart LR
-    Active["Capture in Memory"] --> Staged["IndexedDB (chunks) + session storage (metadata)"]
-    Staged --> Consumed["Destination Tab Attaches & Clears"]
-    Staged --> Expired["TTL Expiry (5 min after dest load)"]
-    Staged --> Startup["Browser Startup Purge"]
-    Staged --> Manual["User: Clear all PHERO data now"]
-```
-
-## 6. Drift-Resilience & Diagnostics Flow
-
-```mermaid
-flowchart TD
-    Load["Page Load (ChatGPT / Claude / Gemini)"] --> Health["checkSelectorHealth (no network)"]
-    Health --> Config["Provider Config (config.js ordered fallbacks)"]
-    Health --> Store["chrome.storage.local (phero_selector_health)"]
-    Api["API Capture Response"] --> Guard["Schema Guard (schema-guard.js)"]
-    Guard -->|"Valid"| Verify["Background Worker Verifier (completeness + SHA-256)"]
-    Guard -->|"Missing fields"| Drift["ENDPOINT_CHANGED (missingFields[]) -> Offer Import"]
-    Attach["Destination Attach"] -->|"Missing composer/fileInput"| Banner["Banner: Couldn't find attach button -> Download .md"]
-    Store --> Report["Options -> Copy full test report (hashed URLs, zero text)"]
-    Drift --> Report
-    Banner --> Report
-```
-
-## 7. UI Layer, Design Tokens & Isolation (v0.6.0)
-
-- **Single-source tokens (`src/ui/styles/tokens.css`)**: Defines spacing, radii, typography (`InterVariable`), motion (`120 ms` fast / `180 ms` base), elevation, and dark/light palettes tuned for WCAG AA (`>= 4.5:1` text contrast), plus `prefers-contrast: more` and `prefers-reduced-motion: reduce`.
-- **Theme resolution (`src/ui/styles/theme.js`)**: Supports `'system'` (default), `'dark'`, and `'light'` stored in settings (`schemaVersion: 3` migration), applying `data-theme` on the popup root and Shadow DOM hosts with live OS-theme subscription.
-- **Local variable font (`public/fonts/InterVariable-Latin.woff2`)**: Latin-only subset (`49,084 B`, OFL) served strictly from `dist/fonts/` to the popup (zero CDN requests, zero bloat in `dist/content.js`).
-- **Shared primitives (`src/ui/components/primitives.jsx`)**: `Button`, `Card`, `Badge`, `ProgressBar`, `Disclosure`, and `Toast` shared across popup panels.
-- **Shadow DOM isolation**: `FloatingPill`, `QuickSwitcher`, and destination banners import `tokens.css?inline` into their Shadow DOM root so host-page CSS cannot leak in or out.
-- **Performance & accessibility**: `CaptureProgressPanel` and `CaptureSummaryCard` are memoized; non-urgent progress events are throttled to `<= 4/s` (`250 ms`) in both popup and pill; popup announces state changes via an `sr-only` `aria-live="polite"` region.
-- **Visual baselines**: Committed dark/light screenshots for popup states (`idle`, `settings`, `capturing`, `complete`, `partial`, `error`) and the floating pill live under `tests/e2e/a11y-and-layout.spec.js-snapshots/`.
+1. Popup (`Alt+Shift+P`) or minimal `FloatingPill` triggers `executeHandoff` in `src/content/index.js`.
+2. Background streams `.md` parts (`1.5 MB` default, `<= 512 KB` IPC chunks) into IndexedDB and stores tab-keyed metadata in `chrome.storage.session`.
+3. Destination tab's `InjectionCoordinator` attaches `.md` file(s) (`input` → `paste` → `drop` → download fallback), inserts the continuation prompt, clears storage, and leaves sending to the user.

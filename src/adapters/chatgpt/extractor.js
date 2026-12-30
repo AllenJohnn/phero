@@ -243,7 +243,7 @@ export async function extractChatGPTConversation(doc, options = {}) {
         const els = doc.querySelectorAll(sel);
         if (els && els.length > 0) return els.length;
       }
-    } catch {}
+    } catch { /* ignore */ }
     return null;
   })();
 

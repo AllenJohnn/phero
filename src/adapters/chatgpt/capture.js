@@ -29,7 +29,7 @@ export class ChatGPTCaptureStrategy {
         if (typeof turnEl.scrollIntoView === 'function') {
           try {
             turnEl.scrollIntoView({ block: 'start' });
-          } catch {}
+          } catch { /* ignore */ }
         }
         await new Promise(resolve => {
           if (signal?.aborted || timeoutMs <= 0) {

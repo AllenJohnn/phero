@@ -59,11 +59,14 @@ export default [
     },
     rules: {
       'no-unused-vars': ['error', {
+        args: 'after-used',
         argsIgnorePattern: '^_',
         varsIgnorePattern: '^_',
         caughtErrors: 'none'
       }],
       'no-undef': 'error',
+      'no-console': ['error', { allow: ['warn', 'error'] }],
+      'no-empty': 'error',
       'eqeqeq': ['error', 'always', { null: 'ignore' }]
     }
   },
@@ -72,10 +75,17 @@ export default [
     rules: {
       // Allow JSX component imports without eslint-plugin-react
       'no-unused-vars': ['error', {
+        args: 'after-used',
         argsIgnorePattern: '^_',
         varsIgnorePattern: '^(React|_)',
         caughtErrors: 'none'
       }]
+    }
+  },
+  {
+    files: ['scripts/**/*.js'],
+    rules: {
+      'no-console': 'off'
     }
   }
 ];

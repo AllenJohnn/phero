@@ -110,7 +110,7 @@ export class ClaudeCaptureStrategy {
     if (turnElements.length > 0 && typeof turnElements[0].scrollIntoView === 'function') {
       try {
         turnElements[0].scrollIntoView({ block: 'start' });
-      } catch {}
+      } catch { /* ignore */ }
     }
     await executeScrollUp(doc, container);
   }

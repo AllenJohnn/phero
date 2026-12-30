@@ -19,7 +19,7 @@ export function extractSnlm0eToken(doc) {
     if (typeof wizToken === 'string' && wizToken.length > 4) {
       return wizToken;
     }
-  } catch {}
+  } catch { /* ignore */ }
 
   const scripts = Array.from(doc.querySelectorAll('script'));
   for (const script of scripts) {

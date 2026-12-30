@@ -19,7 +19,7 @@ export function selectChatGPTTurnElements(doc) {
       if (matched.length > 0) {
         return matched.filter(el => !matched.some(other => other !== el && other.contains(el)));
       }
-    } catch {}
+    } catch { /* ignore */ }
   }
   return [];
 }

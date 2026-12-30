@@ -18,7 +18,7 @@ export function getTurnElementsForProvider(doc, providerId) {
       if (list.length > 0) {
         return list.filter(el => !list.some(other => other !== el && other.contains(el)));
       }
-    } catch {}
+    } catch { /* ignore */ }
   }
   return [];
 }
@@ -136,7 +136,7 @@ export function checkSelectorHealth(doc, providerOrConfig, options = {}) {
       } else if (doc.documentElement) {
         scrollPass = doc.documentElement.scrollHeight > (doc.defaultView?.innerHeight || 0);
       }
-    } catch {}
+    } catch { /* ignore */ }
     result.items.push({ key: 'scrollContainer', label: 'scroll container', pass: scrollPass, matchCount: scrollPass ? 1 : 0 });
     result.lines.push(scrollPass ? 'PASS scroll container (1)' : 'FAIL scroll container (0 matches)');
     result.allPass = result.status === 'ok' && scrollPass;

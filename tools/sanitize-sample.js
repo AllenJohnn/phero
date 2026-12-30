@@ -6,7 +6,7 @@ import { sanitizeJsonSample } from '../src/shared/sample-sanitizer.js';
 function main() {
   const args = process.argv.slice(2);
   if (args.length < 1 || args.includes('--help') || args.includes('-h')) {
-    console.error('Usage: node scripts/sanitize-sample.js <input.json> [output.json]');
+    console.error('Usage: node tools/sanitize-sample.js <input.json> [output.json]');
     process.exit(args.includes('--help') || args.includes('-h') ? 0 : 1);
   }
 

@@ -468,7 +468,7 @@ export class CaptureOrchestrator {
           window.scrollTo(originalScrollLeft, originalScrollTop);
         }
         if (activeElement && typeof activeElement.focus === 'function') activeElement.focus();
-      } catch {}
+      } catch { /* ignore */ }
     }
 
     const finalMessages = reindexMessages(collectedMessages);

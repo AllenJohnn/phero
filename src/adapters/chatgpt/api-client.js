@@ -244,7 +244,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
         v2PayloadKeys: latestPayloadKeys,
         ...extra
       });
-    } catch {}
+    } catch { /* ignore */ }
   };
   const pushTrace = entry => {
     const record = {
@@ -275,7 +275,7 @@ export async function fetchChatGPTConversationViaApi(pageUrl, options = {}) {
   let origin = 'https://chatgpt.com';
   try {
     origin = new URL(String(pageUrl)).origin;
-  } catch {}
+  } catch { /* ignore */ }
 
   let accessToken = await fetchChatGPTSessionToken({ origin, fetchImpl, signal });
   if (!accessToken) {

@@ -187,6 +187,6 @@ export class BackgroundHandoffManager {
       if (pheroKeys.length > 0) {
         await storage.remove(pheroKeys);
       }
-    } catch {}
+    } catch { /* ignore */ }
   }
 }

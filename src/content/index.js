@@ -74,13 +74,13 @@ function handleOrphanedContext() {
   activeHandoffController = null;
   activeDeepVerifyController?.abort();
   activeDeepVerifyController = null;
-  try { stopFirstTurnObserver(); } catch {}
+  try { stopFirstTurnObserver(); } catch { /* ignore */ }
   try {
     if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
       chrome.storage.onChanged.removeListener(handleStorageChanged);
     }
-  } catch {}
-  try { window.dispatchEvent(new CustomEvent('phero:orphaned')); } catch {}
+  } catch { /* ignore */ }
+  try { window.dispatchEvent(new CustomEvent('phero:orphaned')); } catch { /* ignore */ }
 }
 
 function cleanupOnUnload() {
@@ -95,9 +95,9 @@ function cleanupOnUnload() {
     clearInterval(lifecycleIntervalId);
     lifecycleIntervalId = null;
   }
-  try { stopFirstTurnObserver(); } catch {}
+  try { stopFirstTurnObserver(); } catch { /* ignore */ }
   if (currentUnmount) {
-    try { currentUnmount(); } catch {}
+    try { currentUnmount(); } catch { /* ignore */ }
     currentUnmount = null;
   }
 }
@@ -170,7 +170,7 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
       messagesCaptured: progress?.messagesCaptured ?? liveReportSnapshot?.messagesCaptured ?? 0,
       pagesFetched: progress?.pagesFetched ?? liveReportSnapshot?.pagesFetched ?? 0
     };
-    try { window.dispatchEvent(new CustomEvent('phero:capture-progress', { detail: progress })); } catch {}
+    try { window.dispatchEvent(new CustomEvent('phero:capture-progress', { detail: progress })); } catch { /* ignore */ }
     try { chrome.runtime.sendMessage({ type: 'PHERO_CAPTURE_PROGRESS', progress })?.catch?.(() => {}); } catch (err) {
       if (/Extension context invalidated/i.test(err?.message || '')) handleOrphanedContext();
     }
@@ -230,7 +230,7 @@ async function runCaptureWithProgress(currentAdapter, options = {}) {
         totalMessages: extraction?.conversation?.messages?.length ?? 0
       }
     });
-    try { window.dispatchEvent(new CustomEvent('phero:capture-finished', { detail: { completeness: status } })); } catch {}
+    try { window.dispatchEvent(new CustomEvent('phero:capture-finished', { detail: { completeness: status } })); } catch { /* ignore */ }
     return extraction;
   } catch (err) {
     const cancelled = !watchdogTriggered && err?.name === 'AbortError';

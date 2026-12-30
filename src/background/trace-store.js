@@ -49,7 +49,7 @@ async function hydrateTraceStore() {
     if (Array.isArray(data?.[TRACE_STORAGE_KEY])) {
       traceBuffer = data[TRACE_STORAGE_KEY].slice(-MAX_TRACE_ENTRIES);
     }
-  } catch {}
+  } catch { /* ignore */ }
 }
 
 export async function appendTraceEntry(entry = {}) {
@@ -74,7 +74,7 @@ export async function appendTraceEntry(entry = {}) {
   if (session?.set) {
     try {
       await session.set({ [TRACE_STORAGE_KEY]: traceBuffer });
-    } catch {}
+    } catch { /* ignore */ }
   }
   return sanitized;
 }
@@ -108,7 +108,7 @@ export async function saveTabReport(tabId, reportPayload) {
   if (session?.set) {
     try {
       await session.set({ [`${TAB_REPORT_PREFIX}${keyId}`]: safePayload });
-    } catch {}
+    } catch { /* ignore */ }
   }
   return safePayload;
 }
@@ -123,7 +123,7 @@ export async function getTabReport(tabId) {
       if (data?.[storageKey]) {
         return data[storageKey];
       }
-    } catch {}
+    } catch { /* ignore */ }
   }
   return tabReportsMemory.get(keyId) || null;
 }

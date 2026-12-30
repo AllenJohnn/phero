@@ -40,8 +40,10 @@ export class Logger {
   static info(message, meta) {
     if (!Logger.enabled) return;
     if (meta !== undefined) {
+      // eslint-disable-next-line no-console
       console.log(`[PHERO] ${message}`, sanitizeMeta(meta));
     } else {
+      // eslint-disable-next-line no-console
       console.log(`[PHERO] ${message}`);
     }
   }

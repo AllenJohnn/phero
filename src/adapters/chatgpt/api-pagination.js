@@ -151,12 +151,12 @@ export async function setCachedCursorParam(paramName) {
   try {
     const storage = typeof chrome !== 'undefined' ? chrome.storage?.local : null;
     await storage?.set?.({ [CURSOR_PARAM_STORAGE_KEY]: paramName });
-  } catch {}
+  } catch { /* ignore */ }
 }
 
 export async function clearCachedCursorParam() {
   try {
     const storage = typeof chrome !== 'undefined' ? chrome.storage?.local : null;
     await storage?.remove?.(CURSOR_PARAM_STORAGE_KEY);
-  } catch {}
+  } catch { /* ignore */ }
 }

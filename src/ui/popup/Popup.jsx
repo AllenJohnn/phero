@@ -94,7 +94,7 @@ const PopupInner = () => {
             setCapturing(true);
             setCaptureProgress(statusRes.progress || { method: 'API', messagesCaptured: 0, elapsed: 0 });
           }
-        } catch {}
+        } catch { /* ignore */ }
       } catch (err) {
         Logger.error('Failed to query tab in popup', err);
       } finally {
@@ -191,7 +191,7 @@ const PopupInner = () => {
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (tab?.id) await chrome.tabs.sendMessage(tab.id, { type: 'PHERO_CANCEL_CAPTURE' });
-    } catch {}
+    } catch { /* ignore */ }
     setCapturing(false);
     setPendingDest(null);
   };
@@ -220,7 +220,7 @@ const PopupInner = () => {
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (tab?.id) await chrome.tabs.sendMessage(tab.id, { type: 'PHERO_CANCEL_DEEP_VERIFY' });
-    } catch {}
+    } catch { /* ignore */ }
     setDeepVerifyState({ running: false, result: { status: 'cancelled', label: 'Deep check: cancelled' } });
   };
 
@@ -299,22 +299,22 @@ const PopupInner = () => {
         try {
           const liveHealth = await sendTabMessageWithInject(tab.id, { type: 'PHERO_CHECK_SELECTOR_HEALTH' });
           if (liveHealth?.success && liveHealth.health) storedHealth = liveHealth.health;
-        } catch {}
+        } catch { /* ignore */ }
         try {
           const statusRes = await chrome.tabs.sendMessage(tab.id, { type: 'PHERO_GET_CAPTURE_STATUS' });
           if (statusRes?.liveReport) liveReport = statusRes.liveReport;
           if (!tabReport && statusRes?.lastVerificationReport) tabReport = statusRes.lastVerificationReport;
-        } catch {}
+        } catch { /* ignore */ }
         try {
           const repRes = await chrome.runtime.sendMessage({ type: 'PHERO_GET_TAB_REPORT', tabId: tab.id });
           if (repRes?.success && repRes.found && repRes.report && !tabReport) tabReport = repRes.report;
-        } catch {}
+        } catch { /* ignore */ }
         try {
           const traceRes = await chrome.runtime.sendMessage({ type: 'PHERO_GET_TRACE', limit: 50, tabId: tab.id });
           if (traceRes?.success && Array.isArray(traceRes.trace)) sharedTrace = traceRes.trace;
-        } catch {}
+        } catch { /* ignore */ }
       }
-    } catch {}
+    } catch { /* ignore */ }
     const reportJson = buildFullTestReport({
       version: '0.7.4',
       providerId,
@@ -332,7 +332,7 @@ const PopupInner = () => {
       await navigator.clipboard?.writeText(reportJson);
       setCopiedDetails(true);
       setTimeout(() => setCopiedDetails(false), 2000);
-    } catch {}
+    } catch { /* ignore */ }
   };
 
   const runSelectorHealthCheck = async () => {

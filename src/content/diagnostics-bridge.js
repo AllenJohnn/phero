@@ -18,13 +18,13 @@ export function stopFirstTurnObserver() {
 export function sendTraceToBg(entry) {
   try {
     chrome?.runtime?.sendMessage?.({ type: 'PHERO_TRACE_LOG', entry })?.catch?.(() => {});
-  } catch {}
+  } catch { /* ignore */ }
 }
 
 export function saveTabReportToBg(report) {
   try {
     chrome?.runtime?.sendMessage?.({ type: 'PHERO_SAVE_TAB_REPORT', report })?.catch?.(() => {});
-  } catch {}
+  } catch { /* ignore */ }
 }
 
 export function runBackgroundSelectorHealth(providerId) {
@@ -39,7 +39,7 @@ export function runBackgroundSelectorHealth(providerId) {
     }
     try {
       chrome?.storage?.local?.set?.({ phero_selector_health: health });
-    } catch {}
+    } catch { /* ignore */ }
     sendTraceToBg({
       stage: 'health',
       event: 'selector_health',

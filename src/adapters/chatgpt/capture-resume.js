@@ -11,7 +11,7 @@ function getTabSessionStorage() {
     if (typeof globalThis.sessionStorage !== 'undefined' && globalThis.sessionStorage) {
       return globalThis.sessionStorage;
     }
-  } catch {}
+  } catch { /* ignore */ }
   return null;
 }
 
@@ -53,7 +53,7 @@ export function loadPartialCaptureResume(conversationId, now = Date.now()) {
       try {
         const raw = storage.getItem(`${RESUME_KEY_PREFIX}${conversationId}`);
         if (raw) entry = JSON.parse(raw);
-      } catch {}
+      } catch { /* ignore */ }
     }
   }
   if (!entry) return null;
@@ -71,6 +71,6 @@ export function clearPartialCaptureResume(conversationId) {
   if (storage) {
     try {
       storage.removeItem(`${RESUME_KEY_PREFIX}${conversationId}`);
-    } catch {}
+    } catch { /* ignore */ }
   }
 }

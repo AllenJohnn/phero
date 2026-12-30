@@ -108,7 +108,7 @@ export async function fetchWithRetry(url, initFactory, options = {}) {
       if (response.status === 429 && typeof options.onRateLimited === 'function') {
         try {
           options.onRateLimited({ attempt, status: 429 });
-        } catch {}
+        } catch { /* ignore */ }
       }
       if (attempt < maxRetries) {
         const retryAfterHeader = response.headers?.get?.('Retry-After') ?? null;
@@ -122,7 +122,7 @@ export async function fetchWithRetry(url, initFactory, options = {}) {
         if (typeof options.onRetry === 'function') {
           try {
             options.onRetry({ attempt, maxRetries, status: response.status, delayMs });
-          } catch {}
+          } catch { /* ignore */ }
         }
         await sleepFn(delayMs, signal);
         continue;
