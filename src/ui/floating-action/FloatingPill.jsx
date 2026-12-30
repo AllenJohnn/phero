@@ -15,7 +15,7 @@ function isRuntimeInvalidated() {
 
 const DEST_ICONS = {
   claude: <ClaudeLogo size={15} />,
-  chatgpt: <ChatGPTLogo size={15} />,
+  chatgpt: <ChatGPTLogo size={15} style={{ color: '#10A37F' }} />,
   gemini: <GeminiLogo size={15} />
 };
 

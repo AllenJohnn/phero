@@ -41,7 +41,7 @@ export const PopupDestinationsList = ({
             <span className="flex items-center gap-2.5">
               <span className="flex items-center justify-center w-4 h-4">
                 {destAdapter.id === 'claude' && <ClaudeLogo size={15} />}
-                {destAdapter.id === 'chatgpt' && <ChatGPTLogo size={15} />}
+                {destAdapter.id === 'chatgpt' && <ChatGPTLogo size={15} style={{ color: '#10A37F' }} />}
                 {destAdapter.id === 'gemini' && <GeminiLogo size={15} />}
               </span>
               <span className="text-xs font-semibold">
